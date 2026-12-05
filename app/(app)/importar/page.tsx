@@ -7,10 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { listarCategorias } from "@/lib/categorias/queries";
-import { diaValido, formatarData, hojeISO, lerDia, nomeDia, somarDiasISO } from "@/lib/datas";
+import { formatarData, hojeISO, nomeDia, somarDiasISO } from "@/lib/datas";
 import { mensagemErroDespezzas } from "@/lib/despezzas";
 import { itensParaImportar } from "@/lib/importacao/despezzas";
-import type { ConsultaImportacao } from "@/lib/importacao/tipos";
+import { lerConsulta } from "@/lib/importacao/consulta";
 import { requireUser } from "@/lib/session";
 
 export default function ImportarPage({ searchParams }: PageProps<"/importar">) {
@@ -26,24 +26,6 @@ export default function ImportarPage({ searchParams }: PageProps<"/importar">) {
       <Conteudo searchParams={searchParams} />
     </Suspense>
   );
-}
-
-const texto = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 100) : "");
-
-/**
- * `?dia=` importa um dia; `?busca=&de=&ate=` importa o que tiver o trecho no
- * título/descrição dentro do período (padrão: o ano corrente).
- */
-function lerConsulta(sp: Record<string, string | string[] | undefined>): ConsultaImportacao {
-  const busca = texto(sp.busca);
-  if (!busca) {
-    const dia = lerDia(sp.dia);
-    return { de: dia, ate: dia, busca: null };
-  }
-  const ano = hojeISO().slice(0, 4);
-  const de = diaValido(sp.de) ?? `${ano}-01-01`;
-  const ate = diaValido(sp.ate) ?? `${ano}-12-31`;
-  return de <= ate ? { de, ate, busca } : { de: ate, ate: de, busca };
 }
 
 async function Conteudo({ searchParams }: Pick<PageProps<"/importar">, "searchParams">) {

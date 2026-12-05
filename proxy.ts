@@ -10,5 +10,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api/auth|login|_next/static|_next/image|favicon.ico).*)"],
+  // /api/v1 (app iOS) usa token Bearer e valida a sessão na própria rota.
+  matcher: ["/((?!api/auth|api/v1|login|_next/static|_next/image|favicon.ico).*)"],
 };
