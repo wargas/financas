@@ -1,0 +1,38 @@
+import type { TipoCategoria } from "@/lib/db/schema";
+
+export type NaturezaItem = "normal" | "transferencia" | "fatura" | "saldo_anterior";
+
+export type CompraParcelada = {
+  chave: string; // externo_id da compra à vista (igual para todas as parcelas)
+  titulo: string; // sem o sufixo "1/2"
+  data: string; // data da compra (YYYY-MM-DD)
+  valor: number; // valor total, em reais
+  parcelas: number;
+  chavesParcelas: string[]; // externo_id de cada parcela conhecida
+};
+
+export type ItemImportacao = {
+  chave: string; // externo_id
+  titulo: string;
+  descricao: string | null;
+  data: string; // YYYY-MM-DD
+  valor: number; // reais
+  tipo: TipoCategoria;
+  pago: boolean;
+  origem: string | null; // conta ou cartão
+  parcela: string | null; // "3/10"
+  despezzasCategoriaId: string | null;
+  despezzasCategoria: string | null;
+  natureza: NaturezaItem;
+  /** Em parcelas: a compra inteira, para importar à vista na data da compra (competência). */
+  compra: CompraParcelada | null;
+  jaImportado: boolean;
+  /** A compra desta parcela já foi importada à vista. */
+  importadoAVista: boolean;
+  /** Alguma parcela desta compra já foi importada sozinha: à vista duplicaria o valor. */
+  parcelaJaImportada: boolean;
+  categoriaSugerida: number | null;
+};
+
+/** O que buscar no Despezzas: um intervalo de datas e, opcionalmente, um trecho da descrição. */
+export type ConsultaImportacao = { de: string; ate: string; busca: string | null };

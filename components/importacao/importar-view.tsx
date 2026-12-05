@@ -1,0 +1,289 @@
+"use client";
+
+import { useMemo, useRef, useState, useTransition } from "react";
+import { ArrowDownToLine, Download } from "lucide-react";
+import { toast } from "sonner";
+import type { AgGridReact } from "ag-grid-react";
+import type {
+  ColDef,
+  FirstDataRenderedEvent,
+  GridApi,
+  ICellRendererParams,
+  SuppressMouseEventHandlingParams,
+} from "ag-grid-community";
+import { DataGrid } from "@/components/data-grid";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/ui/button";
+import type { OpcaoCategoria } from "@/lib/categorias/tipos";
+import { competenciaDe, formatarCompetencia, formatarData } from "@/lib/datas";
+import { formatarBRL } from "@/lib/format";
+import { importarDoDespezzas } from "@/lib/importacao/actions";
+import type { ConsultaImportacao, ItemImportacao } from "@/lib/importacao/tipos";
+
+/** `deslocamento`: competência em meses a partir do mês da data gravada (0 = mesmo mês). */
+type Linha = ItemImportacao & { categoriaId: number | null; aVista: boolean; deslocamento: number };
+
+/** Data e valor que serão gravados: à vista usa a data e o total da compra. */
+const efetivo = (l: Linha) =>
+  l.aVista && l.compra ? { data: l.compra.data, valor: l.compra.valor } : { data: l.data, valor: l.valor };
+
+const NATUREZA: Record<ItemImportacao["natureza"], string | null> = {
+  normal: null,
+  transferencia: "Transferência",
+  fatura: "Pagamento de fatura",
+  saldo_anterior: "Saldo anterior",
+};
+
+export function ImportarView({
+  consulta,
+  itens,
+  categorias,
+}: {
+  consulta: ConsultaImportacao;
+  itens: ItemImportacao[];
+  categorias: OpcaoCategoria[];
+}) {
+  const grid = useRef<AgGridReact<Linha>>(null);
+  const [linhas, setLinhas] = useState<Linha[]>(() =>
+    // Parcelas vêm marcadas "à vista" (controle por competência); dá para desmarcar por linha.
+    itens.map((i) => ({ ...i, categoriaId: i.categoriaSugerida, aVista: !!i.compra && !i.parcelaJaImportada, deslocamento: 0 })),
+  );
+  const [selecionados, setSelecionados] = useState(0);
+  const [pendente, startTransition] = useTransition();
+
+  const nomeCategoria = useMemo(() => new Map(categorias.map((c) => [c.id, c.nome])), [categorias]);
+  const idsPorTipo = useMemo(
+    () => ({
+      receita: categorias.filter((c) => c.tipo === "receita").map((c) => c.id),
+      despesa: categorias.filter((c) => c.tipo === "despesa").map((c) => c.id),
+    }),
+    [categorias],
+  );
+
+  const temParcelas = linhas.some((l) => l.compra && !l.jaImportado);
+  const mostrarData = consulta.de !== consulta.ate || temParcelas;
+
+  function alternarAVista(chave: string, aVista: boolean) {
+    setLinhas((prev) => prev.map((l) => (l.chave === chave ? { ...l, aVista } : l)));
+  }
+
+  /**
+   * Copia a categoria (ou a competência) desta linha para as linhas abaixo, na ordem
+   * exibida. Já importadas ficam como estão; categoria só vai para linhas do mesmo tipo.
+   */
+  function repetirAbaixo(api: GridApi<Linha>, origem: Linha, campo: "categoriaId" | "deslocamento") {
+    const alvo = new Set<string>();
+    let outroTipo = 0;
+    let abaixo = false;
+    api.forEachNodeAfterFilterAndSort((n) => {
+      const l = n.data;
+      if (!l) return;
+      if (l.chave === origem.chave) return void (abaixo = true);
+      if (!abaixo || l.jaImportado) return;
+      if (campo === "categoriaId" && l.tipo !== origem.tipo) return void outroTipo++;
+      alvo.add(l.chave);
+    });
+    if (!alvo.size) return void toast.info("Nenhuma linha abaixo para receber este valor.");
+    setLinhas((prev) => prev.map((l) => (alvo.has(l.chave) ? { ...l, [campo]: origem[campo] } : l)));
+    toast.success(
+      `Aplicado a ${alvo.size} linha(s) abaixo.` +
+        (outroTipo ? ` ${outroTipo} ${origem.tipo === "despesa" ? "receita(s)" : "despesa(s)"} ficaram como estavam.` : ""),
+    );
+  }
+
+  const comRepetir = (campo: "categoriaId" | "deslocamento", titulo: string): Partial<ColDef<Linha>> => ({
+    cellRenderer: (p: ICellRendererParams<Linha>) => (
+      <div className="group/rep flex h-full items-center justify-between gap-1">
+        <span className="truncate">{p.valueFormatted ?? p.value}</span>
+        {p.data && !p.data.jaImportado && p.data[campo] != null && (
+          <button
+            type="button"
+            data-repetir
+            title={titulo}
+            aria-label={titulo}
+            className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover/rep:opacity-100"
+            onClick={() => repetirAbaixo(p.api, p.data!, campo)}
+          >
+            <ArrowDownToLine className="size-3.5" />
+          </button>
+        )}
+      </div>
+    ),
+    // Clique no botão não abre o editor da célula.
+    cellRendererParams: {
+      suppressMouseEventHandling: (p: SuppressMouseEventHandlingParams) =>
+        (p.event.target as HTMLElement).closest("[data-repetir]") != null,
+    },
+  });
+
+  const colunas: ColDef<Linha>[] = [
+    {
+      colId: "data",
+      headerName: "Data",
+      width: 110,
+      hide: !mostrarData,
+      valueGetter: (p) => (p.data ? efetivo(p.data).data : null),
+      valueFormatter: (p) => (p.value ? formatarData(p.value) : ""),
+    },
+    {
+      field: "titulo",
+      headerName: "Lançamento no Despezzas",
+      flex: 1,
+      minWidth: 220,
+      cellRenderer: (p: ICellRendererParams<Linha>) =>
+        p.data && (
+          <div className="flex h-full items-center gap-2">
+            <span className="truncate">{p.data.titulo}</span>
+            {p.data.parcela && <Badge variant="outline" className="font-normal">{p.data.parcela}</Badge>}
+            {p.data.jaImportado && (
+              <Badge variant="secondary">{p.data.importadoAVista ? "Compra já importada à vista" : "Já importado"}</Badge>
+            )}
+            {NATUREZA[p.data.natureza] && <Badge variant="outline">{NATUREZA[p.data.natureza]}</Badge>}
+          </div>
+        ),
+    },
+    { field: "origem", headerName: "Conta / cartão", width: 160 },
+    { field: "despezzasCategoria", headerName: "Categoria no Despezzas", width: 180 },
+    {
+      colId: "valor",
+      headerName: "Valor",
+      width: 130,
+      type: "rightAligned",
+      cellClass: "tabular-nums",
+      valueGetter: (p) => (p.data ? efetivo(p.data).valor : null),
+      valueFormatter: (p) =>
+        p.data ? `${p.data.tipo === "receita" ? "+" : "−"} ${formatarBRL(p.value ?? 0)}` : "",
+    },
+    {
+      colId: "aVista",
+      headerName: "À vista",
+      headerTooltip: "Importar a compra parcelada inteira, na data da compra (competência)",
+      width: 90,
+      hide: !temParcelas,
+      cellRendererParams: {
+        suppressMouseEventHandling: (p: SuppressMouseEventHandlingParams) =>
+          (p.event.target as HTMLElement).closest("[role=checkbox]") != null,
+      },
+      cellRenderer: (p: ICellRendererParams<Linha>) =>
+        p.data?.compra && !p.data.jaImportado ? (
+          <div
+            className="flex h-full items-center justify-center"
+            title={
+              p.data.parcelaJaImportada
+                ? "Outra parcela desta compra já foi importada sozinha; importe parcela a parcela."
+                : `${p.data.compra.parcelas}x de ${formatarBRL(p.data.valor)} = ${formatarBRL(p.data.compra.valor)}, comprado em ${formatarData(p.data.compra.data)}`
+            }
+          >
+            <Checkbox
+              checked={p.data.aVista}
+              disabled={p.data.parcelaJaImportada}
+              aria-label="Importar à vista"
+              onCheckedChange={(v) => alternarAVista(p.data!.chave, v === true)}
+            />
+          </div>
+        ) : null,
+    },
+    {
+      field: "pago",
+      headerName: "Status",
+      width: 100,
+      valueFormatter: (p) => (p.value ? (p.data?.tipo === "receita" ? "Recebido" : "Pago") : "Pendente"),
+    },
+    {
+      field: "deslocamento",
+      headerName: "Competência",
+      headerTooltip: "Mês em que conta no planejamento (ex.: salário pago no fim do mês anterior)",
+      width: 130,
+      editable: (p) => !p.data?.jaImportado,
+      singleClickEdit: true,
+      cellEditor: "agSelectCellEditor",
+      cellEditorParams: { values: [-2, -1, 0, 1, 2] },
+      valueFormatter: (p) =>
+        p.data ? formatarCompetencia(competenciaDe(efetivo(p.data).data, p.value ?? 0)) : "",
+      cellClass: (p) => (p.value ? "font-medium" : "text-muted-foreground"),
+      ...comRepetir("deslocamento", "Repetir esta competência nas linhas abaixo"),
+    },
+    {
+      field: "categoriaId",
+      headerName: "Categoria no app",
+      width: 200,
+      editable: (p) => !p.data?.jaImportado,
+      singleClickEdit: true,
+      cellEditor: "agSelectCellEditor",
+      cellEditorParams: (p: { data: Linha }) => ({ values: idsPorTipo[p.data.tipo] }),
+      valueFormatter: (p) => (p.value ? nomeCategoria.get(p.value) ?? "" : "Escolher…"),
+      cellClass: (p) => (p.value ? "" : "text-muted-foreground italic"),
+      ...comRepetir("categoriaId", "Repetir esta categoria nas linhas abaixo (mesmo tipo)"),
+    },
+  ];
+
+  function preSelecionar(e: FirstDataRenderedEvent<Linha>) {
+    e.api.forEachNode((n) => {
+      if (n.data && n.data.natureza === "normal" && !n.data.jaImportado) n.setSelected(true);
+    });
+  }
+
+  function importar() {
+    const escolhidos = grid.current?.api.getSelectedRows() ?? [];
+    const semCategoria = escolhidos.filter((l) => !l.categoriaId);
+    if (!escolhidos.length) return void toast.error("Selecione ao menos um lançamento.");
+    if (semCategoria.length) {
+      return void toast.error(`Escolha a categoria de ${semCategoria.length} lançamento(s) selecionado(s).`);
+    }
+    startTransition(async () => {
+      const r = await importarDoDespezzas({
+        consulta,
+        itens: escolhidos.map((l) => ({ chave: l.chave, categoriaId: l.categoriaId!, aVista: l.aVista,
+          competencia: competenciaDe(efetivo(l).data, l.deslocamento),
+        })),
+      });
+      if (!r.ok) return void toast.error(r.erro);
+      toast.success(`${r.dados.importados} lançamento(s) importado(s).`);
+    });
+  }
+
+  const resumo = useMemo(() => {
+    const novos = linhas.filter((l) => !l.jaImportado);
+    return { total: linhas.length, novos: novos.length, importados: linhas.length - novos.length };
+  }, [linhas]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-sm text-muted-foreground">
+          {resumo.total} lançamento(s) {consulta.busca ? `com “${consulta.busca}”` : ""} no Despezzas ·{" "}
+          {resumo.importados} já importado(s). Transferências
+          e pagamentos de fatura vêm desmarcados.
+          {temParcelas && " Parcelas são importadas como a compra inteira, na data da compra (desmarque “À vista” para importar só a parcela)."}
+        </p>
+        <Button className="ml-auto" disabled={pendente || selecionados === 0} onClick={importar}>
+          <Download /> Importar {selecionados > 0 ? `${selecionados} selecionado(s)` : ""}
+        </Button>
+      </div>
+      <DataGrid<Linha>
+        ref={grid}
+        className="h-[calc(100svh-12rem)] min-h-80"
+        rowData={linhas}
+        columnDefs={colunas}
+        getRowId={(p) => p.data.chave}
+        rowSelection={{
+          mode: "multiRow",
+          isRowSelectable: (n) => !n.data?.jaImportado,
+          enableClickSelection: false,
+        }}
+        onFirstDataRendered={preSelecionar}
+        onSelectionChanged={(e) => setSelecionados(e.api.getSelectedRows().length)}
+        onCellValueChanged={(e) =>
+          setLinhas((prev) => prev.map((l) => (l.chave === e.data.chave ? { ...e.data } : l)))
+        }
+        getRowStyle={(p) => (p.data?.jaImportado ? { opacity: 0.55 } : undefined)}
+        overlayNoRowsTemplate={
+          consulta.busca
+            ? "Nenhum lançamento com esse trecho na descrição neste período."
+            : "Nenhum lançamento neste dia no Despezzas."
+        }
+      />
+    </div>
+  );
+}

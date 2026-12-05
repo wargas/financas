@@ -1,0 +1,137 @@
+"use server";
+
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { refresh } from "next/cache";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { lancamento, mapeamentoDespezzas } from "@/lib/db/schema";
+import { listarCategorias } from "@/lib/categorias/queries";
+import { buscarTransacoes, mensagemErroDespezzas } from "@/lib/despezzas";
+import { competenciaDe, deslocamentoCompetencia } from "@/lib/datas";
+import { formatarBRL } from "@/lib/format";
+import { ErroDeUsuario, executar } from "@/lib/resultado";
+import { requireUser } from "@/lib/session";
+import { montarItens } from "./despezzas";
+
+const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const entrada = z.object({
+  consulta: z
+    .object({ de: dia, ate: dia, busca: z.string().trim().max(100).nullable() })
+    .refine((c) => c.de <= c.ate, "Período inválido"),
+  itens: z
+    .array(z.object({
+        chave: z.string().min(1).max(120),
+        categoriaId: z.number().int().positive(),
+        aVista: z.boolean().default(false),
+        competencia: z.string().regex(/^\d{4}-\d{2}$/).optional(), // padrão: mês da data gravada
+      }),)
+    .min(1, "Selecione ao menos um lançamento")
+    .max(500),
+});
+
+/**
+ * Importa os itens escolhidos da consulta. Os dados são buscados de novo no Despezzas
+ * (o cliente só informa quais itens e para qual categoria).
+ */
+export async function importarDoDespezzas(input: z.input<typeof entrada>) {
+  return executar(async () => {
+    const user = await requireUser();
+    const { consulta, itens } = entrada.parse(input);
+
+    const itensDespezzas = await buscarTransacoes(consulta)
+      .then(montarItens)
+      .catch((e) => {
+        throw new ErroDeUsuario(mensagemErroDespezzas(e));
+      });
+    const porChave = new Map(itensDespezzas.map((i) => [i.chave, i]));
+    const categorias = new Map((await listarCategorias(user.id)).map((c) => [c.id, c]));
+
+    const linhas = itens.map(({ chave, categoriaId, aVista, competencia }) => {
+      const item = porChave.get(chave);
+      if (!item) throw new ErroDeUsuario("Um dos lançamentos não existe mais no Despezzas. Recarregue a página.");
+      const cat = categorias.get(categoriaId);
+      if (!cat) throw new ErroDeUsuario("Categoria não encontrada.");
+      if (cat.tipo !== item.tipo) {
+        throw new ErroDeUsuario(`"${item.titulo}" é ${item.tipo}, mas a categoria "${cat.nome}" é de ${cat.tipo}.`);
+      }
+      const compra = aVista ? item.compra : null;
+      const data = compra?.data ?? item.data;
+      if (competencia && Math.abs(deslocamentoCompetencia(data, competencia)) > 12) {
+        throw new ErroDeUsuario(`"${item.titulo}": a competência deve estar a no máximo 12 meses da data.`);
+      }
+      return { item, cat, compra, competencia: `${competencia ?? competenciaDe(data)}-01` };
+    });
+
+    // À vista + parcela já importada sozinha = valor em dobro.
+    const chavesDasParcelas = linhas.flatMap((l) => l.compra?.chavesParcelas ?? []);
+    const avulsas = new Set(linhas.filter((l) => !l.compra).map((l) => l.item.chave));
+    const misturada = linhas.find((l) => l.compra?.chavesParcelas.some((c) => avulsas.has(c)));
+    if (misturada) {
+      throw new ErroDeUsuario(
+        `"${misturada.compra!.titulo}": marque "À vista" em todas as parcelas selecionadas ou em nenhuma.`,
+      );
+    }
+    if (chavesDasParcelas.length) {
+      const existentes = await db
+        .select({ externoId: lancamento.externoId })
+        .from(lancamento)
+        .where(and(eq(lancamento.userId, user.id), inArray(lancamento.externoId, chavesDasParcelas)));
+      const ja = new Set(existentes.map((e) => e.externoId));
+      const conflito = linhas.find((l) => l.compra?.chavesParcelas.some((c) => ja.has(c)));
+      if (conflito) {
+        throw new ErroDeUsuario(
+          `"${conflito.item.titulo}" já tem parcela importada separadamente; importe-a parcela a parcela (desmarque "À vista").`,
+        );
+      }
+    }
+
+    // Parcelas da mesma compra marcadas à vista viram um único lançamento.
+    const valores = new Map<string, typeof lancamento.$inferInsert>();
+    for (const { item, cat, compra, competencia } of linhas) {
+      const dados = compra
+        ? {
+            descricao: `${compra.titulo.slice(0, 190)} (${compra.parcelas}x)`,
+            valorCentavos: Math.round(compra.valor * 100),
+            data: compra.data,
+            observacao: [
+              `Compra parcelada em ${compra.parcelas}x de ${formatarBRL(item.valor)} no Despezzas, importada à vista na data da compra.`,
+              item.descricao,
+            ]
+              .filter(Boolean)
+              .join("\n"),
+            externoId: compra.chave,
+          }
+        : {
+            descricao: item.titulo.slice(0, 200),
+            valorCentavos: Math.round(item.valor * 100),
+            data: item.data,
+            observacao: item.descricao,
+            externoId: item.chave,
+          };
+      valores.set(dados.externoId, { userId: user.id, categoriaId: cat.id, pago: item.pago, competencia, ...dados });
+    }
+
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(lancamento)
+        .values([...valores.values()])
+        .onDuplicateKeyUpdate({ set: { id: sql`id` } }); // já importado: mantém como está
+
+      // Lembra o vínculo de categoria para as próximas importações.
+      const vinculos = new Map<string, number>();
+      for (const { item, cat } of linhas) {
+        if (item.despezzasCategoriaId) vinculos.set(item.despezzasCategoriaId, cat.id);
+      }
+      if (vinculos.size) {
+        await tx
+          .insert(mapeamentoDespezzas)
+          .values([...vinculos].map(([de, para]) => ({ userId: user.id, despezzasCategoriaId: de, categoriaId: para })))
+          .onDuplicateKeyUpdate({ set: { categoriaId: sql`values(categoria_id)` } });
+      }
+    });
+
+    refresh();
+    return { importados: valores.size };
+  });
+}
+

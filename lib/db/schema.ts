@@ -1,0 +1,170 @@
+import {
+  bigint,
+  boolean,
+  date,
+  index,
+  int,
+  mysqlEnum,
+  mysqlTable,
+  smallint,
+  tinyint,
+  uniqueIndex,
+  text,
+  timestamp,
+  varchar,
+} from "drizzle-orm/mysql-core";
+
+// Tabelas exigidas pelo better-auth (email + senha).
+export const user = mysqlTable("user", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  name: text("name").notNull(),
+  email: varchar("email", { length: 255 }).notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { fsp: 3 })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export const session = mysqlTable("session", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  expiresAt: timestamp("expires_at", { fsp: 3 }).notNull(),
+  token: varchar("token", { length: 255 }).notNull().unique(),
+  createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { fsp: 3 })
+    .notNull()
+    .$onUpdate(() => new Date()),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  userId: varchar("user_id", { length: 36 })
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+});
+
+export const account = mysqlTable("account", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  accountId: text("account_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  userId: varchar("user_id", { length: 36 })
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  idToken: text("id_token"),
+  accessTokenExpiresAt: timestamp("access_token_expires_at", { fsp: 3 }),
+  refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { fsp: 3 }),
+  scope: text("scope"),
+  password: text("password"),
+  createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { fsp: 3 })
+    .notNull()
+    .$onUpdate(() => new Date()),
+});
+
+export const verification = mysqlTable("verification", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  identifier: varchar("identifier", { length: 255 }).notNull(),
+  value: text("value").notNull(),
+  expiresAt: timestamp("expires_at", { fsp: 3 }).notNull(),
+  createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { fsp: 3 })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+// ---------------------------------------------------------------------------
+// Planejamento anual
+// ---------------------------------------------------------------------------
+
+export const categoria = mysqlTable(
+  "categoria",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    nome: varchar("nome", { length: 100 }).notNull(),
+    tipo: mysqlEnum("tipo", ["receita", "despesa"]).notNull(),
+    ordem: int("ordem").notNull().default(0),
+    createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("categoria_user_idx").on(t.userId, t.tipo)],
+);
+
+// Valor planejado de uma categoria em um mês. Valores em centavos.
+export const metaMensal = mysqlTable(
+  "meta_mensal",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    categoriaId: int("categoria_id")
+      .notNull()
+      .references(() => categoria.id, { onDelete: "cascade" }),
+    ano: smallint("ano").notNull(),
+    mes: tinyint("mes").notNull(), // 1..12
+    valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull().default(0),
+  },
+  (t) => [uniqueIndex("meta_categoria_ano_mes_uq").on(t.categoriaId, t.ano, t.mes)],
+);
+
+export type Categoria = typeof categoria.$inferSelect;
+export type TipoCategoria = Categoria["tipo"];
+
+// ---------------------------------------------------------------------------
+// Lançamentos (receitas e despesas efetivas)
+// ---------------------------------------------------------------------------
+
+export const lancamento = mysqlTable(
+  "lancamento",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    categoriaId: int("categoria_id")
+      .notNull()
+      .references(() => categoria.id, { onDelete: "restrict" }),
+    descricao: varchar("descricao", { length: 200 }).notNull(),
+    valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull(),
+    data: date("data", { mode: "string" }).notNull(), // YYYY-MM-DD
+    // Mês a que o lançamento pertence no planejamento (sempre dia 01). Por padrão,
+    // o mês da data; pode diferir (ex.: salário pago no fim do mês anterior).
+    competencia: date("competencia", { mode: "string" }).notNull(), // YYYY-MM-01
+    // Recorrente = uma parcela por mês, todas com o mesmo serie_id.
+    recorrente: boolean("recorrente").notNull().default(false),
+    serieId: varchar("serie_id", { length: 36 }),
+    parcela: smallint("parcela"),
+    totalParcelas: smallint("total_parcelas"),
+    pago: boolean("pago").notNull().default(false),
+    observacao: text("observacao"),
+    // Origem externa (ex.: "despezzas:<id>:<data>"), evita importar o mesmo item duas vezes.
+    externoId: varchar("externo_id", { length: 120 }),
+    createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("lancamento_user_data_idx").on(t.userId, t.data),
+    index("lancamento_user_competencia_idx").on(t.userId, t.competencia),
+    index("lancamento_serie_idx").on(t.serieId),
+    uniqueIndex("lancamento_user_externo_uq").on(t.userId, t.externoId),
+  ],
+);
+
+export type Lancamento = typeof lancamento.$inferSelect;
+
+// Vínculo lembrado entre a categoria do Despezzas e a categoria do app.
+export const mapeamentoDespezzas = mysqlTable(
+  "mapeamento_despezzas",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    despezzasCategoriaId: varchar("despezzas_categoria_id", { length: 64 }).notNull(),
+    categoriaId: int("categoria_id")
+      .notNull()
+      .references(() => categoria.id, { onDelete: "cascade" }),
+  },
+  (t) => [uniqueIndex("mapeamento_user_cat_uq").on(t.userId, t.despezzasCategoriaId)],
+);
