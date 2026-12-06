@@ -24,6 +24,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
+import { TagsInput } from "@/components/tags-input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { competenciaDe, deslocamentoCompetencia, formatarCompetencia } from "@/lib/datas";
@@ -44,11 +45,13 @@ const rotuloDeslocamento = (n: number) =>
 export function LancamentoSheet({
   lancamento,
   categorias,
+  tagsExistentes,
   dataPadrao,
   onClose,
 }: {
   lancamento: LancamentoEmEdicao | undefined;
   categorias: OpcaoCategoria[];
+  tagsExistentes: string[];
   dataPadrao: string;
   onClose: () => void;
 }) {
@@ -60,6 +63,7 @@ export function LancamentoSheet({
             key={lancamento.id ?? "novo"}
             inicial={lancamento}
             categorias={categorias}
+            tagsExistentes={tagsExistentes}
             dataPadrao={dataPadrao}
             onClose={onClose}
           />
@@ -72,11 +76,13 @@ export function LancamentoSheet({
 function Formulario({
   inicial,
   categorias,
+  tagsExistentes,
   dataPadrao,
   onClose,
 }: {
   inicial: LancamentoEmEdicao;
   categorias: OpcaoCategoria[];
+  tagsExistentes: string[];
   dataPadrao: string;
   onClose: () => void;
 }) {
@@ -96,6 +102,7 @@ function Formulario({
   const [meses, setMeses] = useState("12");
   const [pago, setPago] = useState(inicial.pago ?? false);
   const [observacao, setObservacao] = useState(inicial.observacao ?? "");
+  const [tags, setTags] = useState<string[]>(inicial.tags ?? []);
   const [aplicarNaSerie, setAplicarNaSerie] = useState(false);
   const [pendente, startTransition] = useTransition();
 
@@ -139,6 +146,7 @@ function Formulario({
         meses: recorrente && !editando ? Number(meses) : undefined,
         pago,
         observacao,
+        tags,
         aplicarNaSerie: daSerie && aplicarNaSerie,
       });
       if (!r.ok) return void toast.error(r.erro);
@@ -292,6 +300,14 @@ function Formulario({
         </div>
 
         <div className="grid gap-2">
+          <Label htmlFor="l-tags">Tags</Label>
+          <TagsInput id="l-tags" value={tags} onChange={setTags} sugestoes={tagsExistentes} />
+          <span className="text-xs text-muted-foreground">
+            Enter ou vírgula para adicionar.{recorrente && !editando && " Vale para todas as parcelas."}
+          </span>
+        </div>
+
+        <div className="grid gap-2">
           <Label htmlFor="l-obs">Observação</Label>
           <Textarea id="l-obs" value={observacao} onChange={(e) => setObservacao(e.target.value)} rows={3} />
         </div>
@@ -300,7 +316,7 @@ function Formulario({
           <label className="flex items-start gap-2 text-sm">
             <Checkbox checked={aplicarNaSerie} onCheckedChange={(v) => setAplicarNaSerie(v === true)} className="mt-0.5" />
             <span>
-              Aplicar descrição, categoria, valor, competência e observação também às próximas parcelas
+              Aplicar descrição, categoria, valor, competência, observação e tags também às próximas parcelas
               <span className="block text-xs text-muted-foreground">
                 Datas e status de pagamento não mudam; a competência mantém a mesma distância da data.
               </span>

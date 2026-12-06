@@ -1,10 +1,10 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { lancamento } from "@/lib/db/schema";
+import { lancamento, lancamentoTag, tag } from "@/lib/db/schema";
 import { categoriaDoUsuario } from "@/lib/categorias/guard";
 import {
   competenciaDe,
@@ -12,7 +12,11 @@ import {
   somarMesesISO,
 } from "@/lib/datas";
 import { ErroDeUsuario } from "@/lib/resultado";
-import type { LancamentoInput } from "./tipos";
+import {
+  normalizarTags,
+  TAGS_POR_LANCAMENTO,
+  type LancamentoInput,
+} from "./tipos";
 
 const schema = z
   .object({
@@ -31,6 +35,15 @@ const schema = z
     pago: z.boolean(),
     observacao: z.string().trim().max(2000).optional(),
     aplicarNaSerie: z.boolean().optional(),
+    tags: z
+      .array(z.string())
+      .max(50)
+      .transform(normalizarTags)
+      .refine(
+        (t) => t.length <= TAGS_POR_LANCAMENTO,
+        `Use no máximo ${TAGS_POR_LANCAMENTO} tags`,
+      )
+      .optional(),
   })
   .refine(
     (d) => Math.abs(deslocamentoCompetencia(d.data, d.competencia)) <= 12,
@@ -38,6 +51,53 @@ const schema = z
       message: "A competência deve estar a no máximo 12 meses da data",
     },
   );
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Substitui as tags dos lançamentos (criando as que ainda não existem). */
+async function definirTags(
+  tx: Tx,
+  userId: string,
+  lancamentoIds: number[],
+  nomes: string[],
+) {
+  if (!lancamentoIds.length) return;
+  await tx
+    .delete(lancamentoTag)
+    .where(inArray(lancamentoTag.lancamentoId, lancamentoIds));
+  if (nomes.length) {
+    // Grafia já existente prevalece: o índice único ignora maiúsculas e acentos.
+    await tx
+      .insert(tag)
+      .values(nomes.map((nome) => ({ userId, nome })))
+      .onDuplicateKeyUpdate({ set: { id: sql`id` } });
+    const tags = await tx
+      .select({ id: tag.id })
+      .from(tag)
+      .where(and(eq(tag.userId, userId), inArray(tag.nome, nomes)));
+    await tx
+      .insert(lancamentoTag)
+      .values(
+        lancamentoIds.flatMap((lancamentoId) =>
+          tags.map((t) => ({ lancamentoId, tagId: t.id })),
+        ),
+      )
+      .onDuplicateKeyUpdate({ set: { id: sql`${lancamentoTag.id}` } });
+  }
+  await limparTagsSemUso(tx, userId);
+}
+
+/** Remove tags que não estão em nenhum lançamento (somem das sugestões e do filtro). */
+async function limparTagsSemUso(tx: Tx | typeof db, userId: string) {
+  await tx
+    .delete(tag)
+    .where(
+      and(
+        eq(tag.userId, userId),
+        sql`not exists (select 1 from ${lancamentoTag} where ${lancamentoTag.tagId} = ${tag.id})`,
+      ),
+    );
+}
 
 async function lancamentoDoUsuario(userId: string, id: number) {
   const [l] = await db
@@ -57,72 +117,97 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
   const deslocamento = deslocamentoCompetencia(d.data, d.competencia);
   const competencia = `${d.competencia}-01`;
 
-  if (d.id) {
-    const atual = await lancamentoDoUsuario(userId, d.id);
-    // Campos desta parcela.
-    await db
-      .update(lancamento)
-      .set({
-        descricao: d.descricao,
-        categoriaId: cat.id,
-        valorCentavos,
-        data: d.data,
-        competencia,
-        pago: d.pago,
-        observacao,
-      })
-      .where(eq(lancamento.id, atual.id));
-    // Campos compartilhados nas próximas parcelas da série (datas e status ficam como estão;
-    // a competência guarda a mesma distância da data de cada parcela).
-    if (d.aplicarNaSerie && atual.serieId && atual.parcela) {
-      await db
+  const atual = d.id ? await lancamentoDoUsuario(userId, d.id) : null;
+  await db.transaction(async (tx) => {
+    if (atual) {
+      // Campos desta parcela.
+      await tx
         .update(lancamento)
         .set({
           descricao: d.descricao,
           categoriaId: cat.id,
           valorCentavos,
+          data: d.data,
+          competencia,
+          pago: d.pago,
           observacao,
-          competencia: sql`date_add(date_format(${lancamento.data}, '%Y-%m-01'), interval ${deslocamento} month)`,
         })
+        .where(eq(lancamento.id, atual.id));
+      // Campos compartilhados nas próximas parcelas da série (datas e status ficam como estão;
+      // a competência guarda a mesma distância da data de cada parcela).
+      let ids = [atual.id];
+      if (d.aplicarNaSerie && atual.serieId && atual.parcela) {
+        const daSerie = and(
+          eq(lancamento.userId, cat.userId),
+          eq(lancamento.serieId, atual.serieId),
+          gte(lancamento.parcela, atual.parcela),
+        );
+        await tx
+          .update(lancamento)
+          .set({
+            descricao: d.descricao,
+            categoriaId: cat.id,
+            valorCentavos,
+            observacao,
+            competencia: sql`date_add(date_format(${lancamento.data}, '%Y-%m-01'), interval ${deslocamento} month)`,
+          })
+          .where(daSerie);
+        ids = (
+          await tx.select({ id: lancamento.id }).from(lancamento).where(daSerie)
+        ).map((l) => l.id);
+      }
+      if (d.tags) await definirTags(tx, userId, ids, d.tags);
+    } else if (d.recorrente) {
+      const total = d.meses ?? 12;
+      const serieId = randomUUID();
+      await tx.insert(lancamento).values(
+        Array.from({ length: total }, (_, i) => ({
+          userId: cat.userId,
+          categoriaId: cat.id,
+          descricao: d.descricao,
+          valorCentavos,
+          data: somarMesesISO(d.data, i),
+          competencia: `${competenciaDe(d.data, i + deslocamento)}-01`,
+          recorrente: true,
+          serieId,
+          parcela: i + 1,
+          totalParcelas: total,
+          pago: i === 0 ? d.pago : false, // "já pago" vale só para a primeira parcela
+          observacao,
+        })),
+      );
+      const ids = await tx
+        .select({ id: lancamento.id })
+        .from(lancamento)
         .where(
           and(
             eq(lancamento.userId, cat.userId),
-            eq(lancamento.serieId, atual.serieId),
-            gte(lancamento.parcela, atual.parcela),
+            eq(lancamento.serieId, serieId),
           ),
         );
+      await definirTags(
+        tx,
+        userId,
+        ids.map((l) => l.id),
+        d.tags ?? [],
+      );
+    } else {
+      const [{ id }] = await tx
+        .insert(lancamento)
+        .values({
+          userId: cat.userId,
+          categoriaId: cat.id,
+          descricao: d.descricao,
+          valorCentavos,
+          data: d.data,
+          competencia,
+          pago: d.pago,
+          observacao,
+        })
+        .$returningId();
+      await definirTags(tx, userId, [id], d.tags ?? []);
     }
-  } else if (d.recorrente) {
-    const total = d.meses ?? 12;
-    const serieId = randomUUID();
-    await db.insert(lancamento).values(
-      Array.from({ length: total }, (_, i) => ({
-        userId: cat.userId,
-        categoriaId: cat.id,
-        descricao: d.descricao,
-        valorCentavos,
-        data: somarMesesISO(d.data, i),
-        competencia: `${competenciaDe(d.data, i + deslocamento)}-01`,
-        recorrente: true,
-        serieId,
-        parcela: i + 1,
-        totalParcelas: total,
-        pago: i === 0 ? d.pago : false, // "já pago" vale só para a primeira parcela
-        observacao,
-      })),
-    );
-  } else {
-    await db.insert(lancamento).values({
-      userId: cat.userId,
-      categoriaId: cat.id,
-      descricao: d.descricao,
-      valorCentavos,
-      data: d.data,
-      competencia,
-      pago: d.pago,
-      observacao,
-    });
-  }
+  });
 }
 
 export async function alternarPago(userId: string, id: number, pago: boolean) {
@@ -153,4 +238,5 @@ export async function excluirLancamento(
   } else {
     await db.delete(lancamento).where(eq(lancamento.id, l.id));
   }
+  await limparTagsSemUso(db, userId); // as ligações caem em cascata
 }

@@ -153,6 +153,36 @@ export const lancamento = mysqlTable(
 
 export type Lancamento = typeof lancamento.$inferSelect;
 
+// Tags livres do usuário (ex.: "viagem-2026", "reembolsável"); um lançamento pode ter várias.
+export const tag = mysqlTable(
+  "tag",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    nome: varchar("nome", { length: 40 }).notNull(),
+  },
+  (t) => [uniqueIndex("tag_user_nome_uq").on(t.userId, t.nome)],
+);
+
+export const lancamentoTag = mysqlTable(
+  "lancamento_tag",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    lancamentoId: int("lancamento_id")
+      .notNull()
+      .references(() => lancamento.id, { onDelete: "cascade" }),
+    tagId: int("tag_id")
+      .notNull()
+      .references(() => tag.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    uniqueIndex("lancamento_tag_uq").on(t.lancamentoId, t.tagId),
+    index("lancamento_tag_tag_idx").on(t.tagId),
+  ],
+);
+
 // Vínculo lembrado entre a categoria do Despezzas e a categoria do app.
 export const mapeamentoDespezzas = mysqlTable(
   "mapeamento_despezzas",

@@ -1,13 +1,21 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { Pencil, Plus, Repeat } from "lucide-react";
+import { ChevronDown, Pencil, Plus, Repeat, Tag, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ColDef, ICellRendererParams, SuppressMouseEventHandlingParams } from "ag-grid-community";
 import { DataGrid } from "@/components/data-grid";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -65,11 +73,13 @@ export function LancamentosView({
   visao,
   lancamentos,
   categorias,
+  tagsExistentes,
   dataPadrao,
 }: {
   visao: VisaoMes;
   lancamentos: LancamentoLinha[];
   categorias: OpcaoCategoria[];
+  tagsExistentes: string[];
   dataPadrao: string;
 }) {
   const [editando, setEditando] = useState<LancamentoEmEdicao>();
@@ -77,6 +87,7 @@ export function LancamentosView({
   const [status, setStatus] = useState<FiltroStatus>("todos");
   const [categoriaId, setCategoriaId] = useState("todas");
   const [busca, setBusca] = useState("");
+  const [tagsFiltro, setTagsFiltro] = useState<string[]>([]);
   const [, startTransition] = useTransition();
 
   // Categorias oferecidas no filtro: as do tipo escolhido.
@@ -98,13 +109,28 @@ export function LancamentosView({
     if (atual && novo !== "todos" && atual.tipo !== novo) setCategoriaId("todas");
   }
 
-  // Filtro de categoria vale também para os totais; tipo/status só para a lista.
+  // Tags presentes nos lançamentos do mês (as do filtro continuam visíveis).
+  const tagsDoMes = useMemo(
+    () =>
+      [...new Set([...lancamentos.flatMap((l) => l.tags), ...tagsFiltro])].sort((a, b) =>
+        a.localeCompare(b, "pt-BR"),
+      ),
+    [lancamentos, tagsFiltro],
+  );
+
+  const alternarTagFiltro = (t: string) =>
+    setTagsFiltro((atual) => (atual.includes(t) ? atual.filter((x) => x !== t) : [...atual, t]));
+
+  // Filtros de categoria e tags valem também para os totais; tipo/status só para a lista.
+  // Com várias tags, mostra o que tiver qualquer uma delas.
   const daCategoria = useMemo(
     () =>
-      categoriaId === "todas"
-        ? lancamentos
-        : lancamentos.filter((l) => String(l.categoriaId) === categoriaId),
-    [lancamentos, categoriaId],
+      lancamentos.filter(
+        (l) =>
+          (categoriaId === "todas" || String(l.categoriaId) === categoriaId) &&
+          (!tagsFiltro.length || l.tags.some((t) => tagsFiltro.includes(t))),
+      ),
+    [lancamentos, categoriaId, tagsFiltro],
   );
 
   const linhas = useMemo(
@@ -200,6 +226,35 @@ export function LancamentosView({
     },
     { field: "categoriaNome", headerName: "Categoria", width: 170 },
     {
+      field: "tags",
+      headerName: "Tags",
+      width: 200,
+      sortable: false,
+      // Texto para a busca rápida encontrar também pelas tags.
+      getQuickFilterText: (p) => p.data?.tags.join(" ") ?? "",
+      cellRendererParams: ignorarCliqueEmControles,
+      cellRenderer: (p: ICellRendererParams<LancamentoLinha>) =>
+        p.data && (
+          <div className="flex h-full items-center gap-1 overflow-hidden">
+            {p.data.tags.map((t) => (
+              <button
+                key={t}
+                type="button"
+                title={tagsFiltro.includes(t) ? `Tirar "${t}" do filtro` : `Filtrar por "${t}"`}
+                onClick={() => alternarTagFiltro(t)}
+              >
+                <Badge
+                  variant={tagsFiltro.includes(t) ? "default" : "secondary"}
+                  className="cursor-pointer font-normal"
+                >
+                  {t}
+                </Badge>
+              </button>
+            ))}
+          </div>
+        ),
+    },
+    {
       field: "tipo",
       headerName: "Tipo",
       width: 110,
@@ -285,6 +340,45 @@ export function LancamentosView({
             })}
           </SelectContent>
         </Select>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button variant="outline" size="sm" className={cn(tagsFiltro.length && "border-primary")}>
+                <Tag />
+                {tagsFiltro.length === 0
+                  ? "Tags"
+                  : tagsFiltro.length === 1
+                    ? tagsFiltro[0]
+                    : `${tagsFiltro.length} tags`}
+                <ChevronDown className="opacity-60" />
+              </Button>
+            }
+          />
+          <DropdownMenuContent className="w-56">
+            {tagsDoMes.length === 0 ? (
+              <DropdownMenuItem disabled>Nenhum lançamento com tag neste mês</DropdownMenuItem>
+            ) : (
+              tagsDoMes.map((t) => (
+                <DropdownMenuCheckboxItem
+                  key={t}
+                  checked={tagsFiltro.includes(t)}
+                  onCheckedChange={() => alternarTagFiltro(t)}
+                  closeOnClick={false}
+                >
+                  {t}
+                </DropdownMenuCheckboxItem>
+              ))
+            )}
+            {tagsFiltro.length > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setTagsFiltro([])}>
+                  <X /> Limpar filtro de tags
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Input
           placeholder="Buscar…"
           value={busca}
@@ -311,6 +405,7 @@ export function LancamentosView({
       <LancamentoSheet
         lancamento={editando}
         categorias={categorias}
+        tagsExistentes={tagsExistentes}
         dataPadrao={dataPadrao}
         onClose={() => setEditando(undefined)}
       />

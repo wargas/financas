@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { PeriodoNav } from "@/components/periodo-nav";
 import { listarCategorias } from "@/lib/categorias/queries";
 import { chaveMes, deslocarMes, hojeISO, lerMes, nomeMes } from "@/lib/datas";
-import { listarLancamentosDoMes } from "@/lib/lancamentos/queries";
+import { listarLancamentosDoMes, listarTags } from "@/lib/lancamentos/queries";
 import type { VisaoMes } from "@/lib/lancamentos/tipos";
 import { cn } from "@/lib/utils";
 import { requireUser } from "@/lib/session";
@@ -32,9 +32,10 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/lancamentos">, "searc
   const visao: VisaoMes = sp.visao === "data" ? "data" : "competencia";
   const url = (mes: string, v: VisaoMes = visao) =>
     `/lancamentos?mes=${mes}${v === "data" ? "&visao=data" : ""}`;
-  const [lancamentos, categorias] = await Promise.all([
+  const [lancamentos, categorias, tags] = await Promise.all([
     listarLancamentosDoMes(user.id, am, visao),
     listarCategorias(user.id),
+    listarTags(user.id),
   ]);
   // Novo lançamento: hoje se estiver vendo o mês atual, senão o dia 1º do mês exibido.
   const hoje = hojeISO();
@@ -76,6 +77,7 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/lancamentos">, "searc
           visao={visao}
           lancamentos={lancamentos}
           categorias={categorias}
+          tagsExistentes={tags}
           dataPadrao={dataPadrao}
         />
       </main>

@@ -3,7 +3,7 @@ import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { categoria, lancamento, metaMensal } from "@/lib/db/schema";
 import { intervaloDoMes, type AnoMes } from "@/lib/datas";
-import { colunasLancamento, paraLinha } from "@/lib/lancamentos/queries";
+import { colunasLancamento, comTags, paraLinha } from "@/lib/lancamentos/queries";
 
 const reais = (v: string | number | null) => Number(v ?? 0) / 100;
 
@@ -107,5 +107,5 @@ export async function pendentesAte(userId: string, am: AnoMes, limite = 8) {
     .where(and(eq(lancamento.userId, userId), eq(lancamento.pago, false), lt(lancamento.data, fim)))
     .orderBy(asc(lancamento.data))
     .limit(limite);
-  return rows.map(paraLinha);
+  return comTags(rows.map(paraLinha));
 }

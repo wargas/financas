@@ -15,6 +15,7 @@ export type LancamentoLinha = {
   totalParcelas: number | null;
   pago: boolean;
   observacao: string | null;
+  tags: string[];
 };
 
 export type LancamentoInput = {
@@ -29,7 +30,28 @@ export type LancamentoInput = {
   pago: boolean;
   observacao?: string;
   aplicarNaSerie?: boolean; // edição: aplicar às próximas parcelas da série
+  tags?: string[]; // ausente = mantém as tags atuais (na edição)
 };
+
+export const TAG_MAX_CARACTERES = 40;
+export const TAGS_POR_LANCAMENTO = 10;
+
+/** Comparação de tags sem diferenciar maiúsculas nem acentos (como o banco). */
+export const chaveTag = (s: string) =>
+  s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+/** Limpa espaços, corta no tamanho máximo e remove repetidas (mantém a 1ª grafia). */
+export function normalizarTags(tags: string[]) {
+  const vistas = new Set<string>();
+  const saida: string[] = [];
+  for (const t of tags) {
+    const nome = t.replace(/\s+/g, " ").trim().slice(0, TAG_MAX_CARACTERES).trim();
+    if (!nome || vistas.has(chaveTag(nome))) continue;
+    vistas.add(chaveTag(nome));
+    saida.push(nome);
+  }
+  return saida;
+}
 
 /** Lista do mês por competência (o que pertence ao mês) ou pela data do pagamento/recebimento. */
 export type VisaoMes = "competencia" | "data";
