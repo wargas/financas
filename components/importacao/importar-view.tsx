@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import type { OpcaoCategoria } from "@/lib/categorias/tipos";
 import { competenciaDe, formatarCompetencia, formatarData } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { importarDoDespezzas } from "@/lib/importacao/actions";
 import type { ConsultaImportacao, ItemImportacao } from "@/lib/importacao/tipos";
 
@@ -35,6 +36,47 @@ const NATUREZA: Record<ItemImportacao["natureza"], string | null> = {
   saldo_anterior: "Saldo anterior",
 };
 
+type Soma = { receitas: number; despesas: number };
+
+/**
+ * Soma pelo que será gravado: compra "à vista" vale o total da compra e conta
+ * uma vez só, mesmo com várias parcelas dela na lista (a importação também junta).
+ */
+function somar(linhas: Linha[]): Soma {
+  const vistos = new Set<string>();
+  const soma = { receitas: 0, despesas: 0 };
+  for (const l of linhas) {
+    const chave = l.aVista && l.compra ? l.compra.chave : l.chave;
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    soma[l.tipo === "receita" ? "receitas" : "despesas"] += efetivo(l).valor;
+  }
+  return soma;
+}
+
+function QuadroSoma({ titulo, soma, destaque }: { titulo: string; soma: Soma; destaque?: boolean }) {
+  const saldo = soma.receitas - soma.despesas;
+  return (
+    <div className={cn("rounded-xl border p-3", destaque && "bg-muted/50")}>
+      <p className="text-xs font-medium text-muted-foreground">{titulo}</p>
+      <dl className="mt-1 grid grid-cols-3 gap-2 text-sm">
+        {(
+          [
+            ["Receitas", `+ ${formatarBRL(soma.receitas)}`],
+            ["Despesas", `− ${formatarBRL(soma.despesas)}`],
+            ["Saldo", `${saldo < 0 ? "− " : ""}${formatarBRL(Math.abs(saldo))}`],
+          ] as const
+        ).map(([rotulo, valor]) => (
+          <div key={rotulo}>
+            <dt className="text-xs text-muted-foreground">{rotulo}</dt>
+            <dd className="font-semibold tabular-nums">{valor}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 export function ImportarView({
   consulta,
   itens,
@@ -49,7 +91,8 @@ export function ImportarView({
     // Parcelas vêm marcadas "à vista" (controle por competência); dá para desmarcar por linha.
     itens.map((i) => ({ ...i, categoriaId: i.categoriaSugerida, aVista: !!i.compra && !i.parcelaJaImportada, deslocamento: 0 })),
   );
-  const [selecionados, setSelecionados] = useState(0);
+  const [chavesSelecionadas, setChavesSelecionadas] = useState<Set<string>>(new Set());
+  const selecionados = chavesSelecionadas.size;
   const [pendente, startTransition] = useTransition();
 
   const nomeCategoria = useMemo(() => new Map(categorias.map((c) => [c.id, c.nome])), [categorias]);
@@ -245,8 +288,14 @@ export function ImportarView({
 
   const resumo = useMemo(() => {
     const novos = linhas.filter((l) => !l.jaImportado);
-    return { total: linhas.length, novos: novos.length, importados: linhas.length - novos.length };
-  }, [linhas]);
+    return {
+      total: linhas.length,
+      novos: novos.length,
+      importados: linhas.length - novos.length,
+      somaTotal: somar(linhas),
+      somaSelecionados: somar(linhas.filter((l) => chavesSelecionadas.has(l.chave))),
+    };
+  }, [linhas, chavesSelecionadas]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -261,6 +310,10 @@ export function ImportarView({
           <Download /> Importar {selecionados > 0 ? `${selecionados} selecionado(s)` : ""}
         </Button>
       </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        <QuadroSoma titulo={`Selecionados (${selecionados})`} soma={resumo.somaSelecionados} destaque />
+        <QuadroSoma titulo={`Total da lista (${resumo.total})`} soma={resumo.somaTotal} />
+      </div>
       <DataGrid<Linha>
         ref={grid}
         className="h-[calc(100svh-12rem)] min-h-80"
@@ -273,7 +326,7 @@ export function ImportarView({
           enableClickSelection: false,
         }}
         onFirstDataRendered={preSelecionar}
-        onSelectionChanged={(e) => setSelecionados(e.api.getSelectedRows().length)}
+        onSelectionChanged={(e) => setChavesSelecionadas(new Set(e.api.getSelectedRows().map((l) => l.chave)))}
         onCellValueChanged={(e) =>
           setLinhas((prev) => prev.map((l) => (l.chave === e.data.chave ? { ...e.data } : l)))
         }
