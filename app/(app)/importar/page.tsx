@@ -3,7 +3,12 @@ import Link from "next/link";
 import { ImportarView } from "@/components/importacao/importar-view";
 import { PageHeader } from "@/components/page-header";
 import { FiltrosImportacao } from "@/components/importacao/filtros-importacao";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { listarCategorias } from "@/lib/categorias/queries";
 import { formatarData, nomeDia } from "@/lib/datas";
 import { listarOrigens, mensagemErroDespezzas } from "@/lib/despezzas";
@@ -26,7 +31,9 @@ export default function ImportarPage({ searchParams }: PageProps<"/importar">) {
   );
 }
 
-async function Conteudo({ searchParams }: Pick<PageProps<"/importar">, "searchParams">) {
+async function Conteudo({
+  searchParams,
+}: Pick<PageProps<"/importar">, "searchParams">) {
   const user = await requireUser();
   const { modo, ...consulta } = lerConsulta(await searchParams);
   const categorias = await listarCategorias(user.id);
@@ -47,38 +54,50 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/importar">, "searchPa
     <>
       <PageHeader titulo="Importar do Despezzas">
         <span className="text-sm text-muted-foreground">
-          {modo === "dia" ? nomeDia(consulta.de) : `${formatarData(consulta.de)} a ${formatarData(consulta.ate)}`}
+          {modo === "dia"
+            ? nomeDia(consulta.de)
+            : `${formatarData(consulta.de)} a ${formatarData(consulta.ate)}`}
         </span>
       </PageHeader>
       <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
+        {/* Chave por consulta: os filtros e a lista recomeçam a cada nova busca. */}
         <FiltrosImportacao
-          key={JSON.stringify(consulta)}
+          key={`filtros|${JSON.stringify(consulta)}`}
           modo={modo}
           consulta={consulta}
           origens={origens.status === "fulfilled" ? origens.value : null}
-        />
-        {categorias.length === 0 ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Cadastre suas categorias primeiro</CardTitle>
-              <CardDescription>
-                Cada lançamento importado precisa de uma categoria do app.{" "}
-                <Link href="/categorias" className="underline underline-offset-2">
-                  Ir para Categorias
-                </Link>
-              </CardDescription>
-            </CardHeader>
-          </Card>
-        ) : erro || !itens ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Não foi possível consultar o Despezzas</CardTitle>
-              <CardDescription>{erro}</CardDescription>
-            </CardHeader>
-          </Card>
-        ) : (
-          <ImportarView key={JSON.stringify(consulta)} consulta={consulta} itens={itens} categorias={categorias} />
-        )}
+        >
+          {categorias.length === 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Cadastre suas categorias primeiro</CardTitle>
+                <CardDescription>
+                  Cada lançamento importado precisa de uma categoria do app.{" "}
+                  <Link
+                    href="/categorias"
+                    className="underline underline-offset-2"
+                  >
+                    Ir para Categorias
+                  </Link>
+                </CardDescription>
+              </CardHeader>
+            </Card>
+          ) : erro || !itens ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Não foi possível consultar o Despezzas</CardTitle>
+                <CardDescription>{erro}</CardDescription>
+              </CardHeader>
+            </Card>
+          ) : (
+            <ImportarView
+              key={`lista|${JSON.stringify(consulta)}`}
+              consulta={consulta}
+              itens={itens}
+              categorias={categorias}
+            />
+          )}
+        </FiltrosImportacao>
       </main>
     </>
   );
