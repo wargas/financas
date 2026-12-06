@@ -1,20 +1,26 @@
 import { diaValido, hojeISO, lerDia } from "@/lib/datas";
-import type { ConsultaImportacao } from "./tipos";
+import { ORIGEM_REGEX, type ConsultaImportacao } from "./tipos";
 
 const texto = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 100) : "");
 
+export type ModoImportacao = "dia" | "periodo";
+
 /**
- * `?dia=` importa um dia; `?busca=&de=&ate=` importa o que tiver o trecho no
- * título/descrição dentro do período (padrão: o ano corrente).
+ * `?dia=` importa um dia; `?de=&ate=` (ou `?busca=`) importa um período (padrão:
+ * o ano corrente). Nos dois, `?busca=` filtra por trecho do título/descrição e
+ * `?origem=conta:<id>|cartao:<id>` por conta ou cartão.
  */
-export function lerConsulta(sp: Record<string, string | string[] | undefined | null>): ConsultaImportacao {
-  const busca = texto(sp.busca);
-  if (!busca) {
+export function lerConsulta(
+  sp: Record<string, string | string[] | undefined | null>,
+): ConsultaImportacao & { modo: ModoImportacao } {
+  const busca = texto(sp.busca) || null;
+  const origem = typeof sp.origem === "string" && ORIGEM_REGEX.test(sp.origem) ? sp.origem : null;
+  if (!sp.de && !sp.ate && !busca) {
     const dia = lerDia(sp.dia);
-    return { de: dia, ate: dia, busca: null };
+    return { modo: "dia", de: dia, ate: dia, busca: null, origem };
   }
   const ano = hojeISO().slice(0, 4);
   const de = diaValido(sp.de) ?? `${ano}-01-01`;
   const ate = diaValido(sp.ate) ?? `${ano}-12-31`;
-  return de <= ate ? { de, ate, busca } : { de: ate, ate: de, busca };
+  return { modo: "periodo", busca, origem, ...(de <= ate ? { de, ate } : { de: ate, ate: de }) };
 }

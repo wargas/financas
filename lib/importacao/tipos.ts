@@ -34,5 +34,10 @@ export type ItemImportacao = {
   categoriaSugerida: number | null;
 };
 
-/** O que buscar no Despezzas: um intervalo de datas e, opcionalmente, um trecho da descrição. */
-export type ConsultaImportacao = { de: string; ate: string; busca: string | null };
+/**
+ * O que buscar no Despezzas: um intervalo de datas e, opcionalmente, um trecho da
+ * descrição e uma conta ou cartão ("conta:<id>" / "cartao:<id>").
+ */
+export type ConsultaImportacao = { de: string; ate: string; busca: string | null; origem: string | null };
+
+export const ORIGEM_REGEX = /^(conta|cartao):[0-9a-f-]{36}$/i;

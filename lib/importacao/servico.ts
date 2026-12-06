@@ -10,11 +10,17 @@ import { competenciaDe, deslocamentoCompetencia } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import { ErroDeUsuario } from "@/lib/resultado";
 import { montarItens } from "./despezzas";
+import { ORIGEM_REGEX } from "./tipos";
 
 const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const entradaImportacao = z.object({
   consulta: z
-    .object({ de: dia, ate: dia, busca: z.string().trim().max(100).nullable() })
+    .object({
+      de: dia,
+      ate: dia,
+      busca: z.string().trim().max(100).nullable(),
+      origem: z.string().regex(ORIGEM_REGEX).nullable().default(null),
+    })
     .refine((c) => c.de <= c.ate, "Período inválido"),
   itens: z
     .array(

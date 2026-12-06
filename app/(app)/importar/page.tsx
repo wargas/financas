@@ -2,13 +2,11 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { ImportarView } from "@/components/importacao/importar-view";
 import { PageHeader } from "@/components/page-header";
-import { PeriodoNav } from "@/components/periodo-nav";
-import { Button } from "@/components/ui/button";
+import { FiltrosImportacao } from "@/components/importacao/filtros-importacao";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { listarCategorias } from "@/lib/categorias/queries";
-import { formatarData, hojeISO, nomeDia, somarDiasISO } from "@/lib/datas";
-import { mensagemErroDespezzas } from "@/lib/despezzas";
+import { formatarData, nomeDia } from "@/lib/datas";
+import { listarOrigens, mensagemErroDespezzas } from "@/lib/despezzas";
 import { itensParaImportar } from "@/lib/importacao/despezzas";
 import { lerConsulta } from "@/lib/importacao/consulta";
 import { requireUser } from "@/lib/session";
@@ -30,82 +28,35 @@ export default function ImportarPage({ searchParams }: PageProps<"/importar">) {
 
 async function Conteudo({ searchParams }: Pick<PageProps<"/importar">, "searchParams">) {
   const user = await requireUser();
-  const consulta = lerConsulta(await searchParams);
-  const dia = consulta.de;
-  const ano = hojeISO().slice(0, 4);
+  const { modo, ...consulta } = lerConsulta(await searchParams);
   const categorias = await listarCategorias(user.id);
 
   let itens = null;
   let erro: string | null = null;
-  try {
-    itens = await itensParaImportar(user.id, consulta, categorias);
-  } catch (e) {
-    console.error(e);
-    erro = mensagemErroDespezzas(e);
+  const [resultado, origens] = await Promise.allSettled([
+    itensParaImportar(user.id, consulta, categorias),
+    listarOrigens(),
+  ]);
+  if (resultado.status === "fulfilled") itens = resultado.value;
+  else {
+    console.error(resultado.reason);
+    erro = mensagemErroDespezzas(resultado.reason);
   }
 
   return (
     <>
       <PageHeader titulo="Importar do Despezzas">
-        {consulta.busca ? (
-          <span className="text-sm text-muted-foreground">
-            {formatarData(consulta.de)} a {formatarData(consulta.ate)}
-          </span>
-        ) : (
-          <>
-            <form action="/importar" className="hidden items-center gap-1 sm:flex">
-              <Input type="date" name="dia" defaultValue={dia} className="h-7 w-36" aria-label="Dia" />
-              <Button type="submit" size="sm" variant="outline">
-                Ir
-              </Button>
-            </form>
-            <PeriodoNav
-              rotulo={nomeDia(dia)}
-              anterior={`/importar?dia=${somarDiasISO(dia, -1)}`}
-              proximo={`/importar?dia=${somarDiasISO(dia, 1)}`}
-            />
-          </>
-        )}
+        <span className="text-sm text-muted-foreground">
+          {modo === "dia" ? nomeDia(consulta.de) : `${formatarData(consulta.de)} a ${formatarData(consulta.ate)}`}
+        </span>
       </PageHeader>
       <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
-        <form action="/importar" className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            Trecho da descrição
-            <Input
-              name="busca"
-              required
-              defaultValue={consulta.busca ?? ""}
-              placeholder="Ex.: mercado, Netflix…"
-              className="h-8 w-60"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            De
-            <Input
-              type="date"
-              name="de"
-              defaultValue={consulta.busca ? consulta.de : `${ano}-01-01`}
-              className="h-8 w-36"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            Até
-            <Input
-              type="date"
-              name="ate"
-              defaultValue={consulta.busca ? consulta.ate : `${ano}-12-31`}
-              className="h-8 w-36"
-            />
-          </label>
-          <Button type="submit" size="sm">
-            Buscar
-          </Button>
-          {consulta.busca && (
-            <Button size="sm" variant="ghost" render={<Link href="/importar" />} nativeButton={false}>
-              Voltar para importação por dia
-            </Button>
-          )}
-        </form>
+        <FiltrosImportacao
+          key={JSON.stringify(consulta)}
+          modo={modo}
+          consulta={consulta}
+          origens={origens.status === "fulfilled" ? origens.value : null}
+        />
         {categorias.length === 0 ? (
           <Card>
             <CardHeader>
@@ -126,12 +77,7 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/importar">, "searchPa
             </CardHeader>
           </Card>
         ) : (
-          <ImportarView
-            key={`${consulta.de}|${consulta.ate}|${consulta.busca ?? ""}`}
-            consulta={consulta}
-            itens={itens}
-            categorias={categorias}
-          />
+          <ImportarView key={JSON.stringify(consulta)} consulta={consulta} itens={itens} categorias={categorias} />
         )}
       </main>
     </>

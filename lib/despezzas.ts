@@ -48,18 +48,24 @@ export async function buscarTransacoes({
   de,
   ate,
   busca,
+  origem,
   tipos,
 }: {
   de: string;
   ate: string;
   busca?: string | null;
+  /** "conta:<id>" ou "cartao:<id>" */
+  origem?: string | null;
   tipos?: DespezzasTransacao["type"][];
 }): Promise<DespezzasTransacao[]> {
+  const [qual, origemId] = origem?.split(":") ?? [];
   const { data } = await despezzas.get<DespezzasTransacao[]>("/v1/transactions", {
     params: {
       date_start: de,
       date_end: ate,
       search: busca || undefined,
+      account_ids: qual === "conta" ? origemId : undefined,
+      credit_card_ids: qual === "cartao" ? origemId : undefined,
       types: tipos?.join(","),
       order_by: "date",
       order: "asc",
@@ -77,4 +83,22 @@ export function mensagemErroDespezzas(e: unknown) {
     return "Não foi possível conectar ao Despezzas.";
   }
   return "Erro ao consultar o Despezzas.";
+}
+
+export type OrigemDespezzas = { id: string; nome: string; banco: string | null };
+
+/** Contas e cartões do Despezzas (para filtrar a importação). */
+export async function listarOrigens(): Promise<{ contas: OrigemDespezzas[]; cartoes: OrigemDespezzas[] }> {
+  type Item = { id: string; name: string; connection?: { bank_name?: string } | null };
+  const [contas, cartoes] = await Promise.all([
+    despezzas.get<Item[]>("/v1/accounts"),
+    despezzas.get<Item[] | { data: Item[] }>("/v1/credit-card"),
+  ]);
+  const lista = (d: Item[] | { data: Item[] }) => (Array.isArray(d) ? d : d.data);
+  const paraOrigem = (i: Item): OrigemDespezzas => ({ id: i.id, nome: i.name, banco: i.connection?.bank_name ?? null });
+  const porNome = (a: OrigemDespezzas, b: OrigemDespezzas) => a.nome.localeCompare(b.nome, "pt-BR");
+  return {
+    contas: lista(contas.data).map(paraOrigem).sort(porNome),
+    cartoes: lista(cartoes.data).map(paraOrigem).sort(porNome),
+  };
 }

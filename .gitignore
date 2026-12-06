@@ -42,8 +42,3 @@ next-env.d.ts
 !.env.example
 /backups
 
-# Xcode
-ios/build/
-xcuserdata/
-*.xcuserstate
-DerivedData/

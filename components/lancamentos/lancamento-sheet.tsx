@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { InputMoeda } from "@/components/ui/input-moeda";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -85,7 +86,7 @@ function Formulario({
   const [tipo, setTipo] = useState<TipoCategoria>(inicial.tipo ?? "despesa");
   const [categoriaId, setCategoriaId] = useState(inicial.categoriaId ? String(inicial.categoriaId) : "");
   const [descricao, setDescricao] = useState(inicial.descricao ?? "");
-  const [valor, setValor] = useState(inicial.valor ? String(inicial.valor) : "");
+  const [valor, setValor] = useState<number | null>(inicial.valor ?? null);
   const [data, setData] = useState(inicial.data ?? dataPadrao);
   // Competência guardada como distância da data: acompanha a data se ela mudar.
   const [deslocamento, setDeslocamento] = useState(() =>
@@ -125,12 +126,13 @@ function Formulario({
   function salvar(e: React.FormEvent) {
     e.preventDefault();
     if (!categoriaId) return void toast.error("Escolha a categoria");
+    if (!valor) return void toast.error("Informe o valor");
     startTransition(async () => {
       const r = await salvarLancamento({
         id: inicial.id,
         descricao,
         categoriaId: Number(categoriaId),
-        valor: Number(valor),
+        valor: valor ?? 0,
         data,
         competencia: competenciaDe(data, deslocamento),
         recorrente,
@@ -212,17 +214,8 @@ function Formulario({
 
         <div className="grid grid-cols-2 gap-3">
           <div className="grid gap-2">
-            <Label htmlFor="l-valor">Valor (R$)</Label>
-            <Input
-              id="l-valor"
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0.01"
-              value={valor}
-              onChange={(e) => setValor(e.target.value)}
-              required
-            />
+            <Label htmlFor="l-valor">Valor</Label>
+            <InputMoeda id="l-valor" value={valor} onValueChange={setValor} />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="l-data">{recorrente && !editando ? "Primeira data" : "Data"}</Label>

@@ -11,6 +11,7 @@ import type {
   ValueFormatterParams,
 } from "ag-grid-community";
 import { DataGrid } from "@/components/data-grid";
+import { EditorMoeda } from "@/components/editor-moeda";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { excluirCategoria, renomearCategoria } from "@/lib/categorias/actions";
@@ -139,8 +140,7 @@ export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: Linha
       width: 120,
       type: "rightAligned",
       editable: editavel,
-      cellEditor: "agNumberCellEditor",
-      cellEditorParams: { min: 0, precision: 2 },
+      cellEditor: EditorMoeda,
       valueGetter: (p) => p.data?.meses[i],
       valueSetter: (p) => {
         const v = p.newValue == null || p.newValue === "" ? 0 : Number(p.newValue);
