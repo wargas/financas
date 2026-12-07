@@ -14,6 +14,7 @@ export type LancamentoLinha = {
   parcela: number | null;
   totalParcelas: number | null;
   pago: boolean;
+  semEfeito: boolean; // registrado, mas fora de todos os totais
   observacao: string | null;
   tags: string[];
 };
@@ -28,6 +29,7 @@ export type LancamentoInput = {
   recorrente: boolean;
   meses?: number; // só na criação de recorrente: quantidade de parcelas mensais
   pago: boolean;
+  semEfeito?: boolean; // ausente = mantém (na edição) / falso (na criação)
   observacao?: string;
   aplicarNaSerie?: boolean; // edição: aplicar às próximas parcelas da série
   tags?: string[]; // ausente = mantém as tags atuais (na edição)

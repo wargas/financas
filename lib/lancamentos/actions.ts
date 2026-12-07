@@ -31,3 +31,39 @@ export async function excluirLancamento(id: number, escopo: "este" | "proximos" 
     refresh();
   });
 }
+
+export async function alterarCategoriaEmLote(ids: number[], categoriaId: number) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.alterarCategoriaEmLote(user.id, ids, categoriaId);
+    refresh();
+    return r;
+  });
+}
+
+export async function alterarTagsEmLote(ids: number[], alteracao: { adicionar?: string[]; remover?: string[] }) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.alterarTagsEmLote(user.id, ids, alteracao);
+    refresh();
+    return r;
+  });
+}
+
+export async function excluirEmLote(ids: number[]) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.excluirEmLote(user.id, ids);
+    refresh();
+    return r;
+  });
+}
+
+export async function definirSemEfeitoEmLote(ids: number[], semEfeito: boolean) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.definirSemEfeitoEmLote(user.id, ids, semEfeito);
+    refresh();
+    return r;
+  });
+}

@@ -101,6 +101,7 @@ function Formulario({
   const [recorrente, setRecorrente] = useState(inicial.recorrente ?? false);
   const [meses, setMeses] = useState("12");
   const [pago, setPago] = useState(inicial.pago ?? false);
+  const [semEfeito, setSemEfeito] = useState(inicial.semEfeito ?? false);
   const [observacao, setObservacao] = useState(inicial.observacao ?? "");
   const [tags, setTags] = useState<string[]>(inicial.tags ?? []);
   const [aplicarNaSerie, setAplicarNaSerie] = useState(false);
@@ -145,6 +146,7 @@ function Formulario({
         recorrente,
         meses: recorrente && !editando ? Number(meses) : undefined,
         pago,
+        semEfeito,
         observacao,
         tags,
         aplicarNaSerie: daSerie && aplicarNaSerie,
@@ -299,6 +301,17 @@ function Formulario({
           <Switch id="l-pago" checked={pago} onCheckedChange={setPago} />
         </div>
 
+        <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+          <div className="grid gap-0.5">
+            <Label htmlFor="l-sem-efeito">Sem efeito</Label>
+            <span className="text-xs text-muted-foreground">
+              Fica registrado com o valor, mas não entra em nenhum total, saldo, meta ou relatório.
+              {recorrente && !editando && " Vale para todas as parcelas."}
+            </span>
+          </div>
+          <Switch id="l-sem-efeito" checked={semEfeito} onCheckedChange={setSemEfeito} />
+        </div>
+
         <div className="grid gap-2">
           <Label htmlFor="l-tags">Tags</Label>
           <TagsInput id="l-tags" value={tags} onChange={setTags} sugestoes={tagsExistentes} />
@@ -316,7 +329,7 @@ function Formulario({
           <label className="flex items-start gap-2 text-sm">
             <Checkbox checked={aplicarNaSerie} onCheckedChange={(v) => setAplicarNaSerie(v === true)} className="mt-0.5" />
             <span>
-              Aplicar descrição, categoria, valor, competência, observação e tags também às próximas parcelas
+              Aplicar descrição, categoria, valor, competência, observação, tags e “sem efeito” também às próximas parcelas
               <span className="block text-xs text-muted-foreground">
                 Datas e status de pagamento não mudam; a competência mantém a mesma distância da data.
               </span>

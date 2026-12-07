@@ -23,6 +23,7 @@ export async function fluxoDoAno(userId: string, ano: number) {
     .where(
       and(
         eq(lancamento.userId, userId),
+        eq(lancamento.semEfeito, false),
         gte(lancamento.competencia, `${ano}-01-01`),
         lt(lancamento.competencia, `${ano + 1}-01-01`),
       ),
@@ -50,7 +51,14 @@ export async function totaisDoMes(userId: string, am: AnoMes) {
       })
       .from(lancamento)
       .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
-      .where(and(eq(lancamento.userId, userId), gte(lancamento.competencia, inicio), lt(lancamento.competencia, fim)))
+      .where(
+        and(
+          eq(lancamento.userId, userId),
+          eq(lancamento.semEfeito, false),
+          gte(lancamento.competencia, inicio),
+          lt(lancamento.competencia, fim),
+        ),
+      )
       .groupBy(categoria.tipo),
     db
       .select({ tipo: categoria.tipo, total: sql<string>`sum(${metaMensal.valorCentavos})` })
@@ -81,7 +89,14 @@ export async function despesasPorCategoria(userId: string, am: AnoMes) {
     db
       .select({ categoriaId: lancamento.categoriaId, total: sql<string>`sum(${lancamento.valorCentavos})` })
       .from(lancamento)
-      .where(and(eq(lancamento.userId, userId), gte(lancamento.competencia, inicio), lt(lancamento.competencia, fim)))
+      .where(
+        and(
+          eq(lancamento.userId, userId),
+          eq(lancamento.semEfeito, false),
+          gte(lancamento.competencia, inicio),
+          lt(lancamento.competencia, fim),
+        ),
+      )
       .groupBy(lancamento.categoriaId),
     db
       .select({ categoriaId: metaMensal.categoriaId, valor: metaMensal.valorCentavos })
@@ -104,7 +119,7 @@ export async function pendentesAte(userId: string, am: AnoMes, limite = 8) {
     .select(colunasLancamento)
     .from(lancamento)
     .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
-    .where(and(eq(lancamento.userId, userId), eq(lancamento.pago, false), lt(lancamento.data, fim)))
+    .where(and(eq(lancamento.userId, userId), eq(lancamento.pago, false), eq(lancamento.semEfeito, false), lt(lancamento.data, fim)))
     .orderBy(asc(lancamento.data))
     .limit(limite);
   return comTags(rows.map(paraLinha));

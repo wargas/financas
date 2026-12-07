@@ -138,6 +138,8 @@ export const lancamento = mysqlTable(
     parcela: smallint("parcela"),
     totalParcelas: smallint("total_parcelas"),
     pago: boolean("pago").notNull().default(false),
+    // Sem efeito: o lançamento fica registrado com o valor, mas não entra em nenhum total.
+    semEfeito: boolean("sem_efeito").notNull().default(false),
     observacao: text("observacao"),
     // Origem externa (ex.: "despezzas:<id>:<data>"), evita importar o mesmo item duas vezes.
     externoId: varchar("externo_id", { length: 120 }),

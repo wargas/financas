@@ -25,6 +25,7 @@ export async function relatorioMetas(userId: string, ano: number): Promise<Dados
       .where(
         and(
           eq(lancamento.userId, userId),
+          eq(lancamento.semEfeito, false),
           gte(lancamento.competencia, `${ano}-01-01`),
           lt(lancamento.competencia, `${ano + 1}-01-01`),
         ),

@@ -1,10 +1,10 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { lancamento, lancamentoTag, tag } from "@/lib/db/schema";
+import { categoria, lancamento, lancamentoTag, tag } from "@/lib/db/schema";
 import { categoriaDoUsuario } from "@/lib/categorias/guard";
 import {
   competenciaDe,
@@ -14,6 +14,7 @@ import {
 import { ErroDeUsuario } from "@/lib/resultado";
 import {
   normalizarTags,
+  TAG_MAX_CARACTERES,
   TAGS_POR_LANCAMENTO,
   type LancamentoInput,
 } from "./tipos";
@@ -35,6 +36,7 @@ const schema = z
     pago: z.boolean(),
     observacao: z.string().trim().max(2000).optional(),
     aplicarNaSerie: z.boolean().optional(),
+    semEfeito: z.boolean().optional(),
     tags: z
       .array(z.string())
       .max(50)
@@ -65,26 +67,26 @@ async function definirTags(
   await tx
     .delete(lancamentoTag)
     .where(inArray(lancamentoTag.lancamentoId, lancamentoIds));
-  if (nomes.length) {
-    // Grafia já existente prevalece: o índice único ignora maiúsculas e acentos.
-    await tx
-      .insert(tag)
-      .values(nomes.map((nome) => ({ userId, nome })))
-      .onDuplicateKeyUpdate({ set: { id: sql`id` } });
-    const tags = await tx
-      .select({ id: tag.id })
-      .from(tag)
-      .where(and(eq(tag.userId, userId), inArray(tag.nome, nomes)));
-    await tx
-      .insert(lancamentoTag)
-      .values(
-        lancamentoIds.flatMap((lancamentoId) =>
-          tags.map((t) => ({ lancamentoId, tagId: t.id })),
-        ),
-      )
-      .onDuplicateKeyUpdate({ set: { id: sql`${lancamentoTag.id}` } });
-  }
+  await ligarTags(tx, userId, lancamentoIds, nomes);
   await limparTagsSemUso(tx, userId);
+}
+
+/** Liga as tags aos lançamentos, criando as que faltam (mantém as que já tinham). */
+async function ligarTags(tx: Tx, userId: string, lancamentoIds: number[], nomes: string[]) {
+  if (!lancamentoIds.length || !nomes.length) return;
+  // Grafia já existente prevalece: o índice único ignora maiúsculas e acentos.
+  await tx
+    .insert(tag)
+    .values(nomes.map((nome) => ({ userId, nome })))
+    .onDuplicateKeyUpdate({ set: { id: sql`id` } });
+  const tags = await tx
+    .select({ id: tag.id })
+    .from(tag)
+    .where(and(eq(tag.userId, userId), inArray(tag.nome, nomes)));
+  await tx
+    .insert(lancamentoTag)
+    .values(lancamentoIds.flatMap((lancamentoId) => tags.map((t) => ({ lancamentoId, tagId: t.id }))))
+    .onDuplicateKeyUpdate({ set: { id: sql`${lancamentoTag.id}` } });
 }
 
 /** Remove tags que não estão em nenhum lançamento (somem das sugestões e do filtro). */
@@ -130,6 +132,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
           data: d.data,
           competencia,
           pago: d.pago,
+          semEfeito: d.semEfeito ?? atual.semEfeito,
           observacao,
         })
         .where(eq(lancamento.id, atual.id));
@@ -149,6 +152,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
             categoriaId: cat.id,
             valorCentavos,
             observacao,
+            semEfeito: d.semEfeito ?? atual.semEfeito,
             competencia: sql`date_add(date_format(${lancamento.data}, '%Y-%m-01'), interval ${deslocamento} month)`,
           })
           .where(daSerie);
@@ -173,6 +177,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
           parcela: i + 1,
           totalParcelas: total,
           pago: i === 0 ? d.pago : false, // "já pago" vale só para a primeira parcela
+          semEfeito: d.semEfeito ?? false,
           observacao,
         })),
       );
@@ -202,6 +207,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
           data: d.data,
           competencia,
           pago: d.pago,
+          semEfeito: d.semEfeito ?? false,
           observacao,
         })
         .$returningId();
@@ -239,4 +245,93 @@ export async function excluirLancamento(
     await db.delete(lancamento).where(eq(lancamento.id, l.id));
   }
   await limparTagsSemUso(db, userId); // as ligações caem em cascata
+}
+
+/**
+ * Troca a categoria de vários lançamentos de uma vez (só os escolhidos, sem
+ * estender à série). A nova categoria precisa ser do mesmo tipo dos lançamentos.
+ */
+export async function alterarCategoriaEmLote(userId: string, ids: number[], categoriaId: number) {
+  const lista = z.array(z.number().int().positive()).min(1, "Selecione ao menos um lançamento").max(5000).parse(ids);
+  const cat = await categoriaDoUsuario(userId, categoriaId);
+  const doUsuario = and(eq(lancamento.userId, userId), inArray(lancamento.id, lista));
+  const [{ outroTipo }] = await db
+    .select({ outroTipo: sql<number>`count(*)` })
+    .from(lancamento)
+    .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
+    .where(and(doUsuario, ne(categoria.tipo, cat.tipo)));
+  if (Number(outroTipo) > 0)
+    throw new ErroDeUsuario(
+      `A categoria escolhida é de ${cat.tipo === "receita" ? "receita" : "despesa"}; selecione só lançamentos desse tipo`,
+    );
+  const [r] = await db.update(lancamento).set({ categoriaId: cat.id }).where(doUsuario);
+  return { alterados: r.affectedRows };
+}
+
+/**
+ * Adiciona e/ou remove tags de vários lançamentos, sem mexer nas demais tags deles.
+ */
+export async function alterarTagsEmLote(
+  userId: string,
+  ids: number[],
+  alteracao: { adicionar?: string[]; remover?: string[] },
+) {
+  const lista = z.array(z.number().int().positive()).min(1, "Selecione ao menos um lançamento").max(5000).parse(ids);
+  const nomes = z.array(z.string().max(TAG_MAX_CARACTERES * 2)).max(TAGS_POR_LANCAMENTO).transform(normalizarTags);
+  const adicionar = nomes.parse(alteracao.adicionar ?? []);
+  const remover = nomes.parse(alteracao.remover ?? []);
+  if (!adicionar.length && !remover.length) throw new ErroDeUsuario("Informe a tag");
+
+  // Só lançamentos do usuário.
+  const meus = (
+    await db
+      .select({ id: lancamento.id })
+      .from(lancamento)
+      .where(and(eq(lancamento.userId, userId), inArray(lancamento.id, lista)))
+  ).map((l) => l.id);
+  if (!meus.length) throw new ErroDeUsuario("Lançamentos não encontrados");
+
+  await db.transaction(async (tx) => {
+    if (remover.length) {
+      const tagsRemover = tx
+        .select({ id: tag.id })
+        .from(tag)
+        .where(and(eq(tag.userId, userId), inArray(tag.nome, remover)));
+      await tx
+        .delete(lancamentoTag)
+        .where(and(inArray(lancamentoTag.lancamentoId, meus), inArray(lancamentoTag.tagId, tagsRemover)));
+    }
+    await ligarTags(tx, userId, meus, adicionar);
+    const [excedente] = await tx
+      .select({ n: sql<number>`count(*)` })
+      .from(lancamentoTag)
+      .where(inArray(lancamentoTag.lancamentoId, meus))
+      .groupBy(lancamentoTag.lancamentoId)
+      .having(sql`count(*) > ${TAGS_POR_LANCAMENTO}`)
+      .limit(1);
+    if (excedente)
+      throw new ErroDeUsuario(`Algum lançamento ficaria com mais de ${TAGS_POR_LANCAMENTO} tags`);
+    await limparTagsSemUso(tx, userId);
+  });
+  return { alterados: meus.length };
+}
+
+/** Exclui vários lançamentos (só os escolhidos; parcelas não selecionadas da série ficam). */
+export async function excluirEmLote(userId: string, ids: number[]) {
+  const lista = z.array(z.number().int().positive()).min(1, "Selecione ao menos um lançamento").max(5000).parse(ids);
+  const [r] = await db
+    .delete(lancamento)
+    .where(and(eq(lancamento.userId, userId), inArray(lancamento.id, lista)));
+  await limparTagsSemUso(db, userId); // as ligações caem em cascata
+  return { excluidos: r.affectedRows };
+}
+
+/** Marca (ou desmarca) vários lançamentos como sem efeito: continuam na lista, fora dos totais. */
+export async function definirSemEfeitoEmLote(userId: string, ids: number[], semEfeito: boolean) {
+  const lista = z.array(z.number().int().positive()).min(1, "Selecione ao menos um lançamento").max(5000).parse(ids);
+  const [r] = await db
+    .update(lancamento)
+    .set({ semEfeito: z.boolean().parse(semEfeito) })
+    .where(and(eq(lancamento.userId, userId), inArray(lancamento.id, lista)));
+  return { alterados: r.affectedRows };
 }
