@@ -28,7 +28,7 @@ export function FluxoChart({ dados }: { dados: { mes: number; receitas: number; 
         <YAxis
           tickLine={false}
           axisLine={false}
-          width={72}
+          width={88}
           tickFormatter={(v: number) => formatarBRLCompacto(v)}
         />
         <ChartTooltip

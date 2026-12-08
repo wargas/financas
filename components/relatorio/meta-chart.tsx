@@ -39,7 +39,7 @@ export function MetaChart({
       <ComposedChart data={dados} margin={{ left: 4, right: 4, top: 8 }}>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="nome" tickLine={false} axisLine={false} tickMargin={8} />
-        <YAxis tickLine={false} axisLine={false} width={72} tickFormatter={(v: number) => formatarBRLCompacto(v)} />
+        <YAxis tickLine={false} axisLine={false} width={88} tickFormatter={(v: number) => formatarBRLCompacto(v)} />
         <ChartTooltip
           cursor={{ fillOpacity: 0.5 }}
           content={

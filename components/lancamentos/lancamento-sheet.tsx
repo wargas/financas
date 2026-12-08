@@ -57,7 +57,7 @@ export function LancamentoSheet({
 }) {
   return (
     <Sheet open={lancamento !== undefined} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="right" className="overflow-y-auto">
+      <SheetContent side="right" className="overflow-y-auto max-sm:data-[side=right]:w-full">
         {lancamento && (
           <Formulario
             key={lancamento.id ?? "novo"}

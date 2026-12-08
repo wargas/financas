@@ -5,10 +5,13 @@ import { buttonVariants } from "@/components/ui/button";
 /** Navegação anterior/próximo para mês ou ano, via query string. */
 export function PeriodoNav({
   rotulo,
+  rotuloCurto,
   anterior,
   proximo,
 }: {
   rotulo: string;
+  /** Versão curta para o celular (ex.: "dez/2026"). */
+  rotuloCurto?: string;
   anterior: string;
   proximo: string;
 }) {
@@ -18,7 +21,16 @@ export function PeriodoNav({
       <Link href={anterior} className={estilo} aria-label="Período anterior">
         <ChevronLeft />
       </Link>
-      <span className="min-w-36 text-center text-sm font-medium tabular-nums">{rotulo}</span>
+      <span className="min-w-20 text-center text-sm font-medium tabular-nums md:min-w-36">
+        {rotuloCurto ? (
+          <>
+            <span className="md:hidden">{rotuloCurto}</span>
+            <span className="max-md:hidden">{rotulo}</span>
+          </>
+        ) : (
+          rotulo
+        )}
+      </span>
       <Link href={proximo} className={estilo} aria-label="Próximo período">
         <ChevronRight />
       </Link>

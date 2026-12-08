@@ -1,9 +1,25 @@
 "use client";
 
 import { useMemo, useRef, useState, useTransition } from "react";
-import { ChevronDown, CircleSlash, Loader2, Pencil, Plus, Repeat, RotateCcw, Tag, Trash2, X } from "lucide-react";
+import {
+  CalendarClock,
+  ChevronDown,
+  CircleSlash,
+  Loader2,
+  Pencil,
+  Plus,
+  Repeat,
+  RotateCcw,
+  Tag,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
-import type { ColDef, ICellRendererParams, SuppressMouseEventHandlingParams } from "ag-grid-community";
+import type {
+  ColDef,
+  ICellRendererParams,
+  SuppressMouseEventHandlingParams,
+} from "ag-grid-community";
 import type { AgGridReact } from "ag-grid-react";
 import { DataGrid } from "@/components/data-grid";
 import { Badge } from "@/components/ui/badge";
@@ -37,9 +53,16 @@ import {
   definirSemEfeitoEmLote,
   excluirEmLote,
 } from "@/lib/lancamentos/actions";
-import { TAG_MAX_CARACTERES, type LancamentoLinha, type VisaoMes } from "@/lib/lancamentos/tipos";
+import {
+  chaveTag,
+  TAG_MAX_CARACTERES,
+  type LancamentoLinha,
+  type VisaoMes,
+} from "@/lib/lancamentos/tipos";
 import { cn } from "@/lib/utils";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { LancamentoSheet, type LancamentoEmEdicao } from "./lancamento-sheet";
+import { ListaCards } from "./lista-cards";
 
 type FiltroTipo = "todos" | "receita" | "despesa";
 type FiltroStatus = "todos" | "pendente" | "pago" | "sem_efeito";
@@ -56,7 +79,11 @@ function Segmentos<T extends string>({
   rotulo: string;
 }) {
   return (
-    <div className="inline-flex rounded-lg bg-muted p-0.5" role="radiogroup" aria-label={rotulo}>
+    <div
+      className="inline-flex rounded-lg bg-muted p-0.5"
+      role="radiogroup"
+      aria-label={rotulo}
+    >
       {opcoes.map(([v, nome]) => (
         <button
           key={v}
@@ -98,6 +125,8 @@ export function LancamentosView({
   const [, startTransition] = useTransition();
   const grid = useRef<AgGridReact<LancamentoLinha>>(null);
   const [selecionadosIds, setSelecionadosIds] = useState<number[]>([]);
+  // No celular a grade dá lugar a uma lista de cartões (mesma seleção e ações).
+  const celular = useIsMobile();
   const [categoriaLote, setCategoriaLote] = useState("");
   const [aplicando, startAplicar] = useTransition();
   const [tagLote, setTagLote] = useState("");
@@ -120,20 +149,23 @@ export function LancamentosView({
   function trocarTipo(novo: FiltroTipo) {
     setTipo(novo);
     const atual = categorias.find((c) => String(c.id) === categoriaId);
-    if (atual && novo !== "todos" && atual.tipo !== novo) setCategoriaId("todas");
+    if (atual && novo !== "todos" && atual.tipo !== novo)
+      setCategoriaId("todas");
   }
 
   // Tags presentes nos lançamentos do mês (as do filtro continuam visíveis).
   const tagsDoMes = useMemo(
     () =>
-      [...new Set([...lancamentos.flatMap((l) => l.tags), ...tagsFiltro])].sort((a, b) =>
-        a.localeCompare(b, "pt-BR"),
+      [...new Set([...lancamentos.flatMap((l) => l.tags), ...tagsFiltro])].sort(
+        (a, b) => a.localeCompare(b, "pt-BR"),
       ),
     [lancamentos, tagsFiltro],
   );
 
   const alternarTagFiltro = (t: string) =>
-    setTagsFiltro((atual) => (atual.includes(t) ? atual.filter((x) => x !== t) : [...atual, t]));
+    setTagsFiltro((atual) =>
+      atual.includes(t) ? atual.filter((x) => x !== t) : [...atual, t],
+    );
 
   // Filtros de categoria e tags valem também para os totais; tipo/status só para a lista.
   // Com várias tags, mostra o que tiver qualquer uma delas.
@@ -153,7 +185,9 @@ export function LancamentosView({
         (l) =>
           (tipo === "todos" || l.tipo === tipo) &&
           (status === "todos" ||
-            (status === "sem_efeito" ? l.semEfeito : !l.semEfeito && (status === "pago") === l.pago)),
+            (status === "sem_efeito"
+              ? l.semEfeito
+              : !l.semEfeito && (status === "pago") === l.pago)),
       ),
     [daCategoria, tipo, status],
   );
@@ -171,17 +205,41 @@ export function LancamentosView({
     return t;
   }, [daCategoria]);
 
-  // Seleção para alterar a categoria de vários lançamentos de uma vez.
+  // Busca da lista do celular (na grade, quem filtra é o quickFilter do AG Grid).
+  const linhasCelular = useMemo(() => {
+    const termo = chaveTag(busca.trim());
+    if (!termo) return linhas;
+    return linhas.filter((l) =>
+      chaveTag(
+        [l.descricao, l.categoriaNome, l.observacao ?? "", ...l.tags].join(" "),
+      ).includes(termo),
+    );
+  }, [linhas, busca]);
+
+  // Seleção para as ações em lote. No celular vale só o que está visível na lista.
   const selecionados = useMemo(() => {
     const ids = new Set(selecionadosIds);
-    return lancamentos.filter((l) => ids.has(l.id));
-  }, [lancamentos, selecionadosIds]);
+    return (celular ? linhasCelular : lancamentos).filter((l) => ids.has(l.id));
+  }, [celular, linhasCelular, lancamentos, selecionadosIds]);
+  const idsSelecionados = selecionados.map((l) => l.id);
+
+  function limparSelecao() {
+    grid.current?.api.deselectAll();
+    setSelecionadosIds([]);
+  }
   const tiposSelecionados = new Set(selecionados.map((l) => l.tipo));
   const tipoLote = tiposSelecionados.size === 1 ? selecionados[0].tipo : null;
-  const opcoesLote = useMemo(() => categorias.filter((c) => c.tipo === tipoLote), [categorias, tipoLote]);
-  const itensLote = useMemo(() => Object.fromEntries(opcoesLote.map((c) => [String(c.id), c.nome])), [opcoesLote]);
+  const opcoesLote = useMemo(
+    () => categorias.filter((c) => c.tipo === tipoLote),
+    [categorias, tipoLote],
+  );
+  const itensLote = useMemo(
+    () => Object.fromEntries(opcoesLote.map((c) => [String(c.id), c.nome])),
+    [opcoesLote],
+  );
   const totalSelecionado = selecionados.reduce(
-    (s, l) => (l.semEfeito ? s : s + (l.tipo === "receita" ? l.valor : -l.valor)),
+    (s, l) =>
+      l.semEfeito ? s : s + (l.tipo === "receita" ? l.valor : -l.valor),
     0,
   );
   const nSemEfeito = selecionados.filter((l) => l.semEfeito).length;
@@ -189,7 +247,7 @@ export function LancamentosView({
 
   function marcarSemEfeito(valor: boolean) {
     startSemEfeito(async () => {
-      const r = await definirSemEfeitoEmLote(selecionadosIds, valor);
+      const r = await definirSemEfeitoEmLote(idsSelecionados, valor);
       if (!r.ok) return void toast.error(r.erro);
       const n = r.dados.alterados;
       toast.success(
@@ -203,17 +261,23 @@ export function LancamentosView({
   // Tags presentes na seleção, com quantos lançamentos selecionados têm cada uma.
   const tagsDaSelecao = useMemo(() => {
     const cont = new Map<string, number>();
-    for (const l of selecionados) for (const t of l.tags) cont.set(t, (cont.get(t) ?? 0) + 1);
+    for (const l of selecionados)
+      for (const t of l.tags) cont.set(t, (cont.get(t) ?? 0) + 1);
     return [...cont].sort(([a], [b]) => a.localeCompare(b, "pt-BR"));
   }, [selecionados]);
 
-  function alterarTags(alteracao: { adicionar?: string[]; remover?: string[] }) {
+  function alterarTags(alteracao: {
+    adicionar?: string[];
+    remover?: string[];
+  }) {
     startTags(async () => {
-      const r = await alterarTagsEmLote(selecionadosIds, alteracao);
+      const r = await alterarTagsEmLote(idsSelecionados, alteracao);
       if (!r.ok) return void toast.error(r.erro);
       const n = `${r.dados.alterados} ${r.dados.alterados === 1 ? "lançamento" : "lançamentos"}`;
       toast.success(
-        alteracao.adicionar ? `Tag "${alteracao.adicionar[0].trim()}" adicionada a ${n}` : `Tag "${alteracao.remover![0]}" removida de ${n}`,
+        alteracao.adicionar
+          ? `Tag "${alteracao.adicionar[0].trim()}" adicionada a ${n}`
+          : `Tag "${alteracao.remover![0]}" removida de ${n}`,
       );
       if (alteracao.adicionar) setTagLote("");
     });
@@ -224,13 +288,17 @@ export function LancamentosView({
     const daSerie = selecionados.some((l) => l.serieId);
     const msg =
       `Excluir ${n === 1 ? "o lançamento selecionado" : `os ${n} lançamentos selecionados`}? Isso não pode ser desfeito.` +
-      (daSerie ? "\n\nDas séries recorrentes, só as parcelas selecionadas serão excluídas." : "");
+      (daSerie
+        ? "\n\nDas séries recorrentes, só as parcelas selecionadas serão excluídas."
+        : "");
     if (!confirm(msg)) return;
     startExcluir(async () => {
-      const r = await excluirEmLote(selecionadosIds);
+      const r = await excluirEmLote(idsSelecionados);
       if (!r.ok) return void toast.error(r.erro);
-      toast.success(`${r.dados.excluidos} ${r.dados.excluidos === 1 ? "lançamento excluído" : "lançamentos excluídos"}`);
-      grid.current?.api.deselectAll();
+      toast.success(
+        `${r.dados.excluidos} ${r.dados.excluidos === 1 ? "lançamento excluído" : "lançamentos excluídos"}`,
+      );
+      limparSelecao();
     });
   }
 
@@ -238,12 +306,12 @@ export function LancamentosView({
     const cat = opcoesLote.find((c) => String(c.id) === categoriaLote);
     if (!cat) return void toast.error("Escolha a categoria");
     startAplicar(async () => {
-      const r = await alterarCategoriaEmLote(selecionadosIds, cat.id);
+      const r = await alterarCategoriaEmLote(idsSelecionados, cat.id);
       if (!r.ok) return void toast.error(r.erro);
       toast.success(
         `${r.dados.alterados} ${r.dados.alterados === 1 ? "lançamento movido" : "lançamentos movidos"} para ${cat.nome}`,
       );
-      grid.current?.api.deselectAll();
+      limparSelecao();
       setCategoriaLote("");
     });
   }
@@ -257,14 +325,16 @@ export function LancamentosView({
 
   const ignorarCliqueEmControles = {
     suppressMouseEventHandling: (p: SuppressMouseEventHandlingParams) =>
-      (p.event.target as HTMLElement).closest("button,[role=checkbox],[role=switch]") != null,
+      (p.event.target as HTMLElement).closest(
+        "button,[role=checkbox],[role=switch]",
+      ) != null,
   };
 
   const colunas: ColDef<LancamentoLinha>[] = [
     {
       field: "data",
       headerName: "Data",
-      width: 170,
+      width: 200,
       sort: "asc",
       valueFormatter: (p) => (p.value ? formatarData(p.value) : ""),
       cellRenderer: (p: ICellRendererParams<LancamentoLinha>) =>
@@ -274,10 +344,11 @@ export function LancamentosView({
             {p.data.competencia !== p.data.data.slice(0, 7) && (
               <Badge
                 variant="outline"
-                className="font-normal"
-                title="Competência diferente do mês da data"
+                className="gap-1 font-normal"
+                title={`Competência: ${formatarCompetencia(p.data.competencia)} (diferente do mês da data)`}
               >
-                comp. {formatarCompetencia(p.data.competencia)}
+                <CalendarClock />
+                {formatarCompetencia(p.data.competencia).replace(/\/\d{2}(\d{2})$/, "/$1")}
               </Badge>
             )}
           </div>
@@ -287,11 +358,15 @@ export function LancamentosView({
       field: "descricao",
       headerName: "Descrição",
       flex: 1,
-      minWidth: 200,
+      minWidth: 180,
       cellRenderer: (p: ICellRendererParams<LancamentoLinha>) =>
         p.data && (
           <div className="flex h-full items-center gap-2">
-            <span className={cn("truncate", p.data.semEfeito && "line-through")}>{p.data.descricao}</span>
+            <span
+              className={cn("truncate", p.data.semEfeito && "line-through")}
+            >
+              {p.data.descricao}
+            </span>
             {p.data.semEfeito && (
               <Badge
                 variant="outline"
@@ -302,7 +377,11 @@ export function LancamentosView({
               </Badge>
             )}
             {p.data.recorrente && (
-              <Badge variant="outline" className="gap-1 font-normal" title="Recorrente">
+              <Badge
+                variant="outline"
+                className="gap-1 font-normal"
+                title="Recorrente"
+              >
                 <Repeat className="size-3" />
                 {p.data.parcela}/{p.data.totalParcelas}
               </Badge>
@@ -310,11 +389,11 @@ export function LancamentosView({
           </div>
         ),
     },
-    { field: "categoriaNome", headerName: "Categoria", width: 170 },
+    { field: "categoriaNome", headerName: "Categoria", width: 140 },
     {
       field: "tags",
       headerName: "Tags",
-      width: 200,
+      width: 130,
       sortable: false,
       cellDataType: false, // lista de textos: exibida pelo cellRenderer
       // Texto para a busca rápida encontrar também pelas tags.
@@ -327,7 +406,11 @@ export function LancamentosView({
               <button
                 key={t}
                 type="button"
-                title={tagsFiltro.includes(t) ? `Tirar "${t}" do filtro` : `Filtrar por "${t}"`}
+                title={
+                  tagsFiltro.includes(t)
+                    ? `Tirar "${t}" do filtro`
+                    : `Filtrar por "${t}"`
+                }
                 onClick={() => alternarTagFiltro(t)}
               >
                 <Badge
@@ -344,16 +427,18 @@ export function LancamentosView({
     {
       field: "tipo",
       headerName: "Tipo",
-      width: 110,
+      width: 95,
       valueFormatter: (p) => (p.value === "receita" ? "Receita" : "Despesa"),
     },
     {
       field: "valor",
       headerName: "Valor",
-      width: 140,
+      width: 160,
       type: "rightAligned",
       valueFormatter: (p) =>
-        p.data ? `${p.data.tipo === "receita" ? "+" : "−"} ${formatarBRL(p.value ?? 0)}` : "",
+        p.data
+          ? `${p.data.tipo === "receita" ? "+" : "−"} ${formatarBRL(p.value ?? 0)}`
+          : "",
       cellClass: (p) => cn("tabular-nums", p.data?.semEfeito && "line-through"),
     },
     {
@@ -364,7 +449,12 @@ export function LancamentosView({
       cellRendererParams: ignorarCliqueEmControles,
       cellRenderer: (p: ICellRendererParams<LancamentoLinha>) => (
         <div className="flex h-full items-center">
-          <Button size="icon-sm" variant="ghost" title="Editar" onClick={() => setEditando(p.data)}>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            title="Editar"
+            onClick={() => setEditando(p.data)}
+          >
             <Pencil />
           </Button>
         </div>
@@ -382,7 +472,11 @@ export function LancamentosView({
             <Switch
               checked={p.data.pago}
               aria-label={p.data.tipo === "receita" ? "Recebido" : "Pago"}
-              title={p.data.pago ? "Pago — clique para marcar como pendente" : "Pendente — clique para marcar como pago"}
+              title={
+                p.data.pago
+                  ? "Pago — clique para marcar como pendente"
+                  : "Pendente — clique para marcar como pago"
+              }
               onCheckedChange={(v) => marcarPago(p.data!, v)}
             />
           </div>
@@ -391,8 +485,8 @@ export function LancamentosView({
   ];
 
   return (
-    <div className="flex flex-col gap-4">
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <div className={cn("flex flex-col gap-4", celular && (selecionados.length ? "pb-72" : "pb-20"))}>
+      <dl className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
         {[
           ["Receitas", totais.receitas],
           ["Despesas", totais.despesas],
@@ -401,7 +495,9 @@ export function LancamentosView({
         ].map(([rotulo, valor]) => (
           <div key={rotulo} className="rounded-xl border p-3">
             <dt className="text-xs text-muted-foreground">{rotulo}</dt>
-            <dd className="text-lg font-semibold tabular-nums">{formatarBRL(valor as number)}</dd>
+            <dd className="text-base font-semibold tabular-nums md:text-lg">
+              {formatarBRL(valor as number)}
+            </dd>
           </div>
         ))}
       </dl>
@@ -411,7 +507,11 @@ export function LancamentosView({
           rotulo="Tipo"
           valor={tipo}
           onChange={trocarTipo}
-          opcoes={[["todos", "Todos"], ["receita", "Receitas"], ["despesa", "Despesas"]]}
+          opcoes={[
+            ["todos", "Todos"],
+            ["receita", "Receitas"],
+            ["despesa", "Despesas"],
+          ]}
         />
         <Segmentos
           rotulo="Status"
@@ -439,7 +539,9 @@ export function LancamentosView({
               if (!grupo.length) return null;
               return (
                 <SelectGroup key={t}>
-                  <SelectLabel>{t === "receita" ? "Receitas" : "Despesas"}</SelectLabel>
+                  <SelectLabel>
+                    {t === "receita" ? "Receitas" : "Despesas"}
+                  </SelectLabel>
                   {grupo.map((c) => (
                     <SelectItem key={c.id} value={String(c.id)}>
                       {c.nome}
@@ -453,7 +555,11 @@ export function LancamentosView({
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <Button variant="outline" size="sm" className={cn(tagsFiltro.length && "border-primary")}>
+              <Button
+                variant="outline"
+                size="sm"
+                className={cn(tagsFiltro.length && "border-primary")}
+              >
                 <Tag />
                 {tagsFiltro.length === 0
                   ? "Tags"
@@ -466,7 +572,9 @@ export function LancamentosView({
           />
           <DropdownMenuContent className="w-56">
             {tagsDoMes.length === 0 ? (
-              <DropdownMenuItem disabled>Nenhum lançamento com tag neste mês</DropdownMenuItem>
+              <DropdownMenuItem disabled>
+                Nenhum lançamento com tag neste mês
+              </DropdownMenuItem>
             ) : (
               tagsDoMes.map((t) => (
                 <DropdownMenuCheckboxItem
@@ -493,63 +601,91 @@ export function LancamentosView({
           placeholder="Buscar…"
           value={busca}
           onChange={(e) => setBusca(e.target.value)}
-          className="h-8 w-48"
+          className="h-8 w-48 max-md:w-full"
         />
-        <Button className="ml-auto" onClick={() => setEditando({})}>
+        {/* No celular vira um botão flutuante (some enquanto há seleção, para dar lugar à barra). */}
+        <Button
+          className={cn(
+            "ml-auto max-md:fixed max-md:right-4 max-md:bottom-[calc(1rem+env(safe-area-inset-bottom))] max-md:z-30 max-md:h-12 max-md:px-5 max-md:shadow-lg",
+            celular && selecionados.length > 0 && "hidden",
+          )}
+          onClick={() => setEditando({})}
+        >
           <Plus /> Novo lançamento
         </Button>
       </div>
 
       {selecionados.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-2 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 text-sm max-md:fixed max-md:rounded-2xl max-md:inset-x-3 max-md:bottom-[calc(0.75rem+env(safe-area-inset-bottom))] max-md:z-30 max-md:max-h-[60svh] max-md:overflow-y-auto max-md:bg-background max-md:shadow-xl">
+          <div className="flex flex-wrap items-center gap-2 max-md:pr-8">
             <span className="font-medium">
-              {selecionados.length} {selecionados.length === 1 ? "selecionado" : "selecionados"}
+              {selecionados.length}{" "}
+              {selecionados.length === 1 ? "selecionado" : "selecionados"}
             </span>
             <span className="text-muted-foreground tabular-nums">
-              ({totalSelecionado < 0 ? "−" : "+"} {formatarBRL(Math.abs(totalSelecionado))})
+              ({totalSelecionado < 0 ? "−" : "+"}{" "}
+              {formatarBRL(Math.abs(totalSelecionado))})
             </span>
             {nSemEfeito < selecionados.length && (
               <Button
                 size="sm"
                 variant="outline"
-                className="ml-auto bg-background"
+                className="ml-auto bg-background max-md:ml-0 max-md:flex-1"
                 onClick={() => marcarSemEfeito(true)}
                 disabled={marcandoSemEfeito}
                 title="Mantém o lançamento e o valor, mas tira de todos os totais"
               >
-                {marcandoSemEfeito ? <Loader2 className="animate-spin" /> : <CircleSlash />}
-                Marcar sem efeito
+                {marcandoSemEfeito ? (
+                  <Loader2 className="animate-spin" />
+                ) : (
+                  <CircleSlash />
+                )}
+                <span className="md:hidden">Sem efeito</span>
+                <span className="max-md:hidden">Marcar sem efeito</span>
               </Button>
             )}
             {nSemEfeito > 0 && (
               <Button
                 size="sm"
                 variant="outline"
-                className={cn("bg-background", nSemEfeito === selecionados.length && "ml-auto")}
+                className={cn(
+                  "bg-background max-md:flex-1",
+                  nSemEfeito === selecionados.length && "ml-auto max-md:ml-0",
+                )}
                 onClick={() => marcarSemEfeito(false)}
                 disabled={marcandoSemEfeito}
               >
-                {marcandoSemEfeito ? <Loader2 className="animate-spin" /> : <RotateCcw />}
+                {marcandoSemEfeito ? (
+                  <Loader2 className="animate-spin" />
+                ) : (
+                  <RotateCcw />
+                )}
                 Voltar a contar
               </Button>
             )}
             <Button
               size="sm"
               variant="destructive"
+              className="max-md:flex-1"
               onClick={excluirSelecionados}
               disabled={excluindo}
             >
               {excluindo ? <Loader2 className="animate-spin" /> : <Trash2 />}
               Excluir
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => grid.current?.api.deselectAll()}>
-              <X /> Limpar seleção
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={limparSelecao}
+              aria-label="Limpar seleção"
+              className="max-md:absolute max-md:top-1.5 max-md:right-1.5"
+            >
+              <X /> <span className="max-md:hidden">Limpar seleção</span>
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-muted-foreground">Categoria:</span>
+            <div className="flex flex-wrap items-center gap-2 max-md:w-full max-md:flex-nowrap">
+              <span className="text-muted-foreground max-md:sr-only">Categoria:</span>
               {tipoLote ? (
                 <>
                   <Select
@@ -557,9 +693,17 @@ export function LancamentosView({
                     value={categoriaLote || null}
                     onValueChange={(v) => setCategoriaLote(String(v ?? ""))}
                   >
-                    <SelectTrigger size="sm" className="w-52 bg-background" aria-label="Nova categoria">
+                    <SelectTrigger
+                      size="sm"
+                      className="w-52 bg-background max-md:w-auto max-md:min-w-0 max-md:flex-1"
+                      aria-label="Nova categoria"
+                    >
                       <SelectValue
-                        placeholder={tipoLote === "receita" ? "Categoria de receita…" : "Categoria de despesa…"}
+                        placeholder={
+                          tipoLote === "receita"
+                            ? "Categoria de receita…"
+                            : "Categoria de despesa…"
+                        }
                       />
                     </SelectTrigger>
                     <SelectContent>
@@ -570,25 +714,31 @@ export function LancamentosView({
                       ))}
                     </SelectContent>
                   </Select>
-                  <Button size="sm" onClick={aplicarCategoria} disabled={!categoriaLote || aplicando}>
+                  <Button
+                    size="sm"
+                    onClick={aplicarCategoria}
+                    disabled={!categoriaLote || aplicando}
+                  >
                     {aplicando && <Loader2 className="animate-spin" />}
-                    Alterar categoria
+                    <span className="md:hidden">Alterar</span>
+                    <span className="max-md:hidden">Alterar categoria</span>
                   </Button>
                 </>
               ) : (
                 <span className="text-muted-foreground">
-                  há receitas e despesas na seleção; selecione só um tipo para trocar.
+                  há receitas e despesas na seleção; selecione só um tipo para
+                  trocar.
                 </span>
               )}
             </div>
             <form
-              className="flex flex-wrap items-center gap-2"
+              className="flex flex-wrap items-center gap-2 max-md:w-full"
               onSubmit={(e) => {
                 e.preventDefault();
                 alterarTags({ adicionar: [tagLote] });
               }}
             >
-              <span className="text-muted-foreground">Tags:</span>
+              <span className="text-muted-foreground max-md:sr-only">Tags:</span>
               <Input
                 list="tags-lote"
                 value={tagLote}
@@ -596,21 +746,37 @@ export function LancamentosView({
                 placeholder="Nova tag…"
                 maxLength={TAG_MAX_CARACTERES}
                 aria-label="Tag para adicionar"
-                className="h-7 w-40 bg-background"
+                className="h-7 w-40 bg-background max-md:w-auto max-md:min-w-0 max-md:flex-1"
               />
               <datalist id="tags-lote">
                 {tagsExistentes.map((t) => (
                   <option key={t} value={t} />
                 ))}
               </datalist>
-              <Button size="sm" type="submit" disabled={!tagLote.trim() || alterandoTags}>
-                {alterandoTags ? <Loader2 className="animate-spin" /> : <Plus />}
-                Adicionar tag
+              <Button
+                size="sm"
+                type="submit"
+                disabled={!tagLote.trim() || alterandoTags}
+                aria-label="Adicionar tag"
+              >
+                {alterandoTags ? (
+                  <Loader2 className="animate-spin" />
+                ) : (
+                  <Plus />
+                )}
+                <span className="md:hidden">Tag</span>
+                <span className="max-md:hidden">Adicionar tag</span>
               </Button>
               {tagsDaSelecao.map(([t, n]) => (
-                <Badge key={t} variant="secondary" className="gap-0.5 pr-0.5 font-normal">
+                <Badge
+                  key={t}
+                  variant="secondary"
+                  className="gap-0.5 pr-0.5 font-normal"
+                >
                   {t}
-                  {n < selecionados.length && <span className="text-muted-foreground">({n})</span>}
+                  {n < selecionados.length && (
+                    <span className="text-muted-foreground">({n})</span>
+                  )}
                   <button
                     type="button"
                     disabled={alterandoTags}
@@ -628,21 +794,54 @@ export function LancamentosView({
         </div>
       )}
 
-      <DataGrid<LancamentoLinha>
-        ref={grid}
-        className="h-[calc(100svh-17rem)] min-h-80"
-        rowData={linhas}
-        rowSelection={{ mode: "multiRow", enableClickSelection: false, selectAll: "filtered" }}
-        onSelectionChanged={(e) => setSelecionadosIds(e.api.getSelectedRows().map((l) => l.id))}
-        columnDefs={colunas}
-        quickFilterText={busca}
-        getRowId={(p) => String(p.data.id)}
-        onRowDoubleClicked={(e) => setEditando(e.data)}
-        getRowStyle={(p) => (p.data?.semEfeito ? { opacity: 0.6 } : undefined)}
-        overlayNoRowsTemplate={
-          visao === "data" ? "Nenhum lançamento com data neste mês." : "Nenhum lançamento com competência neste mês."
-        }
-      />
+      {celular ? (
+        <ListaCards
+          linhas={linhasCelular}
+          selecionados={new Set(idsSelecionados)}
+          onSelecionar={(l, marcado) =>
+            setSelecionadosIds((atual) =>
+              marcado ? [...atual, l.id] : atual.filter((id) => id !== l.id),
+            )
+          }
+          onEditar={setEditando}
+          onPago={marcarPago}
+          tagsFiltro={tagsFiltro}
+          onTag={alternarTagFiltro}
+          vazio={
+            busca.trim()
+              ? "Nada encontrado na busca."
+              : visao === "data"
+                ? "Nenhum lançamento com data neste mês."
+                : "Nenhum lançamento com competência neste mês."
+          }
+        />
+      ) : (
+        <DataGrid<LancamentoLinha>
+          ref={grid}
+          className="h-[calc(100svh-17rem)] min-h-80"
+          rowData={linhas}
+          rowSelection={{
+            mode: "multiRow",
+            enableClickSelection: false,
+            selectAll: "filtered",
+          }}
+          onSelectionChanged={(e) =>
+            setSelecionadosIds(e.api.getSelectedRows().map((l) => l.id))
+          }
+          columnDefs={colunas}
+          quickFilterText={busca}
+          getRowId={(p) => String(p.data.id)}
+          onRowDoubleClicked={(e) => setEditando(e.data)}
+          getRowStyle={(p) =>
+            p.data?.semEfeito ? { opacity: 0.6 } : undefined
+          }
+          overlayNoRowsTemplate={
+            visao === "data"
+              ? "Nenhum lançamento com data neste mês."
+              : "Nenhum lançamento com competência neste mês."
+          }
+        />
+      )}
 
       <LancamentoSheet
         lancamento={editando}

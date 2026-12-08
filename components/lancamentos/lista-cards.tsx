@@ -1,0 +1,160 @@
+"use client";
+
+import { Repeat } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
+import { formatarCompetencia, formatarData } from "@/lib/datas";
+import { formatarBRL } from "@/lib/format";
+import type { LancamentoLinha } from "@/lib/lancamentos/tipos";
+import { cn } from "@/lib/utils";
+
+/** Lista de lançamentos em cartões, usada no celular no lugar da grade. */
+export function ListaCards({
+  linhas,
+  selecionados,
+  onSelecionar,
+  onEditar,
+  onPago,
+  tagsFiltro,
+  onTag,
+  vazio,
+}: {
+  linhas: LancamentoLinha[];
+  selecionados: Set<number>;
+  onSelecionar: (l: LancamentoLinha, marcado: boolean) => void;
+  onEditar: (l: LancamentoLinha) => void;
+  onPago: (l: LancamentoLinha, pago: boolean) => void;
+  tagsFiltro: string[];
+  onTag: (tag: string) => void;
+  vazio: string;
+}) {
+  if (!linhas.length)
+    return (
+      <p className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+        {vazio}
+      </p>
+    );
+
+  return (
+    <ul className="flex flex-col gap-2" aria-label="Lançamentos">
+      {linhas.map((l) => {
+        const marcado = selecionados.has(l.id);
+        return (
+          <li
+            key={l.id}
+            className={cn(
+              "flex items-start gap-3 rounded-2xl border bg-card p-3 text-sm transition-colors",
+              marcado && "border-primary bg-primary/5",
+              l.semEfeito && "opacity-60",
+            )}
+          >
+            <Checkbox
+              checked={marcado}
+              onCheckedChange={(v) => onSelecionar(l, v === true)}
+              aria-label={`Selecionar ${l.descricao}`}
+              className="mt-0.5"
+            />
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              {/* Toque no corpo do cartão abre a edição. */}
+              <button
+                type="button"
+                onClick={() => onEditar(l)}
+                className="flex flex-col gap-1 text-left"
+                title="Editar"
+              >
+                <span className="flex items-start justify-between gap-2">
+                  <span
+                    className={cn(
+                      "min-w-0 font-medium break-words",
+                      l.semEfeito && "line-through",
+                    )}
+                  >
+                    {l.descricao}
+                  </span>
+                  <span
+                    className={cn(
+                      "shrink-0 font-semibold tabular-nums",
+                      l.semEfeito && "line-through",
+                      l.tipo === "receita" &&
+                        "text-emerald-700 dark:text-emerald-400",
+                    )}
+                  >
+                    {l.tipo === "receita" ? "+" : "−"} {formatarBRL(l.valor)}
+                  </span>
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {l.categoriaNome} · {formatarData(l.data)}
+                </span>
+                {(l.recorrente ||
+                  l.semEfeito ||
+                  l.competencia !== l.data.slice(0, 7)) && (
+                  <span className="flex flex-wrap gap-1">
+                    {l.competencia !== l.data.slice(0, 7) && (
+                      <Badge variant="outline" className="font-normal">
+                        comp. {formatarCompetencia(l.competencia)}
+                      </Badge>
+                    )}
+                    {l.recorrente && (
+                      <Badge variant="outline" className="gap-1 font-normal">
+                        <Repeat className="size-3" />
+                        {l.parcela}/{l.totalParcelas}
+                      </Badge>
+                    )}
+                    {l.semEfeito && (
+                      <Badge
+                        variant="outline"
+                        className="border-dashed font-normal text-muted-foreground"
+                      >
+                        sem efeito
+                      </Badge>
+                    )}
+                  </span>
+                )}
+              </button>
+              {l.tags.length > 0 && (
+                <span className="flex flex-wrap gap-1">
+                  {l.tags.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => onTag(t)}
+                      title={
+                        tagsFiltro.includes(t)
+                          ? `Tirar "${t}" do filtro`
+                          : `Filtrar por "${t}"`
+                      }
+                    >
+                      <Badge
+                        variant={
+                          tagsFiltro.includes(t) ? "default" : "secondary"
+                        }
+                        className="font-normal"
+                      >
+                        {t}
+                      </Badge>
+                    </button>
+                  ))}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-col items-end gap-2">
+              <Switch
+                checked={l.pago}
+                onCheckedChange={(v) => onPago(l, v)}
+                aria-label={l.tipo === "receita" ? "Recebido" : "Pago"}
+              />
+              <span className="text-[10px] text-muted-foreground">
+                {l.pago
+                  ? l.tipo === "receita"
+                    ? "recebido"
+                    : "pago"
+                  : "pendente"}
+              </span>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

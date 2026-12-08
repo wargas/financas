@@ -6,7 +6,7 @@ import { PendentesList } from "@/components/dashboard/pendentes-list";
 import { PageHeader } from "@/components/page-header";
 import { PeriodoNav } from "@/components/periodo-nav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { chaveMes, deslocarMes, lerMes, nomeMes } from "@/lib/datas";
+import { chaveMes, deslocarMes, formatarCompetencia, lerMes, nomeMes } from "@/lib/datas";
 import {
   despesasPorCategoria,
   fluxoDoAno,
@@ -69,6 +69,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
       <PageHeader titulo="Dashboard">
         <PeriodoNav
           rotulo={nomeMes(am)}
+          rotuloCurto={formatarCompetencia(chaveMes(am))}
           anterior={`/?mes=${chaveMes(deslocarMes(am, -1))}`}
           proximo={`/?mes=${chaveMes(deslocarMes(am, 1))}`}
         />

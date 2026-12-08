@@ -191,7 +191,7 @@ export function ImportarView({
     {
       colId: "valor",
       headerName: "Valor",
-      width: 130,
+      width: 150,
       type: "rightAligned",
       cellClass: "tabular-nums",
       valueGetter: (p) => (p.data ? efetivo(p.data).valor : null),

@@ -1,17 +1,14 @@
 import type { Metadata } from "next";
-import { Geist_Mono, Inter } from "next/font/google";
+import { JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import "./globals.css";
 
-const inter = Inter({
-  variable: "--font-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+// Fonte do tema (preset shadcn b27JkUHA): JetBrains Mono em todo o app.
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-jetbrains-mono",
   subsets: ["latin"],
 });
 
@@ -25,7 +22,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="pt-BR"
       suppressHydrationWarning // o next-themes ajusta a classe do <html> antes da hidratação
-      className={`${inter.variable} ${geistMono.variable} h-full antialiased`}
+      className={cn("h-full font-mono antialiased", jetbrainsMono.variable)}
     >
       <body className="min-h-full flex flex-col">
         <ThemeProvider>

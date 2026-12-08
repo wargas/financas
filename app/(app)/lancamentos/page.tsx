@@ -4,7 +4,7 @@ import { LancamentosView } from "@/components/lancamentos/lancamentos-view";
 import { PageHeader } from "@/components/page-header";
 import { PeriodoNav } from "@/components/periodo-nav";
 import { listarCategorias } from "@/lib/categorias/queries";
-import { chaveMes, deslocarMes, hojeISO, lerMes, nomeMes } from "@/lib/datas";
+import { chaveMes, deslocarMes, formatarCompetencia, hojeISO, lerMes, nomeMes } from "@/lib/datas";
 import { listarLancamentosDoMes, listarTags } from "@/lib/lancamentos/queries";
 import type { VisaoMes } from "@/lib/lancamentos/tipos";
 import { cn } from "@/lib/utils";
@@ -67,6 +67,7 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/lancamentos">, "searc
         </nav>
         <PeriodoNav
           rotulo={nomeMes(am)}
+          rotuloCurto={formatarCompetencia(chaveMes(am))}
           anterior={url(chaveMes(deslocarMes(am, -1)))}
           proximo={url(chaveMes(deslocarMes(am, 1)))}
         />
