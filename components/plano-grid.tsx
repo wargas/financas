@@ -108,7 +108,7 @@ export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: Linha
 
   const editavel = (p: { data?: Linha }) => !p.data?.total;
   const classeValor = (p: CellClassParams<Linha>) => {
-    if (p.data?.id === -3) return (p.value ?? 0) < 0 ? "text-red-600" : "text-emerald-600";
+    if (p.data?.id === -3) return (p.value ?? 0) < 0 ? "text-red-600 dark:text-red-400" : "text-emerald-600 dark:text-emerald-400";
     return "";
   };
 
@@ -132,7 +132,7 @@ export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: Linha
       headerName: "Tipo",
       width: 100,
       valueGetter: (p) => (p.data?.total ? "" : p.data?.tipo === "receita" ? "Receita" : "Despesa"),
-      cellClass: (p) => (p.data?.tipo === "receita" ? "text-emerald-700" : "text-red-700"),
+      cellClass: (p) => (p.data?.tipo === "receita" ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"),
     },
     ...MESES.map<ColDef<Linha>>((nome, i) => ({
       colId: `m${i + 1}`,

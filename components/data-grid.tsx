@@ -1,12 +1,17 @@
 "use client";
 
-import { AllCommunityModule, ModuleRegistry, themeQuartz } from "ag-grid-community";
+import { AllCommunityModule, colorSchemeVariable, ModuleRegistry, themeQuartz } from "ag-grid-community";
 import { AgGridReact, type AgGridReactProps } from "ag-grid-react";
 import { cn } from "@/lib/utils";
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
-const tema = themeQuartz.withParams({
+// Cores vindas das variáveis do tema (claro/escuro); o modo segue `data-ag-theme-mode` no <html>.
+const tema = themeQuartz.withPart(colorSchemeVariable).withParams({
+  backgroundColor: "var(--card)",
+  foregroundColor: "var(--card-foreground)",
+  borderColor: "var(--border)",
+  accentColor: "var(--primary)",
   fontFamily: "inherit",
   headerFontWeight: 600,
   wrapperBorderRadius: 10,

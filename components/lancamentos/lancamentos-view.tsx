@@ -316,6 +316,7 @@ export function LancamentosView({
       headerName: "Tags",
       width: 200,
       sortable: false,
+      cellDataType: false, // lista de textos: exibida pelo cellRenderer
       // Texto para a busca rápida encontrar também pelas tags.
       getQuickFilterText: (p) => p.data?.tags.join(" ") ?? "",
       cellRendererParams: ignorarCliqueEmControles,

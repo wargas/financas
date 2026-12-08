@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { SairButton } from "@/components/sair-button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { SidebarMenu, SidebarMenuItem } from "@/components/ui/sidebar";
 
 export async function UserMenu() {
@@ -23,7 +24,8 @@ export async function UserMenu() {
           <span className="truncate font-medium">{name}</span>
           <span className="truncate text-xs text-muted-foreground">{email}</span>
         </div>
-        <div className="group-data-[collapsible=icon]:hidden">
+        <div className="flex group-data-[collapsible=icon]:hidden">
+          <ThemeToggle />
           <SairButton />
         </div>
       </SidebarMenuItem>
