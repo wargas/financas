@@ -1,13 +1,17 @@
 import { corpo, rota } from "@/lib/api/rota";
-import { lerMes } from "@/lib/datas";
-import { listarLancamentosDoMes } from "@/lib/lancamentos/queries";
+import { lerMeses } from "@/lib/datas";
+import { listarLancamentosDosMeses } from "@/lib/lancamentos/queries";
 import { salvarLancamento } from "@/lib/lancamentos/servico";
 import type { LancamentoInput } from "@/lib/lancamentos/tipos";
 
-/** Lançamentos do mês (`?mes=YYYY-MM&visao=competencia|data`). */
+/** Lançamentos de um ou mais meses (`?mes=YYYY-MM` ou `?meses=YYYY-MM,YYYY-MM`; `&visao=competencia|data`). */
 export const GET = rota(async ({ req, user }) => {
   const sp = req.nextUrl.searchParams;
-  return listarLancamentosDoMes(user.id, lerMes(sp.get("mes")), sp.get("visao") === "data" ? "data" : "competencia");
+  return listarLancamentosDosMeses(
+    user.id,
+    lerMeses(sp.get("meses"), sp.get("mes")),
+    sp.get("visao") === "data" ? "data" : "competencia",
+  );
 });
 
 /** Cria lançamento (único ou recorrente): corpo = LancamentoInput sem `id`. */

@@ -18,6 +18,7 @@ export function ListaCards({
   onPago,
   tagsFiltro,
   onTag,
+  mostrarCompetencia = false,
   vazio,
 }: {
   linhas: LancamentoLinha[];
@@ -27,6 +28,8 @@ export function ListaCards({
   onPago: (l: LancamentoLinha, pago: boolean) => void;
   tagsFiltro: string[];
   onTag: (tag: string) => void;
+  /** Vários meses na tela: indica a competência de cada um. */
+  mostrarCompetencia?: boolean;
   vazio: string;
 }) {
   if (!linhas.length)
@@ -85,16 +88,20 @@ export function ListaCards({
                 </span>
                 <span className="text-xs text-muted-foreground">
                   {l.categoriaNome} · {formatarData(l.data)}
+                  {mostrarCompetencia &&
+                    ` · comp. ${formatarCompetencia(l.competencia)}`}
                 </span>
                 {(l.recorrente ||
                   l.semEfeito ||
-                  l.competencia !== l.data.slice(0, 7)) && (
+                  (!mostrarCompetencia &&
+                    l.competencia !== l.data.slice(0, 7))) && (
                   <span className="flex flex-wrap gap-1">
-                    {l.competencia !== l.data.slice(0, 7) && (
-                      <Badge variant="outline" className="font-normal">
-                        comp. {formatarCompetencia(l.competencia)}
-                      </Badge>
-                    )}
+                    {!mostrarCompetencia &&
+                      l.competencia !== l.data.slice(0, 7) && (
+                        <Badge variant="outline" className="font-normal">
+                          comp. {formatarCompetencia(l.competencia)}
+                        </Badge>
+                      )}
                     {l.recorrente && (
                       <Badge variant="outline" className="gap-1 font-normal">
                         <Repeat className="size-3" />

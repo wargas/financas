@@ -1,8 +1,8 @@
 import "server-only";
-import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { categoria, lancamento, lancamentoTag, tag } from "@/lib/db/schema";
-import { intervaloDoMes, type AnoMes } from "@/lib/datas";
+import { intervalosDosMeses, type AnoMes } from "@/lib/datas";
 import type { LancamentoLinha, VisaoMes } from "./tipos";
 
 export const colunasLancamento = {
@@ -51,14 +51,23 @@ export async function listarTags(userId: string) {
   return rows.map((r) => r.nome);
 }
 
-export async function listarLancamentosDoMes(userId: string, am: AnoMes, visao: VisaoMes = "competencia") {
-  const { inicio, fim } = intervaloDoMes(am);
+/** Lançamentos de um ou mais meses (por competência ou pela data). */
+export async function listarLancamentosDosMeses(
+  userId: string,
+  meses: AnoMes[],
+  visao: VisaoMes = "competencia",
+) {
   const coluna = visao === "data" ? lancamento.data : lancamento.competencia;
+  const periodos = intervalosDosMeses(meses).map(({ inicio, fim }) => and(gte(coluna, inicio), lt(coluna, fim)));
   const rows = await db
     .select(colunasLancamento)
     .from(lancamento)
     .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
-    .where(and(eq(lancamento.userId, userId), gte(coluna, inicio), lt(coluna, fim)))
+    .where(and(eq(lancamento.userId, userId), or(...periodos)))
     .orderBy(asc(lancamento.data), asc(lancamento.id));
   return comTags(rows.map(paraLinha));
+}
+
+export function listarLancamentosDoMes(userId: string, am: AnoMes, visao: VisaoMes = "competencia") {
+  return listarLancamentosDosMeses(userId, [am], visao);
 }

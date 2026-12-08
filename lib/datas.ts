@@ -24,6 +24,43 @@ export function lerMes(valor: unknown): AnoMes {
   return { ano, mes };
 }
 
+export const MAX_MESES_SELECIONADOS = 24;
+
+/** "YYYY-MM" válido (ano 2000–2100) ou null. */
+export function mesValido(valor: unknown): string | null {
+  const m = typeof valor === "string" ? /^(\d{4})-(\d{2})$/.exec(valor) : null;
+  if (!m) return null;
+  const ano = Number(m[1]);
+  const mes = Number(m[2]);
+  return ano >= 2000 && ano <= 2100 && mes >= 1 && mes <= 12 ? valor as string : null;
+}
+
+/**
+ * Lê vários meses (`meses=2026-10,2026-11`), em ordem e sem repetição; sem eles,
+ * cai no `mes` único (ou no mês atual).
+ */
+export function lerMeses(meses: unknown, mes?: unknown): AnoMes[] {
+  const lista = (Array.isArray(meses) ? meses.join(",") : typeof meses === "string" ? meses : "")
+    .split(",")
+    .map((v) => mesValido(v.trim()))
+    .filter((v): v is string => !!v);
+  const unicos = [...new Set(lista)].sort().slice(0, MAX_MESES_SELECIONADOS);
+  return unicos.length ? unicos.map((c) => lerMes(c)) : [lerMes(mes)];
+}
+
+/** Agrupa meses consecutivos em intervalos [inicio, fim) ISO (para consultas). */
+export function intervalosDosMeses(meses: AnoMes[]) {
+  const chaves = [...new Set(meses.map(chaveMes))].sort();
+  const intervalos: { inicio: string; fim: string }[] = [];
+  for (const c of chaves) {
+    const { inicio, fim } = intervaloDoMes(lerMes(c));
+    const ultimo = intervalos.at(-1);
+    if (ultimo && ultimo.fim === inicio) ultimo.fim = fim;
+    else intervalos.push({ inicio, fim });
+  }
+  return intervalos;
+}
+
 export function deslocarMes({ ano, mes }: AnoMes, n: number): AnoMes {
   const total = ano * 12 + (mes - 1) + n;
   return { ano: Math.floor(total / 12), mes: (total % 12) + 1 };
@@ -111,4 +148,22 @@ export function formatarCompetencia(competencia: string) {
     .format(new Date(Date.UTC(ano, mes - 1, 1)))
     .replace(".", "");
   return `${nome}/${ano}`;
+}
+
+/** Meses ("YYYY-MM", em ordem) formam uma sequência sem buracos? */
+export function mesesConsecutivos(chaves: string[]) {
+  return chaves.every((c, i) => i === 0 || chaveMes(deslocarMes(lerMes(chaves[i - 1]), 1)) === c);
+}
+
+/** Rótulo de uma seleção de meses: completo (desktop) e curto (celular). */
+export function rotuloMeses(chaves: string[]): { completo: string; curto: string } {
+  if (chaves.length === 1) return { completo: nomeMes(lerMes(chaves[0])), curto: formatarCompetencia(chaves[0]) };
+  const [primeiro, ultimo] = [chaves[0], chaves.at(-1)!];
+  if (mesesConsecutivos(chaves)) {
+    const mesmoAno = primeiro.slice(0, 4) === ultimo.slice(0, 4);
+    const inicio = mesmoAno ? formatarCompetencia(primeiro).split("/")[0] : formatarCompetencia(primeiro);
+    const texto = `${inicio}–${formatarCompetencia(ultimo)}`;
+    return { completo: texto, curto: texto };
+  }
+  return { completo: `${chaves.length} meses`, curto: `${chaves.length} meses` };
 }

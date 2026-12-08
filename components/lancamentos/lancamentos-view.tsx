@@ -105,18 +105,24 @@ function Segmentos<T extends string>({
 
 export function LancamentosView({
   visao,
+  varios = false,
   lancamentos,
   categorias,
   tagsExistentes,
   dataPadrao,
 }: {
   visao: VisaoMes;
+  /** Mais de um mês selecionado: mostra a competência de cada lançamento. */
+  varios?: boolean;
   lancamentos: LancamentoLinha[];
   categorias: OpcaoCategoria[];
   tagsExistentes: string[];
   dataPadrao: string;
 }) {
   const [editando, setEditando] = useState<LancamentoEmEdicao>();
+  const vazioPeriodo = `Nenhum lançamento com ${visao === "data" ? "data" : "competência"} ${
+    varios ? "nos meses selecionados" : "neste mês"
+  }.`;
   const [tipo, setTipo] = useState<FiltroTipo>("todos");
   const [status, setStatus] = useState<FiltroStatus>("todos");
   const [categoriaId, setCategoriaId] = useState("todas");
@@ -167,17 +173,19 @@ export function LancamentosView({
       atual.includes(t) ? atual.filter((x) => x !== t) : [...atual, t],
     );
 
-  // Filtros de categoria e tags valem também para os totais; tipo/status só para a lista.
+  // Filtros de categoria, tags e busca valem também para os totais; tipo/status só para a lista.
   // Com várias tags, mostra o que tiver qualquer uma delas.
-  const daCategoria = useMemo(
-    () =>
-      lancamentos.filter(
-        (l) =>
-          (categoriaId === "todas" || String(l.categoriaId) === categoriaId) &&
-          (!tagsFiltro.length || l.tags.some((t) => tagsFiltro.includes(t))),
-      ),
-    [lancamentos, categoriaId, tagsFiltro],
-  );
+  const daCategoria = useMemo(() => {
+    // Busca sem diferenciar maiúsculas nem acentos, em descrição, categoria, observação e tags.
+    const termo = chaveTag(busca.trim());
+    return lancamentos.filter(
+      (l) =>
+        (categoriaId === "todas" || String(l.categoriaId) === categoriaId) &&
+        (!tagsFiltro.length || l.tags.some((t) => tagsFiltro.includes(t))) &&
+        (!termo ||
+          chaveTag([l.descricao, l.categoriaNome, l.observacao ?? "", ...l.tags].join(" ")).includes(termo)),
+    );
+  }, [lancamentos, categoriaId, tagsFiltro, busca]);
 
   const linhas = useMemo(
     () =>
@@ -206,21 +214,11 @@ export function LancamentosView({
   }, [daCategoria]);
 
   // Busca da lista do celular (na grade, quem filtra é o quickFilter do AG Grid).
-  const linhasCelular = useMemo(() => {
-    const termo = chaveTag(busca.trim());
-    if (!termo) return linhas;
-    return linhas.filter((l) =>
-      chaveTag(
-        [l.descricao, l.categoriaNome, l.observacao ?? "", ...l.tags].join(" "),
-      ).includes(termo),
-    );
-  }, [linhas, busca]);
-
-  // Seleção para as ações em lote. No celular vale só o que está visível na lista.
+  // Seleção para as ações em lote: só o que está visível na lista.
   const selecionados = useMemo(() => {
     const ids = new Set(selecionadosIds);
-    return (celular ? linhasCelular : lancamentos).filter((l) => ids.has(l.id));
-  }, [celular, linhasCelular, lancamentos, selecionadosIds]);
+    return linhas.filter((l) => ids.has(l.id));
+  }, [linhas, selecionadosIds]);
   const idsSelecionados = selecionados.map((l) => l.id);
 
   function limparSelecao() {
@@ -341,7 +339,7 @@ export function LancamentosView({
         p.data && (
           <div className="flex h-full items-center gap-2">
             <span>{p.valueFormatted}</span>
-            {p.data.competencia !== p.data.data.slice(0, 7) && (
+            {!varios && p.data.competencia !== p.data.data.slice(0, 7) && (
               <Badge
                 variant="outline"
                 className="gap-1 font-normal"
@@ -354,6 +352,17 @@ export function LancamentosView({
           </div>
         ),
     },
+    ...(varios
+      ? [
+          {
+            field: "competencia",
+            headerName: "Competência",
+            width: 130,
+            valueFormatter: (p) => (p.value ? formatarCompetencia(p.value) : ""),
+            // Ordena pelo valor "YYYY-MM".
+          } satisfies ColDef<LancamentoLinha>,
+        ]
+      : []),
     {
       field: "descricao",
       headerName: "Descrição",
@@ -396,8 +405,6 @@ export function LancamentosView({
       width: 130,
       sortable: false,
       cellDataType: false, // lista de textos: exibida pelo cellRenderer
-      // Texto para a busca rápida encontrar também pelas tags.
-      getQuickFilterText: (p) => p.data?.tags.join(" ") ?? "",
       cellRendererParams: ignorarCliqueEmControles,
       cellRenderer: (p: ICellRendererParams<LancamentoLinha>) =>
         p.data && (
@@ -573,7 +580,7 @@ export function LancamentosView({
           <DropdownMenuContent className="w-56">
             {tagsDoMes.length === 0 ? (
               <DropdownMenuItem disabled>
-                Nenhum lançamento com tag neste mês
+                Nenhum lançamento com tag {varios ? "nestes meses" : "neste mês"}
               </DropdownMenuItem>
             ) : (
               tagsDoMes.map((t) => (
@@ -796,7 +803,7 @@ export function LancamentosView({
 
       {celular ? (
         <ListaCards
-          linhas={linhasCelular}
+          linhas={linhas}
           selecionados={new Set(idsSelecionados)}
           onSelecionar={(l, marcado) =>
             setSelecionadosIds((atual) =>
@@ -807,12 +814,11 @@ export function LancamentosView({
           onPago={marcarPago}
           tagsFiltro={tagsFiltro}
           onTag={alternarTagFiltro}
+          mostrarCompetencia={varios}
           vazio={
             busca.trim()
               ? "Nada encontrado na busca."
-              : visao === "data"
-                ? "Nenhum lançamento com data neste mês."
-                : "Nenhum lançamento com competência neste mês."
+              : vazioPeriodo
           }
         />
       ) : (
@@ -829,17 +835,12 @@ export function LancamentosView({
             setSelecionadosIds(e.api.getSelectedRows().map((l) => l.id))
           }
           columnDefs={colunas}
-          quickFilterText={busca}
           getRowId={(p) => String(p.data.id)}
           onRowDoubleClicked={(e) => setEditando(e.data)}
           getRowStyle={(p) =>
             p.data?.semEfeito ? { opacity: 0.6 } : undefined
           }
-          overlayNoRowsTemplate={
-            visao === "data"
-              ? "Nenhum lançamento com data neste mês."
-              : "Nenhum lançamento com competência neste mês."
-          }
+          overlayNoRowsTemplate={busca.trim() ? "Nada encontrado na busca." : vazioPeriodo}
         />
       )}
 
