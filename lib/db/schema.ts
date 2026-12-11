@@ -200,3 +200,38 @@ export const mapeamentoDespezzas = mysqlTable(
   },
   (t) => [uniqueIndex("mapeamento_user_cat_uq").on(t.userId, t.despezzasCategoriaId)],
 );
+
+// ---------------------------------------------------------------------------
+// Fluxo de caixa simples (uma conta só, independente dos lançamentos)
+// ---------------------------------------------------------------------------
+
+// Saldo inicial informado para um mês (sempre dia 01). Valores em centavos.
+export const caixaSaldoInicial = mysqlTable(
+  "caixa_saldo_inicial",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    mes: date("mes", { mode: "string" }).notNull(), // YYYY-MM-01
+    valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull(),
+  },
+  (t) => [uniqueIndex("caixa_saldo_user_mes_uq").on(t.userId, t.mes)],
+);
+
+// Entrada ou saída do caixa.
+export const caixaMovimento = mysqlTable(
+  "caixa_movimento",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    data: date("data", { mode: "string" }).notNull(), // YYYY-MM-DD
+    descricao: varchar("descricao", { length: 200 }).notNull(),
+    tipo: mysqlEnum("tipo", ["entrada", "saida"]).notNull(),
+    valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull(), // sempre positivo
+    createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("caixa_movimento_user_data_idx").on(t.userId, t.data)],
+);

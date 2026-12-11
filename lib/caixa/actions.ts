@@ -1,0 +1,31 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { executar } from "@/lib/resultado";
+import { requireUser } from "@/lib/session";
+import * as servico from "./servico";
+import type { MovimentoInput } from "./tipos";
+
+export async function salvarMovimento(input: MovimentoInput) {
+  return executar(async () => {
+    const user = await requireUser();
+    await servico.salvarMovimento(user.id, input);
+    refresh();
+  });
+}
+
+export async function excluirMovimento(id: number) {
+  return executar(async () => {
+    const user = await requireUser();
+    await servico.excluirMovimento(user.id, id);
+    refresh();
+  });
+}
+
+export async function definirSaldoInicial(mes: string, valor: number | null) {
+  return executar(async () => {
+    const user = await requireUser();
+    await servico.definirSaldoInicial(user.id, mes, valor);
+    refresh();
+  });
+}

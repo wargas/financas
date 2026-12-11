@@ -1,0 +1,25 @@
+export type TipoMovimento = "entrada" | "saida";
+
+export type MovimentoCaixa = {
+  id: number;
+  data: string; // YYYY-MM-DD
+  descricao: string;
+  tipo: TipoMovimento;
+  valor: number; // reais, sempre positivo
+};
+
+export type CaixaDoMes = {
+  mes: string; // YYYY-MM
+  saldoInicial: number;
+  /** Informado pelo usuário para este mês; senão, calculado a partir dos meses anteriores. */
+  saldoInformado: boolean;
+  movimentos: MovimentoCaixa[];
+};
+
+export type MovimentoInput = {
+  id?: number;
+  data: string;
+  descricao: string;
+  tipo: TipoMovimento;
+  valor: number;
+};
