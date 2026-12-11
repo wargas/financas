@@ -5,6 +5,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Check,
+  CornerDownRight,
   Loader2,
   Pencil,
   RotateCcw,
@@ -297,7 +298,10 @@ export function CaixaView({
                     <span className="text-xs text-muted-foreground tabular-nums md:hidden">
                       {formatarData(m.data)} ·{" "}
                       <span
-                        className={cn("whitespace-nowrap", m.tipo === "entrada" ? corEntrada : corSaida)}
+                        className={cn(
+                          "whitespace-nowrap",
+                          m.tipo === "entrada" ? corEntrada : corSaida,
+                        )}
                       >
                         {m.tipo === "entrada" ? "+" : "−"}{" "}
                         {formatarBRL(m.valor)}
@@ -446,14 +450,15 @@ function SaldoInicial({ caixa }: { caixa: CaixaDoMes }) {
     chaveMes(deslocarMes(lerMes(caixa.mes), -1)),
   );
 
-  function gravar(v: number | null) {
+  function gravar(v: number | null, mensagem?: string) {
     start(async () => {
       const r = await definirSaldoInicial(caixa.mes, v);
       if (!r.ok) return void toast.error(r.erro);
       toast.success(
-        v === null
-          ? "Saldo inicial volta a ser calculado"
-          : "Saldo inicial salvo",
+        mensagem ??
+          (v === null
+            ? "Saldo inicial volta a ser calculado"
+            : "Saldo inicial salvo"),
       );
       setEditando(false);
     });
@@ -517,12 +522,51 @@ function SaldoInicial({ caixa }: { caixa: CaixaDoMes }) {
             disabled={pendente}
             title={`Usar o saldo final de ${mesAnterior}`}
           >
-            <RotateCcw className="mt-0.5 size-3 shrink-0" /> informado · usar automático
+            <RotateCcw className="mt-0.5 size-3 shrink-0" /> informado · usar
+            automático
           </button>
         ) : (
           `automático · saldo final de ${mesAnterior}`
         )}
       </dd>
+      {/* Grava o saldo final do mês anterior como saldo inicial deste mês. */}
+      {!(
+        caixa.saldoInformado && caixa.saldoInicial === caixa.saldoFinalAnterior
+      ) && (
+        <dd className="mt-1.5">
+          <Button
+            size="xs"
+            variant="outline"
+            className="h-auto max-w-full items-start py-1 text-left whitespace-normal"
+            disabled={pendente}
+            onClick={() =>
+              gravar(
+                caixa.saldoFinalAnterior,
+                `Saldo inicial = saldo final de ${mesAnterior} (${formatarBRL(caixa.saldoFinalAnterior)})`,
+              )
+            }
+            title={
+              caixa.saldoInformado
+                ? `Trocar ${formatarBRL(caixa.saldoInicial)} pelo saldo final de ${mesAnterior}: ${formatarBRL(caixa.saldoFinalAnterior)}`
+                : `Fixar ${formatarBRL(caixa.saldoFinalAnterior)} (saldo final de ${mesAnterior}) como saldo inicial informado`
+            }
+          >
+            {pendente ? (
+              <Loader2 className="animate-spin" />
+            ) : (
+              <CornerDownRight />
+            )}
+            <span>
+              <span className="md:hidden">Usar saldo anterior</span>
+              <span className="max-md:hidden">
+                Usar saldo final de {mesAnterior}
+              </span>
+              {caixa.saldoInformado &&
+                ` (${formatarBRL(caixa.saldoFinalAnterior)})`}
+            </span>
+          </Button>
+        </dd>
+      )}
       <Button
         size="icon-xs"
         variant="ghost"
