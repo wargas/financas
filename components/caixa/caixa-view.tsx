@@ -35,6 +35,7 @@ import {
 } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { CopiarDoMesAnterior } from "./copiar-anterior";
 
 const corEntrada = "text-emerald-700 dark:text-emerald-400";
 const corSaida = "text-red-600 dark:text-red-400";
@@ -52,9 +53,12 @@ type Rascunho = {
 
 export function CaixaView({
   caixa,
+  anteriores,
   dataPadrao,
 }: {
   caixa: CaixaDoMes;
+  /** Movimentações do mês anterior, para copiar. */
+  anteriores: MovimentoCaixa[];
   dataPadrao: string;
 }) {
   const vazio = (
@@ -242,7 +246,18 @@ export function CaixaView({
         </div>
       </form>
 
-      <div className="overflow-hidden rounded-2xl border">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-medium text-muted-foreground">
+          Movimentações
+        </h2>
+        <CopiarDoMesAnterior
+          mes={caixa.mes}
+          anteriores={anteriores}
+          atuais={caixa.movimentos}
+        />
+      </div>
+
+      <div className="-mt-2 overflow-hidden rounded-2xl border">
         <table className="w-full text-sm">
           <thead className="bg-muted/50 text-xs text-muted-foreground max-md:sr-only">
             <tr>

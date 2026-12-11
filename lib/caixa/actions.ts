@@ -29,3 +29,16 @@ export async function definirSaldoInicial(mes: string, valor: number | null) {
     refresh();
   });
 }
+
+export async function copiarMovimentos(
+  origem: string,
+  destino: string,
+  ids: number[],
+) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.copiarMovimentos(user.id, origem, destino, ids);
+    refresh();
+    return r;
+  });
+}

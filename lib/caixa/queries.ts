@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { caixaMovimento, caixaSaldoInicial } from "@/lib/db/schema";
 import { chaveMes, intervaloDoMes, type AnoMes } from "@/lib/datas";
-import type { CaixaDoMes } from "./tipos";
+import type { CaixaDoMes, MovimentoCaixa } from "./tipos";
 
 /**
  * Caixa do mês. Sem saldo inicial informado, ele vem do último mês informado
@@ -86,4 +86,33 @@ export async function caixaDoMes(
       valor: valorCentavos / 100,
     })),
   };
+}
+
+/** Movimentações de um mês (sem saldo), em ordem de data. */
+export async function movimentosDoMes(
+  userId: string,
+  am: AnoMes,
+): Promise<MovimentoCaixa[]> {
+  const { inicio, fim } = intervaloDoMes(am);
+  const rows = await db
+    .select({
+      id: caixaMovimento.id,
+      data: caixaMovimento.data,
+      descricao: caixaMovimento.descricao,
+      tipo: caixaMovimento.tipo,
+      valorCentavos: caixaMovimento.valorCentavos,
+    })
+    .from(caixaMovimento)
+    .where(
+      and(
+        eq(caixaMovimento.userId, userId),
+        gte(caixaMovimento.data, inicio),
+        lt(caixaMovimento.data, fim),
+      ),
+    )
+    .orderBy(asc(caixaMovimento.data), asc(caixaMovimento.id));
+  return rows.map(({ valorCentavos, ...m }) => ({
+    ...m,
+    valor: valorCentavos / 100,
+  }));
 }
