@@ -4,9 +4,11 @@ import { AlertTriangle } from "lucide-react";
 import { FluxoChart } from "@/components/dashboard/fluxo-chart";
 import { PendentesList } from "@/components/dashboard/pendentes-list";
 import { PageHeader } from "@/components/page-header";
+import { CaixaChart } from "@/components/dashboard/caixa-chart";
 import { PeriodoNav } from "@/components/periodo-nav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { chaveMes, deslocarMes, formatarCompetencia, lerMes, nomeMes } from "@/lib/datas";
+import { chaveMes, deslocarMes, formatarCompetencia, hojeISO, lerMes, nomeMes } from "@/lib/datas";
+import { fluxoCaixaDoAno } from "@/lib/caixa/queries";
 import {
   despesasPorCategoria,
   fluxoDoAno,
@@ -53,13 +55,19 @@ function Indicador({
 
 async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const user = await requireUser();
-  const am = lerMes((await searchParams).mes);
-  const [totais, fluxo, porCategoria, pendentes] = await Promise.all([
+  const sp = await searchParams;
+  const am = lerMes(sp.mes);
+  // Ano do gráfico do caixa (independente do mês do dashboard).
+  const anoCaixa = Number(sp.caixa) >= 2000 && Number(sp.caixa) <= 2100 ? Number(sp.caixa) : am.ano;
+  const urlCaixa = (ano: number) => `/?mes=${chaveMes(am)}&caixa=${ano}`;
+  const [totais, fluxo, porCategoria, pendentes, caixa] = await Promise.all([
     totaisDoMes(user.id, am),
     fluxoDoAno(user.id, am.ano),
     despesasPorCategoria(user.id, am),
     pendentesAte(user.id, am),
+    fluxoCaixaDoAno(user.id, anoCaixa, hojeISO().slice(0, 7)),
   ]);
+  const caixaVazio = caixa.every((m) => !m.entradas && !m.saidas && !m.saldo);
   const { receita, despesa } = totais;
   const saldo = receita.lancado - despesa.lancado;
   const saldoPlanejado = receita.planejado - despesa.planejado;
@@ -115,6 +123,33 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
             </CardContent>
           </Card>
         </section>
+
+        <Card>
+          <CardHeader className="flex flex-wrap items-start justify-between gap-2">
+            <div className="grid gap-1.5">
+              <CardTitle>Fluxo de caixa em {anoCaixa}</CardTitle>
+              <CardDescription>
+                Entradas e saídas por mês e saldo no fim de cada mês, do{" "}
+                <Link href="/caixa" className="underline underline-offset-2">
+                  fluxo de caixa
+                </Link>
+              </CardDescription>
+            </div>
+            <PeriodoNav
+              rotulo={String(anoCaixa)}
+              anterior={urlCaixa(anoCaixa - 1)}
+              proximo={urlCaixa(anoCaixa + 1)}
+              scroll={false}
+            />
+          </CardHeader>
+          <CardContent>
+            {caixaVazio ? (
+              <p className="text-sm text-muted-foreground">Nenhuma entrada ou saída no caixa em {anoCaixa}.</p>
+            ) : (
+              <CaixaChart dados={caixa} />
+            )}
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader>

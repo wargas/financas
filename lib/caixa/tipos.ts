@@ -25,3 +25,11 @@ export type MovimentoInput = {
   tipo: TipoMovimento;
   valor: number;
 };
+
+/** Um mês no gráfico anual do caixa. */
+export type ResumoMesCaixa = {
+  mes: string; // YYYY-MM
+  entradas: number;
+  saidas: number;
+  saldo: number | null; // saldo no fim do mês; null em meses futuros sem movimento
+};
