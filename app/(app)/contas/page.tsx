@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { listarContas, mensagemErroDespezzas, type ContaDespezzas } from "@/lib/despezzas";
+import { haQuanto, resumoContas } from "@/lib/contas";
 import { formatarBRL } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -23,16 +24,6 @@ const dataHora = new Intl.DateTimeFormat("pt-BR", {
   timeStyle: "short",
   timeZone: "America/Sao_Paulo",
 });
-const relativo = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
-
-function haQuanto(iso: string, agora: number) {
-  const min = Math.round((agora - new Date(iso).getTime()) / 60_000);
-  if (min < 1) return "agora";
-  if (min < 60) return relativo.format(-min, "minute");
-  const h = Math.round(min / 60);
-  if (h < 24) return relativo.format(-h, "hour");
-  return relativo.format(-Math.round(h / 24), "day");
-}
 
 export default function ContasPage() {
   return (
@@ -94,11 +85,7 @@ async function Conteudo() {
 }
 
 function Resumo({ contas, agora }: { contas: ContaDespezzas[]; agora: number }) {
-  const noTotal = contas.filter((c) => c.noSaldoTotal);
-  const total = noTotal.reduce((s, c) => s + c.saldo, 0);
-  const datas = contas.flatMap((c) => (c.conectada && c.atualizadaEm ? [c.atualizadaEm] : [])).sort();
-  const maisAntiga = datas[0];
-  const comAtencao = contas.filter((c) => c.precisaAtencao).length;
+  const { total, contasNoTotal, maisAntiga, comAtencao } = resumoContas(contas);
 
   return (
     <Card>
@@ -110,7 +97,7 @@ function Resumo({ contas, agora }: { contas: ContaDespezzas[]; agora: number }) 
       </CardHeader>
       <CardContent className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
         <span>
-          {noTotal.length} de {contas.length} contas no total
+          {contasNoTotal} de {contas.length} contas no total
         </span>
         {maisAntiga && (
           <span title={dataHora.format(new Date(maisAntiga))}>

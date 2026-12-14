@@ -3,6 +3,7 @@ import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 import { FluxoChart } from "@/components/dashboard/fluxo-chart";
 import { PendentesList } from "@/components/dashboard/pendentes-list";
+import { SaldoContas, SaldoContasCarregando } from "@/components/dashboard/saldo-contas";
 import { PageHeader } from "@/components/page-header";
 import { CaixaChart } from "@/components/dashboard/caixa-chart";
 import { PeriodoNav } from "@/components/periodo-nav";
@@ -83,7 +84,11 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
         />
       </PageHeader>
       <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {/* Vem do Despezzas: carrega à parte para não atrasar o resto. */}
+          <Suspense fallback={<SaldoContasCarregando />}>
+            <SaldoContas />
+          </Suspense>
           <Indicador
             titulo="Receitas do mês"
             valor={receita.lancado}
