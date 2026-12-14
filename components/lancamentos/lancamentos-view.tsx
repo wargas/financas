@@ -8,6 +8,8 @@ import {
   Loader2,
   Pencil,
   Plus,
+  CloudDownload,
+  Landmark,
   Repeat,
   RotateCcw,
   Tag,
@@ -63,6 +65,7 @@ import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { LancamentoSheet, type LancamentoEmEdicao } from "./lancamento-sheet";
 import { ListaCards } from "./lista-cards";
+import { useAdicionarAoCaixa } from "./use-adicionar-caixa";
 
 type FiltroTipo = "todos" | "receita" | "despesa";
 type FiltroStatus = "todos" | "pendente" | "pago" | "sem_efeito";
@@ -138,6 +141,7 @@ export function LancamentosView({
   const [tagLote, setTagLote] = useState("");
   const [alterandoTags, startTags] = useTransition();
   const [excluindo, startExcluir] = useTransition();
+  const [adicionandoCaixa, adicionarAoCaixa] = useAdicionarAoCaixa();
 
   // Categorias oferecidas no filtro: as do tipo escolhido.
   const opcoesCategoria = useMemo(
@@ -332,7 +336,7 @@ export function LancamentosView({
     {
       field: "data",
       headerName: "Data",
-      width: 200,
+      width: 170,
       sort: "asc",
       valueFormatter: (p) => (p.value ? formatarData(p.value) : ""),
       cellRenderer: (p: ICellRendererParams<LancamentoLinha>) =>
@@ -376,6 +380,14 @@ export function LancamentosView({
             >
               {p.data.descricao}
             </span>
+            {p.data.importado && (
+              <CloudDownload
+                aria-label="Importado do Despezzas"
+                className="size-3.5 shrink-0 text-muted-foreground"
+              >
+                <title>Importado do Despezzas</title>
+              </CloudDownload>
+            )}
             {p.data.semEfeito && (
               <Badge
                 variant="outline"
@@ -440,7 +452,7 @@ export function LancamentosView({
     {
       field: "valor",
       headerName: "Valor",
-      width: 160,
+      width: 140,
       type: "rightAligned",
       valueFormatter: (p) =>
         p.data
@@ -451,7 +463,7 @@ export function LancamentosView({
     {
       colId: "acoes",
       headerName: "",
-      width: 64,
+      width: 96,
       sortable: false,
       cellRendererParams: ignorarCliqueEmControles,
       cellRenderer: (p: ICellRendererParams<LancamentoLinha>) => (
@@ -463,6 +475,16 @@ export function LancamentosView({
             onClick={() => setEditando(p.data)}
           >
             <Pencil />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            title="Adicionar ao fluxo de caixa"
+            aria-label={`Adicionar ${p.data?.descricao} ao fluxo de caixa`}
+            disabled={adicionandoCaixa}
+            onClick={() => p.data && adicionarAoCaixa([p.data.id])}
+          >
+            <Landmark />
           </Button>
         </div>
       ),
@@ -670,6 +692,22 @@ export function LancamentosView({
                 Voltar a contar
               </Button>
             )}
+            <Button
+              size="sm"
+              variant="outline"
+              className="bg-background max-md:flex-1"
+              onClick={() => adicionarAoCaixa(idsSelecionados, limparSelecao)}
+              disabled={adicionandoCaixa}
+              title="Lança os selecionados no fluxo de caixa, na data de cada um"
+            >
+              {adicionandoCaixa ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <Landmark />
+              )}
+              <span className="md:hidden">Caixa</span>
+              <span className="max-md:hidden">Adicionar ao caixa</span>
+            </Button>
             <Button
               size="sm"
               variant="destructive"

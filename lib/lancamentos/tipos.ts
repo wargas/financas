@@ -15,6 +15,8 @@ export type LancamentoLinha = {
   totalParcelas: number | null;
   pago: boolean;
   semEfeito: boolean; // registrado, mas fora de todos os totais
+  /** Veio da importação do Despezzas (tem externo_id). */
+  importado: boolean;
   observacao: string | null;
   tags: string[];
 };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { Repeat } from "lucide-react";
+import { Landmark, Loader2, Repeat } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -32,6 +32,7 @@ import type { OpcaoCategoria } from "@/lib/categorias/tipos";
 import type { TipoCategoria } from "@/lib/db/schema";
 import { excluirLancamento, salvarLancamento } from "@/lib/lancamentos/actions";
 import type { LancamentoLinha } from "@/lib/lancamentos/tipos";
+import { useAdicionarAoCaixa } from "./use-adicionar-caixa";
 
 /** `undefined` = fechado; objeto sem id = novo lançamento (com padrões opcionais). */
 export type LancamentoEmEdicao = Partial<LancamentoLinha>;
@@ -88,6 +89,7 @@ function Formulario({
 }) {
   const editando = inicial.id !== undefined;
   const daSerie = editando && !!inicial.serieId;
+  const [adicionandoCaixa, adicionarAoCaixa] = useAdicionarAoCaixa();
 
   const [tipo, setTipo] = useState<TipoCategoria>(inicial.tipo ?? "despesa");
   const [categoriaId, setCategoriaId] = useState(inicial.categoriaId ? String(inicial.categoriaId) : "");
@@ -179,6 +181,7 @@ function Formulario({
           {daSerie
             ? `Parcela ${inicial.parcela} de ${inicial.totalParcelas} de um lançamento recorrente.`
             : "Registre uma receita ou despesa."}
+          {inicial.importado && " Importado do Despezzas."}
         </SheetDescription>
       </SheetHeader>
 
@@ -342,6 +345,18 @@ function Formulario({
         <Button type="submit" disabled={pendente}>
           Salvar
         </Button>
+        {editando && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pendente || adicionandoCaixa}
+            title="Lança no fluxo de caixa com a data, descrição e valor salvos"
+            onClick={() => adicionarAoCaixa([inicial.id!])}
+          >
+            {adicionandoCaixa ? <Loader2 className="animate-spin" /> : <Landmark />}
+            Adicionar ao fluxo de caixa
+          </Button>
+        )}
         {editando && (
           <Button type="button" variant="destructive" disabled={pendente} onClick={() => excluir("este")}>
             {daSerie ? "Excluir só esta parcela" : "Excluir"}

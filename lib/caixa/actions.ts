@@ -42,3 +42,12 @@ export async function copiarMovimentos(
     return r;
   });
 }
+
+export async function adicionarLancamentosAoCaixa(ids: number[]) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.adicionarLancamentosAoCaixa(user.id, ids);
+    refresh();
+    return r;
+  });
+}

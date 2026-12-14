@@ -1,6 +1,6 @@
 "use client";
 
-import { Repeat } from "lucide-react";
+import { CloudDownload, Repeat } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
@@ -74,6 +74,14 @@ export function ListaCards({
                     )}
                   >
                     {l.descricao}
+                    {l.importado && (
+                      <CloudDownload
+                        aria-label="Importado do Despezzas"
+                        className="ml-1.5 inline size-3.5 align-[-2px] text-muted-foreground"
+                      >
+                        <title>Importado do Despezzas</title>
+                      </CloudDownload>
+                    )}
                   </span>
                   <span
                     className={cn(

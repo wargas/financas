@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gte, inArray, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { caixaMovimento, caixaSaldoInicial } from "@/lib/db/schema";
+import { caixaMovimento, caixaSaldoInicial, categoria, lancamento } from "@/lib/db/schema";
 import {
   deslocamentoCompetencia,
   diaValido,
@@ -134,4 +134,65 @@ export async function copiarMovimentos(
     })),
   );
   return { copiados: originais.length };
+}
+
+/**
+ * Lança no caixa os lançamentos escolhidos, na data deles: receita vira entrada e
+ * despesa vira saída. Pula os que já estão no caixa (mesma data, descrição, tipo e valor).
+ */
+export async function adicionarLancamentosAoCaixa(userId: string, ids: number[]) {
+  const lista = z
+    .array(z.number().int().positive())
+    .min(1, "Selecione ao menos um lançamento")
+    .max(500)
+    .parse(ids);
+  const origens = await db
+    .select({
+      data: lancamento.data,
+      descricao: lancamento.descricao,
+      valorCentavos: lancamento.valorCentavos,
+      tipo: categoria.tipo,
+    })
+    .from(lancamento)
+    .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
+    .where(and(eq(lancamento.userId, userId), inArray(lancamento.id, lista)));
+  if (!origens.length) throw new ErroDeUsuario("Lançamentos não encontrados");
+
+  const chave = (m: { data: string; descricao: string; tipo: string; valorCentavos: number }) =>
+    `${m.data}|${m.tipo}|${m.valorCentavos}|${m.descricao.trim().toLowerCase()}`;
+  const existentes = await db
+    .select({
+      data: caixaMovimento.data,
+      descricao: caixaMovimento.descricao,
+      tipo: caixaMovimento.tipo,
+      valorCentavos: caixaMovimento.valorCentavos,
+    })
+    .from(caixaMovimento)
+    .where(
+      and(
+        eq(caixaMovimento.userId, userId),
+        inArray(caixaMovimento.data, [...new Set(origens.map((o) => o.data))]),
+      ),
+    );
+  const jaNoCaixa = new Set(existentes.map(chave));
+
+  const novos = new Map<string, typeof caixaMovimento.$inferInsert>();
+  for (const o of origens) {
+    const mov = {
+      userId,
+      data: o.data,
+      descricao: o.descricao,
+      tipo: o.tipo === "receita" ? ("entrada" as const) : ("saida" as const),
+      valorCentavos: o.valorCentavos,
+    };
+    const k = chave(mov);
+    if (!jaNoCaixa.has(k)) novos.set(k, mov);
+  }
+  if (novos.size) await db.insert(caixaMovimento).values([...novos.values()]);
+  return {
+    adicionados: novos.size,
+    jaExistiam: origens.length - novos.size,
+    /** Mês ("YYYY-MM") da primeira data, para abrir o caixa nele. */
+    mes: origens.map((o) => o.data).sort()[0].slice(0, 7),
+  };
 }

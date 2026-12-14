@@ -20,15 +20,26 @@ export const colunasLancamento = {
   totalParcelas: lancamento.totalParcelas,
   pago: lancamento.pago,
   semEfeito: lancamento.semEfeito,
+  externoId: lancamento.externoId,
   observacao: lancamento.observacao,
 };
 
 export function paraLinha({
   valorCentavos,
   competencia,
+  externoId,
   ...l
-}: { valorCentavos: number } & Omit<LancamentoLinha, "valor" | "tags">): LancamentoLinha {
-  return { ...l, competencia: competencia.slice(0, 7), valor: valorCentavos / 100, tags: [] };
+}: { valorCentavos: number; externoId: string | null } & Omit<
+  LancamentoLinha,
+  "valor" | "tags" | "importado"
+>): LancamentoLinha {
+  return {
+    ...l,
+    competencia: competencia.slice(0, 7),
+    valor: valorCentavos / 100,
+    importado: externoId !== null,
+    tags: [],
+  };
 }
 
 /** Preenche as tags das linhas (em ordem alfabética). */
