@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { executar } from "@/lib/resultado";
 import { requireUser } from "@/lib/session";
+import * as duplicados from "./duplicados";
 import * as servico from "./servico";
 import type { LancamentoInput } from "./tipos";
 
@@ -74,5 +75,13 @@ export async function unificarLancamentos(principalId: number, ids: number[]) {
     const r = await servico.unificarLancamentos(user.id, principalId, ids);
     refresh();
     return r;
+  });
+}
+
+export async function ignorarDuplicados(ids: number[]) {
+  return executar(async () => {
+    const user = await requireUser();
+    await duplicados.ignorarDuplicados(user.id, ids);
+    refresh();
   });
 }

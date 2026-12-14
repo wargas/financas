@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeftRight, Building2, CalendarRange, ChartColumn, Download, Landmark, LayoutDashboard, Tags, Wallet } from "lucide-react";
+import { ArrowLeftRight, Building2, CalendarRange, ChartColumn, CreditCard, Download, Landmark, LayoutDashboard, Tags, Wallet } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -21,6 +21,7 @@ const itens = [
   { href: "/lancamentos", titulo: "Lançamentos", icone: ArrowLeftRight },
   { href: "/caixa", titulo: "Fluxo de caixa", icone: Landmark },
   { href: "/contas", titulo: "Contas", icone: Building2 },
+  { href: "/faturas", titulo: "Faturas", icone: CreditCard },
   { href: "/planejamento", titulo: "Planejamento", icone: CalendarRange },
   { href: "/relatorio", titulo: "Relatório", icone: ChartColumn },
   { href: "/categorias", titulo: "Categorias", icone: Tags },

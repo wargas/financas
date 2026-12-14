@@ -4,6 +4,7 @@ import {
   date,
   index,
   int,
+  json,
   mysqlEnum,
   mysqlTable,
   smallint,
@@ -205,6 +206,36 @@ export const lancamentoTag = mysqlTable(
   ],
 );
 
+// Pares de lançamentos que o usuário disse não serem duplicados (menor id em "a").
+export const duplicadoIgnorado = mysqlTable(
+  "duplicado_ignorado",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    lancamentoA: int("lancamento_a")
+      .notNull()
+      .references(() => lancamento.id, { onDelete: "cascade" }),
+    lancamentoB: int("lancamento_b")
+      .notNull()
+      .references(() => lancamento.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    uniqueIndex("duplicado_ignorado_uq").on(t.userId, t.lancamentoA, t.lancamentoB),
+    index("duplicado_ignorado_b_idx").on(t.lancamentoB),
+  ],
+);
+
+// Respostas guardadas da API do Despezzas (ex.: faturas), atualizadas só quando o
+// usuário pede. As credenciais do Despezzas são globais, então o cache também é.
+export const despezzasCache = mysqlTable("despezzas_cache", {
+  id: int("id").autoincrement().primaryKey(),
+  chave: varchar("chave", { length: 120 }).notNull().unique("despezzas_cache_chave_uq"),
+  dados: json("dados").notNull(),
+  atualizadoEm: timestamp("atualizado_em", { fsp: 3 }).notNull().defaultNow(),
+});
+
 // Vínculo lembrado entre a categoria do Despezzas e a categoria do app.
 export const mapeamentoDespezzas = mysqlTable(
   "mapeamento_despezzas",
@@ -251,7 +282,12 @@ export const caixaMovimento = mysqlTable(
     descricao: varchar("descricao", { length: 200 }).notNull(),
     tipo: mysqlEnum("tipo", ["entrada", "saida"]).notNull(),
     valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull(), // sempre positivo
+    // Origem do movimento (ex.: "fatura:<cartão>:<YYYY-MM>"), para atualizá-lo em vez de duplicar.
+    origem: varchar("origem", { length: 120 }),
     createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("caixa_movimento_user_data_idx").on(t.userId, t.data)],
+  (t) => [
+    index("caixa_movimento_user_data_idx").on(t.userId, t.data),
+    uniqueIndex("caixa_movimento_user_origem_uq").on(t.userId, t.origem),
+  ],
 );
