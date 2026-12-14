@@ -102,3 +102,60 @@ export async function listarOrigens(): Promise<{ contas: OrigemDespezzas[]; cart
     cartoes: lista(cartoes.data).map(paraOrigem).sort(porNome),
   };
 }
+
+/** Conta do Despezzas, com saldo em reais. */
+export type ContaDespezzas = {
+  id: string;
+  nome: string;
+  banco: string | null;
+  logo: string | null;
+  /** "CHECKING_ACCOUNT", "SAVINGS_ACCOUNT"… ou null nas contas manuais. */
+  subtipo: string | null;
+  saldo: number;
+  /** Última sincronização com o banco (ou última edição, nas contas manuais). ISO. */
+  atualizadaEm: string | null;
+  conectada: boolean;
+  /** A conexão com o banco pede ação (reconectar, erro de sincronização…). */
+  precisaAtencao: boolean;
+  noSaldoTotal: boolean;
+};
+
+export async function listarContas(): Promise<ContaDespezzas[]> {
+  type Conta = {
+    id: string;
+    name: string;
+    balance: number;
+    logo?: string | null;
+    subtype?: string | null;
+    include_total_balance?: boolean;
+    need_update?: boolean;
+    last_synced_at?: string | null;
+    updatedAt?: string | null;
+    connection?: {
+      bank_name?: string | null;
+      status?: string | null;
+      last_update?: string | null;
+      need_update?: boolean;
+    } | null;
+  };
+  const { data } = await despezzas.get<Conta[] | { data: Conta[] }>("/v1/accounts");
+  const contas = Array.isArray(data) ? data : data.data;
+  return contas
+    .map((c) => ({
+      id: c.id,
+      nome: c.name,
+      banco: c.connection?.bank_name ?? null,
+      logo: c.logo ?? null,
+      subtipo: c.subtype ?? null,
+      saldo: (c.balance ?? 0) / 100,
+      atualizadaEm: c.connection
+        ? (c.last_synced_at ?? c.connection.last_update ?? null)
+        : (c.updatedAt ?? null),
+      conectada: !!c.connection,
+      precisaAtencao:
+        !!c.connection &&
+        (c.connection.status !== "CONNECTED" || !!c.need_update || !!c.connection.need_update),
+      noSaldoTotal: c.include_total_balance !== false,
+    }))
+    .sort((a, b) => b.saldo - a.saldo || a.nome.localeCompare(b.nome, "pt-BR"));
+}
