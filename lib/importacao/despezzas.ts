@@ -1,10 +1,11 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { lancamento, mapeamentoDespezzas } from "@/lib/db/schema";
+import { mapeamentoDespezzas } from "@/lib/db/schema";
 import type { OpcaoCategoria } from "@/lib/categorias/tipos";
 import { buscarTransacoes, type DespezzasTransacao } from "@/lib/despezzas";
 import { somarMesesISO } from "@/lib/datas";
+import { chavesJaImportadas } from "./chaves";
 import type { CompraParcelada, ConsultaImportacao, ItemImportacao, NaturezaItem } from "./tipos";
 
 const normalizar = (s: string) =>
@@ -150,22 +151,13 @@ export async function itensParaImportar(
   const itens = await montarItens(await buscarTransacoes(consulta));
   if (!itens.length) return [];
 
-  const [importados, mapeamentos] = await Promise.all([
-    db
-      .select({ externoId: lancamento.externoId })
-      .from(lancamento)
-      .where(
-        and(
-          eq(lancamento.userId, userId),
-          inArray(lancamento.externoId, [...new Set(itens.flatMap(chavesRelacionadas))]),
-        ),
-      ),
+  const [jaImportados, mapeamentos] = await Promise.all([
+    chavesJaImportadas(userId, itens.flatMap(chavesRelacionadas)),
     db
       .select({ de: mapeamentoDespezzas.despezzasCategoriaId, para: mapeamentoDespezzas.categoriaId })
       .from(mapeamentoDespezzas)
       .where(eq(mapeamentoDespezzas.userId, userId)),
   ]);
-  const jaImportados = new Set(importados.map((i) => i.externoId));
   const vinculo = new Map(mapeamentos.map((m) => [m.de, m.para]));
   const porNome = new Map(categorias.map((c) => [`${c.tipo}:${normalizar(c.nome)}`, c.id]));
   const tipoDe = new Map(categorias.map((c) => [c.id, c.tipo]));

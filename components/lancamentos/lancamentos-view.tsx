@@ -10,6 +10,7 @@ import {
   Plus,
   CloudDownload,
   Landmark,
+  Merge,
   Repeat,
   RotateCcw,
   Tag,
@@ -65,6 +66,7 @@ import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { LancamentoSheet, type LancamentoEmEdicao } from "./lancamento-sheet";
 import { ListaCards } from "./lista-cards";
+import { UnificarDialog } from "./unificar-dialog";
 import { useAdicionarAoCaixa } from "./use-adicionar-caixa";
 
 type FiltroTipo = "todos" | "receita" | "despesa";
@@ -142,6 +144,7 @@ export function LancamentosView({
   const [alterandoTags, startTags] = useTransition();
   const [excluindo, startExcluir] = useTransition();
   const [adicionandoCaixa, adicionarAoCaixa] = useAdicionarAoCaixa();
+  const [unificarAberto, setUnificarAberto] = useState(false);
 
   // Categorias oferecidas no filtro: as do tipo escolhido.
   const opcoesCategoria = useMemo(
@@ -692,6 +695,23 @@ export function LancamentosView({
                 Voltar a contar
               </Button>
             )}
+            {selecionados.length >= 2 && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="bg-background max-md:flex-1"
+                onClick={() => setUnificarAberto(true)}
+                disabled={selecionados.length > 50}
+                title={
+                  selecionados.length > 50
+                    ? "Selecione no máximo 50 lançamentos para unificar"
+                    : "Junta lançamentos duplicados em um só"
+                }
+              >
+                <Merge />
+                Unificar
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"
@@ -882,6 +902,12 @@ export function LancamentosView({
         />
       )}
 
+      <UnificarDialog
+        lancamentos={selecionados}
+        aberto={unificarAberto && selecionados.length >= 2}
+        onAbertoChange={setUnificarAberto}
+        onUnificado={limparSelecao}
+      />
       <LancamentoSheet
         lancamento={editando}
         categorias={categorias}

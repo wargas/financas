@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { categoria, lancamento, lancamentoTag, tag } from "@/lib/db/schema";
+import { categoria, lancamento, lancamentoExterno, lancamentoTag, tag } from "@/lib/db/schema";
 import { categoriaDoUsuario } from "@/lib/categorias/guard";
 import {
   competenciaDe,
@@ -334,4 +334,93 @@ export async function definirSemEfeitoEmLote(userId: string, ids: number[], semE
     .set({ semEfeito: z.boolean().parse(semEfeito) })
     .where(and(eq(lancamento.userId, userId), inArray(lancamento.id, lista)));
   return { alterados: r.affectedRows };
+}
+
+const OBSERVACAO_MAX = 2000;
+
+/**
+ * Unifica lançamentos duplicados: fica o `principalId`, com os dados dele; os demais
+ * são excluídos. As tags e observações dos excluídos passam para o principal, e as
+ * chaves de importação deles também, para a importação não trazê-los de novo.
+ */
+export async function unificarLancamentos(userId: string, principalId: number, ids: number[]) {
+  const principal = z.number().int().positive().parse(principalId);
+  const lista = [
+    ...new Set([principal, ...z.array(z.number().int().positive()).max(50).parse(ids)]),
+  ];
+  if (lista.length < 2) throw new ErroDeUsuario("Selecione ao menos dois lançamentos");
+
+  const linhas = await db
+    .select({
+      id: lancamento.id,
+      tipo: categoria.tipo,
+      observacao: lancamento.observacao,
+      externoId: lancamento.externoId,
+    })
+    .from(lancamento)
+    .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
+    .where(and(eq(lancamento.userId, userId), inArray(lancamento.id, lista)));
+  const fica = linhas.find((l) => l.id === principal);
+  if (!fica || linhas.length !== lista.length) throw new ErroDeUsuario("Lançamentos não encontrados");
+  if (linhas.some((l) => l.tipo !== fica.tipo))
+    throw new ErroDeUsuario("Só dá para unificar lançamentos do mesmo tipo (receita ou despesa)");
+  const saem = linhas.filter((l) => l.id !== principal);
+  const idsSaem = saem.map((l) => l.id);
+
+  await db.transaction(async (tx) => {
+    // Chaves de importação dos que saem (próprias e as que eles já tinham absorvido).
+    const absorvidas = await tx
+      .select({ externoId: lancamentoExterno.externoId })
+      .from(lancamentoExterno)
+      .where(and(eq(lancamentoExterno.userId, userId), inArray(lancamentoExterno.lancamentoId, idsSaem)));
+    const chaves = [
+      ...saem.flatMap((l) => (l.externoId ? [l.externoId] : [])),
+      ...absorvidas.map((a) => a.externoId),
+    ];
+
+    // Tags dos que saem passam para o principal.
+    const tagsSaem = await tx
+      .selectDistinct({ tagId: lancamentoTag.tagId })
+      .from(lancamentoTag)
+      .where(inArray(lancamentoTag.lancamentoId, idsSaem));
+    if (tagsSaem.length)
+      await tx
+        .insert(lancamentoTag)
+        .values(tagsSaem.map((t) => ({ lancamentoId: principal, tagId: t.tagId })))
+        .onDuplicateKeyUpdate({ set: { id: sql`${lancamentoTag.id}` } });
+    const [{ n }] = await tx
+      .select({ n: sql<number>`count(*)` })
+      .from(lancamentoTag)
+      .where(eq(lancamentoTag.lancamentoId, principal));
+    if (Number(n) > TAGS_POR_LANCAMENTO)
+      throw new ErroDeUsuario(
+        `O lançamento unificado ficaria com ${n} tags; o máximo é ${TAGS_POR_LANCAMENTO}. Remova algumas antes.`,
+      );
+
+    // Observações diferentes são acrescentadas à do principal.
+    const observacoes: string[] = [];
+    for (const o of [fica.observacao, ...saem.map((l) => l.observacao)]) {
+      const t = o?.trim();
+      if (t && !observacoes.some((x) => x.includes(t))) observacoes.push(t);
+    }
+
+    // Exclui antes de mover as chaves: externo_id é único por usuário.
+    await tx.delete(lancamento).where(and(eq(lancamento.userId, userId), inArray(lancamento.id, idsSaem)));
+
+    const externoId = fica.externoId ?? chaves.shift() ?? null;
+    await tx
+      .update(lancamento)
+      .set({
+        externoId,
+        observacao: observacoes.length ? observacoes.join("\n\n").slice(0, OBSERVACAO_MAX) : null,
+      })
+      .where(eq(lancamento.id, principal));
+    if (chaves.length)
+      await tx
+        .insert(lancamentoExterno)
+        .values(chaves.map((externoId) => ({ userId, lancamentoId: principal, externoId })))
+        .onDuplicateKeyUpdate({ set: { lancamentoId: principal } });
+    await limparTagsSemUso(tx, userId);
+  });
+  return { removidos: idsSaem.length };
 }

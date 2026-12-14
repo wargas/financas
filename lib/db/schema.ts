@@ -155,6 +155,26 @@ export const lancamento = mysqlTable(
 
 export type Lancamento = typeof lancamento.$inferSelect;
 
+// Chaves de origem externa de lançamentos que foram unificados a este (a principal
+// continua em lancamento.externo_id). Mantém a importação reconhecendo os duplicados.
+export const lancamentoExterno = mysqlTable(
+  "lancamento_externo",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    lancamentoId: int("lancamento_id")
+      .notNull()
+      .references(() => lancamento.id, { onDelete: "cascade" }),
+    externoId: varchar("externo_id", { length: 120 }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("lancamento_externo_uq").on(t.userId, t.externoId),
+    index("lancamento_externo_lancamento_idx").on(t.lancamentoId),
+  ],
+);
+
 // Tags livres do usuário (ex.: "viagem-2026", "reembolsável"); um lançamento pode ter várias.
 export const tag = mysqlTable(
   "tag",

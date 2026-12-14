@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { lancamento, mapeamentoDespezzas } from "@/lib/db/schema";
@@ -9,6 +9,7 @@ import { buscarTransacoes, mensagemErroDespezzas } from "@/lib/despezzas";
 import { competenciaDe, deslocamentoCompetencia } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import { ErroDeUsuario } from "@/lib/resultado";
+import { chavesJaImportadas } from "./chaves";
 import { montarItens } from "./despezzas";
 import { ORIGEM_REGEX } from "./tipos";
 
@@ -105,16 +106,7 @@ export async function importarDoDespezzas(
     );
   }
   if (chavesDasParcelas.length) {
-    const existentes = await db
-      .select({ externoId: lancamento.externoId })
-      .from(lancamento)
-      .where(
-        and(
-          eq(lancamento.userId, userId),
-          inArray(lancamento.externoId, chavesDasParcelas),
-        ),
-      );
-    const ja = new Set(existentes.map((e) => e.externoId));
+    const ja = await chavesJaImportadas(userId, chavesDasParcelas);
     const conflito = linhas.find((l) =>
       l.compra?.chavesParcelas.some((c) => ja.has(c)),
     );
@@ -157,11 +149,16 @@ export async function importarDoDespezzas(
     });
   }
 
+  // Já importados (inclusive os unificados a outro lançamento) não entram de novo.
+  for (const chave of await chavesJaImportadas(userId, [...valores.keys()]))
+    valores.delete(chave);
+
   await db.transaction(async (tx) => {
-    await tx
-      .insert(lancamento)
-      .values([...valores.values()])
-      .onDuplicateKeyUpdate({ set: { id: sql`id` } }); // já importado: mantém como está
+    if (valores.size)
+      await tx
+        .insert(lancamento)
+        .values([...valores.values()])
+        .onDuplicateKeyUpdate({ set: { id: sql`id` } }); // já importado: mantém como está
 
     // Lembra o vínculo de categoria para as próximas importações.
     const vinculos = new Map<string, number>();

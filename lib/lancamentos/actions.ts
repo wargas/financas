@@ -67,3 +67,12 @@ export async function definirSemEfeitoEmLote(ids: number[], semEfeito: boolean) 
     return r;
   });
 }
+
+export async function unificarLancamentos(principalId: number, ids: number[]) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.unificarLancamentos(user.id, principalId, ids);
+    refresh();
+    return r;
+  });
+}
