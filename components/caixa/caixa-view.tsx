@@ -1,6 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -42,6 +48,42 @@ const corSaida = "text-red-600 dark:text-red-400";
 const corSaldo = (v: number) => (v < 0 ? corSaida : "");
 const sinal = (m: MovimentoCaixa) =>
   m.tipo === "entrada" ? m.valor : -m.valor;
+
+/** Como a tabela agrupa as movimentações. Fica guardado no navegador. */
+type Visao = "lancamento" | "dia";
+const CHAVE_VISAO = "caixa-visao";
+const EVENTO_VISAO = "caixa-visao-mudou";
+
+function assinarVisao(avisar: () => void) {
+  window.addEventListener("storage", avisar);
+  window.addEventListener(EVENTO_VISAO, avisar);
+  return () => {
+    window.removeEventListener("storage", avisar);
+    window.removeEventListener(EVENTO_VISAO, avisar);
+  };
+}
+
+function useVisao() {
+  const visao = useSyncExternalStore<Visao>(
+    assinarVisao,
+    () => (localStorage.getItem(CHAVE_VISAO) === "dia" ? "dia" : "lancamento"),
+    () => "lancamento",
+  );
+  const definir = (v: Visao) => {
+    localStorage.setItem(CHAVE_VISAO, v);
+    window.dispatchEvent(new Event(EVENTO_VISAO));
+  };
+  return [visao, definir] as const;
+}
+
+/** Um dia do mês com movimentação: totais e saldo ao fim do dia. */
+type Dia = {
+  data: string;
+  descricoes: string[];
+  entradas: number;
+  saidas: number;
+  saldo: number;
+};
 
 type Rascunho = {
   id?: number;
@@ -91,6 +133,24 @@ export function CaixaView({
     }
     return { linhas, entradas, saidas, saldoFinal: saldo };
   }, [caixa]);
+
+  // Movimentos vêm ordenados por data: agrupa os vizinhos de mesma data.
+  const dias = useMemo(() => {
+    const dias: Dia[] = [];
+    for (const m of linhas) {
+      let d = dias.at(-1);
+      if (d?.data !== m.data) {
+        d = { data: m.data, descricoes: [], entradas: 0, saidas: 0, saldo: 0 };
+        dias.push(d);
+      }
+      d.descricoes.push(m.descricao);
+      if (m.tipo === "entrada") d.entradas += m.valor;
+      else d.saidas += m.valor;
+      d.saldo = m.saldo;
+    }
+    return dias;
+  }, [linhas]);
+  const [visao, setVisao] = useVisao();
 
   function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -246,10 +306,40 @@ export function CaixaView({
         </div>
       </form>
 
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-medium text-muted-foreground">
-          Movimentações
-        </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <h2 className="text-sm font-medium text-muted-foreground max-sm:sr-only">
+            Movimentações
+          </h2>
+          <div
+            className="flex shrink-0 gap-1 rounded-xl bg-muted p-1"
+            role="radiogroup"
+            aria-label="Mostrar"
+          >
+            {(
+              [
+                ["lancamento", "Por lançamento", "Lançamento"],
+                ["dia", "Por dia", "Dia"],
+              ] as const
+            ).map(([v, nome, curto]) => (
+              <button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={visao === v}
+                aria-label={nome}
+                onClick={() => setVisao(v)}
+                className={cn(
+                  "rounded-lg px-3 py-0.5 text-sm whitespace-nowrap font-medium text-muted-foreground transition-colors",
+                  visao === v && "bg-background text-foreground shadow-sm",
+                )}
+              >
+                <span className="sm:hidden">{curto}</span>
+                <span className="max-sm:hidden">{nome}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         <CopiarDoMesAnterior
           mes={caixa.mes}
           anteriores={anteriores}
@@ -290,87 +380,90 @@ export function CaixaView({
               </td>
               <td />
             </tr>
-            {linhas.map((m) => (
-              <tr
-                key={m.id}
-                className={cn(
-                  "group transition-colors hover:bg-muted/40",
-                  form.id === m.id && "bg-primary/5",
-                )}
-              >
-                <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
-                  {formatarData(m.data)}
-                </td>
-                <td className="px-3 py-2">
-                  {/* No celular a linha toda vira um botão de edição com data e valor. */}
-                  <button
-                    type="button"
-                    onClick={() => editar(m)}
-                    className="flex w-full flex-col text-left md:pointer-events-none"
-                    tabIndex={-1}
-                  >
-                    <span className="break-words">{m.descricao}</span>
-                    <span className="text-xs text-muted-foreground tabular-nums md:hidden">
-                      {formatarData(m.data)} ·{" "}
-                      <span
-                        className={cn(
-                          "whitespace-nowrap",
-                          m.tipo === "entrada" ? corEntrada : corSaida,
-                        )}
-                      >
-                        {m.tipo === "entrada" ? "+" : "−"}{" "}
-                        {formatarBRL(m.valor)}
+            {visao === "dia" &&
+              dias.map((d) => <LinhaDia key={d.data} dia={d} />)}
+            {visao === "lancamento" &&
+              linhas.map((m) => (
+                <tr
+                  key={m.id}
+                  className={cn(
+                    "group transition-colors hover:bg-muted/40",
+                    form.id === m.id && "bg-primary/5",
+                  )}
+                >
+                  <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
+                    {formatarData(m.data)}
+                  </td>
+                  <td className="px-3 py-2">
+                    {/* No celular a linha toda vira um botão de edição com data e valor. */}
+                    <button
+                      type="button"
+                      onClick={() => editar(m)}
+                      className="flex w-full flex-col text-left md:pointer-events-none"
+                      tabIndex={-1}
+                    >
+                      <span className="break-words">{m.descricao}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums md:hidden">
+                        {formatarData(m.data)} ·{" "}
+                        <span
+                          className={cn(
+                            "whitespace-nowrap",
+                            m.tipo === "entrada" ? corEntrada : corSaida,
+                          )}
+                        >
+                          {m.tipo === "entrada" ? "+" : "−"}{" "}
+                          {formatarBRL(m.valor)}
+                        </span>
                       </span>
-                    </span>
-                  </button>
-                </td>
-                <td
-                  className={cn(
-                    "px-3 py-2 text-right tabular-nums max-md:hidden",
-                    corEntrada,
-                  )}
-                >
-                  {m.tipo === "entrada" && formatarBRL(m.valor)}
-                </td>
-                <td
-                  className={cn(
-                    "px-3 py-2 text-right tabular-nums max-md:hidden",
-                    corSaida,
-                  )}
-                >
-                  {m.tipo === "saida" && formatarBRL(m.valor)}
-                </td>
-                <td
-                  className={cn(
-                    "px-3 py-2 text-right whitespace-nowrap tabular-nums",
-                    corSaldo(m.saldo),
-                  )}
-                >
-                  {formatarBRL(m.saldo)}
-                </td>
-                <td className="px-2 py-1 text-right whitespace-nowrap">
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    title="Editar"
-                    aria-label={`Editar ${m.descricao}`}
-                    onClick={() => editar(m)}
-                    className="max-md:hidden"
+                    </button>
+                  </td>
+                  <td
+                    className={cn(
+                      "px-3 py-2 text-right tabular-nums max-md:hidden",
+                      corEntrada,
+                    )}
                   >
-                    <Pencil />
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    title="Excluir"
-                    aria-label={`Excluir ${m.descricao}`}
-                    onClick={() => excluir(m)}
+                    {m.tipo === "entrada" && formatarBRL(m.valor)}
+                  </td>
+                  <td
+                    className={cn(
+                      "px-3 py-2 text-right tabular-nums max-md:hidden",
+                      corSaida,
+                    )}
                   >
-                    <Trash2 />
-                  </Button>
-                </td>
-              </tr>
-            ))}
+                    {m.tipo === "saida" && formatarBRL(m.valor)}
+                  </td>
+                  <td
+                    className={cn(
+                      "px-3 py-2 text-right whitespace-nowrap tabular-nums",
+                      corSaldo(m.saldo),
+                    )}
+                  >
+                    {formatarBRL(m.saldo)}
+                  </td>
+                  <td className="px-2 py-1 text-right whitespace-nowrap">
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      title="Editar"
+                      aria-label={`Editar ${m.descricao}`}
+                      onClick={() => editar(m)}
+                      className="max-md:hidden"
+                    >
+                      <Pencil />
+                    </Button>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      title="Excluir"
+                      aria-label={`Excluir ${m.descricao}`}
+                      onClick={() => excluir(m)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </td>
+                </tr>
+              ))}
             {!linhas.length && (
               <tr>
                 <td
@@ -596,5 +689,62 @@ function SaldoInicial({ caixa }: { caixa: CaixaDoMes }) {
         <Pencil />
       </Button>
     </div>
+  );
+}
+
+function LinhaDia({ dia: d }: { dia: Dia }) {
+  const n = d.descricoes.length;
+  const resumo = d.descricoes.join(", ");
+  return (
+    <tr className="transition-colors hover:bg-muted/40">
+      <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
+        {formatarData(d.data)}
+      </td>
+      <td className="px-3 py-2">
+        <span className="font-medium tabular-nums md:hidden">
+          {formatarData(d.data)}
+        </span>
+        <span
+          className="line-clamp-2 break-words text-muted-foreground max-md:text-xs"
+          title={resumo}
+        >
+          {resumo}
+          {n > 1 && <span className="text-xs"> ({n})</span>}
+        </span>
+        <span className="flex gap-2 text-xs tabular-nums md:hidden">
+          {d.entradas > 0 && (
+            <span className={corEntrada}>+ {formatarBRL(d.entradas)}</span>
+          )}
+          {d.saidas > 0 && (
+            <span className={corSaida}>− {formatarBRL(d.saidas)}</span>
+          )}
+        </span>
+      </td>
+      <td
+        className={cn(
+          "px-3 py-2 text-right tabular-nums max-md:hidden",
+          corEntrada,
+        )}
+      >
+        {d.entradas > 0 && formatarBRL(d.entradas)}
+      </td>
+      <td
+        className={cn(
+          "px-3 py-2 text-right tabular-nums max-md:hidden",
+          corSaida,
+        )}
+      >
+        {d.saidas > 0 && formatarBRL(d.saidas)}
+      </td>
+      <td
+        className={cn(
+          "px-3 py-2 text-right whitespace-nowrap tabular-nums",
+          corSaldo(d.saldo),
+        )}
+      >
+        {formatarBRL(d.saldo)}
+      </td>
+      <td />
+    </tr>
   );
 }
