@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Landmark } from "lucide-react";
+import { ChevronLeft, ChevronRight, Landmark, RefreshCw } from "lucide-react";
 import { BotaoAtualizarFaturas } from "@/components/faturas/botao-atualizar-faturas";
+import { AtualizarFatura } from "@/components/faturas/atualizar-fatura";
 import { ExportarFatura } from "@/components/faturas/exportar-fatura";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -309,13 +310,15 @@ function Faturas({
         </table>
       </div>
       <p className="text-xs text-muted-foreground">
-        <Landmark className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />
-        <span className="max-md:hidden">
-          Passe o mouse sobre um valor e clique no ícone{" "}
-        </span>
-        <span className="md:hidden">Toque no ícone ao lado do valor </span>
-        para lançar a fatura no fluxo de caixa (ou atualizar o valor, se o
-        pagamento já estiver lá).{" "}
+        <span className="max-md:hidden">Passe o mouse sobre uma fatura: </span>
+        <RefreshCw
+          className="mx-0.5 inline size-3.5 align-[-2px]"
+          aria-hidden
+        />{" "}
+        consulta de novo só aquela fatura no Despezzas;{" "}
+        <Landmark className="mx-0.5 inline size-3.5 align-[-2px]" aria-hidden />{" "}
+        lança no fluxo de caixa (ou atualiza o valor, se o pagamento já estiver
+        lá).{" "}
         <span className="text-emerald-700 dark:text-emerald-400">Verde</span>:
         já está no caixa;{" "}
         <span className="text-amber-700 dark:text-amber-400">âmbar</span>: está
@@ -390,8 +393,17 @@ function CelulaFatura({
   mes: string;
   noCaixa: Record<string, number>;
 }) {
+  const atualizar = (
+    <AtualizarFatura cartaoId={cartao.id} mes={mes} cartao={cartao.nome} />
+  );
   if (!fatura || !fatura.valor)
-    return <span className="text-muted-foreground">—</span>;
+    return (
+      <span className="inline-flex items-start gap-1 text-muted-foreground">
+        {/* Antes da primeira importação do cartão não há fatura a consultar. */}
+        {mes >= cartao.desde && atualizar}
+        <span className="leading-6">—</span>
+      </span>
+    );
   const status = STATUS[fatura.status] ?? {
     rotulo: fatura.status,
     classe: "text-muted-foreground",
@@ -404,6 +416,7 @@ function CelulaFatura({
       : "");
   return (
     <span className="inline-flex items-start gap-1">
+      {atualizar}
       <ExportarFatura
         cartaoId={cartao.id}
         mes={mes}

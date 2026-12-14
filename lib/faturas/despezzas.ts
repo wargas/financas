@@ -4,6 +4,7 @@ import { inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { despezzasCache } from "@/lib/db/schema";
 import { despezzas, mensagemErroDespezzas } from "@/lib/despezzas";
+import { ErroDeUsuario } from "@/lib/resultado";
 
 // Faturas de cartão do Despezzas. Não há listagem: é uma consulta por cartão e mês
 // (o mês do vencimento). As respostas ficam guardadas no banco (despezzas_cache) e
@@ -173,8 +174,14 @@ const chaveFatura = (cartaoId: string, mes: string) =>
  * Faturas do ano, a partir do que está guardado. Só consulta o Despezzas o que
  * ainda não foi guardado, ou tudo do ano quando `atualizar` é verdadeiro.
  */
-export function faturasDoAno(ano: number, opcoes: { atualizar?: boolean } = {}) {
-  const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, "0")}`);
+export function faturasDoAno(
+  ano: number,
+  opcoes: { atualizar?: boolean } = {},
+) {
+  const meses = Array.from(
+    { length: 12 },
+    (_, i) => `${ano}-${String(i + 1).padStart(2, "0")}`,
+  );
   return faturasDosMeses(meses, opcoes);
 }
 
@@ -259,4 +266,20 @@ export async function faturaGuardada(cartaoId: string, mes: string) {
     (cache.get(chave)?.dados as { fatura: Fatura | null } | undefined)
       ?.fatura ?? null;
   return { cartao, fatura };
+}
+
+/** Consulta de novo no Despezzas uma fatura só e guarda o resultado. */
+export async function atualizarFatura(cartaoId: string, mes: string) {
+  const { cartao, fatura: anterior } = await faturaGuardada(cartaoId, mes);
+  if (!cartao) throw new ErroDeUsuario("Cartão não encontrado");
+  const r = await consultarFatura(cartaoId, mes);
+  if (!r.ok) throw new ErroDeUsuario(r.erro);
+  await gravarCache([
+    { chave: chaveFatura(cartaoId, mes), dados: { fatura: r.dados } },
+  ]);
+  return {
+    cartao: cartao.nome,
+    anterior: anterior?.valor ?? null,
+    valor: r.dados?.valor ?? null,
+  };
 }
