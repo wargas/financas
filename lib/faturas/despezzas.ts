@@ -127,7 +127,7 @@ async function emLotes<T>(tarefas: (() => Promise<T>)[], n: number) {
 
 export type FaturasDoAno = {
   cartoes: CartaoFatura[];
-  /** Os 12 meses do ano (YYYY-MM), cada um com a fatura de cada cartão (null = sem fatura ou antes do cartão existir). */
+  /** Os meses pedidos (YYYY-MM; os 12 do ano em faturasDoAno), cada um com a fatura de cada cartão (null = sem fatura ou antes do cartão existir). */
   meses: { mes: string; faturas: Record<string, Fatura | null> }[];
   /** Consulta mais antiga ao Despezzas entre os dados exibidos (ISO). */
   atualizadoEm: string | null;
@@ -173,9 +173,15 @@ const chaveFatura = (cartaoId: string, mes: string) =>
  * Faturas do ano, a partir do que está guardado. Só consulta o Despezzas o que
  * ainda não foi guardado, ou tudo do ano quando `atualizar` é verdadeiro.
  */
-export async function faturasDoAno(
-  ano: number,
-  { atualizar = false } = {},
+export function faturasDoAno(ano: number, opcoes: { atualizar?: boolean } = {}) {
+  const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, "0")}`);
+  return faturasDosMeses(meses, opcoes);
+}
+
+/** Como faturasDoAno, para meses quaisquer (YYYY-MM). */
+export async function faturasDosMeses(
+  meses: string[],
+  { atualizar = false }: { atualizar?: boolean } = {},
 ): Promise<FaturasDoAno> {
   const datas: Date[] = [];
 
@@ -194,10 +200,6 @@ export async function faturasDoAno(
   }
   datas.push(cartoes.atualizadoEm);
 
-  const meses = Array.from(
-    { length: 12 },
-    (_, i) => `${ano}-${String(i + 1).padStart(2, "0")}`,
-  );
   const pares = meses.flatMap((mes) =>
     cartoes.dados
       .filter((c) => mes >= c.desde)
