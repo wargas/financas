@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   CalendarClock,
   ChevronDown,
@@ -62,6 +62,12 @@ import {
   type LancamentoLinha,
   type VisaoMes,
 } from "@/lib/lancamentos/tipos";
+import {
+  gravarFiltros,
+  type FiltroStatus,
+  type FiltroTipo,
+  type FiltrosLancamentos,
+} from "@/lib/lancamentos/url";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { LancamentoSheet, type LancamentoEmEdicao } from "./lancamento-sheet";
@@ -69,8 +75,6 @@ import { ListaCards } from "./lista-cards";
 import { UnificarDialog } from "./unificar-dialog";
 import { useAdicionarAoCaixa } from "./use-adicionar-caixa";
 
-type FiltroTipo = "todos" | "receita" | "despesa";
-type FiltroStatus = "todos" | "pendente" | "pago" | "sem_efeito";
 
 function Segmentos<T extends string>({
   valor,
@@ -115,6 +119,7 @@ export function LancamentosView({
   categorias,
   tagsExistentes,
   dataPadrao,
+  filtros,
 }: {
   visao: VisaoMes;
   /** Mais de um mês selecionado: mostra a competência de cada lançamento. */
@@ -123,16 +128,33 @@ export function LancamentosView({
   categorias: OpcaoCategoria[];
   tagsExistentes: string[];
   dataPadrao: string;
+  /** Filtros vindos da URL (mantidos ao trocar de mês ou de visão). */
+  filtros: FiltrosLancamentos;
 }) {
   const [editando, setEditando] = useState<LancamentoEmEdicao>();
   const vazioPeriodo = `Nenhum lançamento com ${visao === "data" ? "data" : "competência"} ${
     varios ? "nos meses selecionados" : "neste mês"
   }.`;
-  const [tipo, setTipo] = useState<FiltroTipo>("todos");
-  const [status, setStatus] = useState<FiltroStatus>("todos");
-  const [categoriaId, setCategoriaId] = useState("todas");
-  const [busca, setBusca] = useState("");
-  const [tagsFiltro, setTagsFiltro] = useState<string[]>([]);
+  const [tipo, setTipo] = useState<FiltroTipo>(filtros.tipo);
+  const [status, setStatus] = useState<FiltroStatus>(filtros.status);
+  const [categoriaId, setCategoriaId] = useState(filtros.categoriaId);
+  const [busca, setBusca] = useState(filtros.busca);
+  const [tagsFiltro, setTagsFiltro] = useState<string[]>(filtros.tags);
+
+  // Leva os filtros para a URL: assim continuam ao trocar de mês/visão e ao recarregar.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    gravarFiltros(params, {
+      tipo,
+      status,
+      categoriaId,
+      tags: tagsFiltro,
+      busca: busca.trim(),
+    });
+    const nova = `?${params.toString().replaceAll("%2C", ",")}`;
+    if (decodeURIComponent(nova) !== decodeURIComponent(window.location.search))
+      window.history.replaceState(null, "", nova);
+  }, [tipo, status, categoriaId, tagsFiltro, busca]);
   const [, startTransition] = useTransition();
   const grid = useRef<AgGridReact<LancamentoLinha>>(null);
   const [selecionadosIds, setSelecionadosIds] = useState<number[]>([]);

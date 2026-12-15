@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   CalendarRange,
   ChevronLeft,
@@ -66,6 +66,8 @@ export function SeletorMeses({
   visao: VisaoMes;
 }) {
   const router = useRouter();
+  // Os filtros da lista ficam na URL; a navegação de meses os mantém.
+  const atual = useSearchParams();
   const [aberto, setAberto] = useState(false);
   const [escolha, setEscolha] = useState<string[]>(selecionados);
   const [ano, setAno] = useState(() =>
@@ -99,7 +101,7 @@ export function SeletorMeses({
   }
 
   function ir(chaves: string[]) {
-    startNavegar(() => router.push(urlLancamentos(chaves, visao)));
+    startNavegar(() => router.push(urlLancamentos(chaves, visao, atual)));
   }
 
   function aplicar() {
@@ -114,7 +116,7 @@ export function SeletorMeses({
   return (
     <div className="flex items-center gap-1">
       <Link
-        href={urlLancamentos(deslocar(selecionados, -1), visao)}
+        href={urlLancamentos(deslocar(selecionados, -1), visao, atual)}
         className={estiloSeta}
         aria-label="Período anterior"
         title={
@@ -234,7 +236,7 @@ export function SeletorMeses({
         </PopoverContent>
       </Popover>
       <Link
-        href={urlLancamentos(deslocar(selecionados, 1), visao)}
+        href={urlLancamentos(deslocar(selecionados, 1), visao, atual)}
         className={estiloSeta}
         aria-label="Próximo período"
         title={

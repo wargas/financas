@@ -1,10 +1,80 @@
 import type { VisaoMes } from "./tipos";
 
-/** URL da tela de lançamentos para um ou mais meses ("YYYY-MM"). */
-export function urlLancamentos(chaves: string[], visao: VisaoMes) {
+export type FiltroTipo = "todos" | "receita" | "despesa";
+export type FiltroStatus = "todos" | "pendente" | "pago" | "sem_efeito";
+
+/** Filtros da lista de lançamentos; ficam na URL para valer ao trocar de mês ou de visão. */
+export type FiltrosLancamentos = {
+  tipo: FiltroTipo;
+  status: FiltroStatus;
+  categoriaId: string;
+  tags: string[];
+  busca: string;
+};
+
+export const FILTROS_PADRAO: FiltrosLancamentos = {
+  tipo: "todos",
+  status: "todos",
+  categoriaId: "todas",
+  tags: [],
+  busca: "",
+};
+
+/** Parâmetros da URL que guardam os filtros. */
+const PARAMS_FILTRO = ["tipo", "status", "cat", "tag", "q"];
+
+const TIPOS: FiltroTipo[] = ["receita", "despesa"];
+const STATUS: FiltroStatus[] = ["pendente", "pago", "sem_efeito"];
+
+/** Lê os filtros da URL, ignorando valores inválidos. */
+export function lerFiltros(params: URLSearchParams): FiltrosLancamentos {
+  const tipo = params.get("tipo") as FiltroTipo;
+  const status = params.get("status") as FiltroStatus;
+  const cat = params.get("cat");
+  return {
+    tipo: TIPOS.includes(tipo) ? tipo : "todos",
+    status: STATUS.includes(status) ? status : "todos",
+    categoriaId: cat && /^\d+$/.test(cat) ? cat : "todas",
+    tags: [...new Set(params.getAll("tag").filter(Boolean))],
+    busca: params.get("q") ?? "",
+  };
+}
+
+/** Grava os filtros em `params` (os que estão no padrão saem da URL). */
+export function gravarFiltros(params: URLSearchParams, f: FiltrosLancamentos) {
+  for (const k of PARAMS_FILTRO) params.delete(k);
+  if (f.tipo !== "todos") params.set("tipo", f.tipo);
+  if (f.status !== "todos") params.set("status", f.status);
+  if (f.categoriaId !== "todas") params.set("cat", f.categoriaId);
+  for (const t of f.tags) params.append("tag", t);
+  if (f.busca) params.set("q", f.busca);
+}
+
+/** Converte os searchParams da página em URLSearchParams. */
+export function paraURLSearchParams(
+  sp: Record<string, string | string[] | undefined>,
+) {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(sp))
+    for (const x of [v].flat()) if (x !== undefined) params.append(k, x);
+  return params;
+}
+
+/**
+ * URL da tela de lançamentos para um ou mais meses ("YYYY-MM").
+ * Com `atual` (os parâmetros da URL de agora), mantém os filtros aplicados.
+ */
+export function urlLancamentos(
+  chaves: string[],
+  visao: VisaoMes,
+  atual?: URLSearchParams,
+) {
   const params = new URLSearchParams();
   if (chaves.length === 1) params.set("mes", chaves[0]);
   else params.set("meses", chaves.join(","));
   if (visao === "data") params.set("visao", "data");
+  if (atual)
+    for (const k of PARAMS_FILTRO)
+      for (const v of atual.getAll(k)) params.append(k, v);
   return `/lancamentos?${params.toString().replaceAll("%2C", ",")}`;
 }

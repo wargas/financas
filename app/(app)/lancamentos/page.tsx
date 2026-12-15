@@ -1,9 +1,9 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { DuplicadosAviso } from "@/components/lancamentos/duplicados-aviso";
 import { LancamentosView } from "@/components/lancamentos/lancamentos-view";
 import { PageHeader } from "@/components/page-header";
 import { SeletorMeses } from "@/components/lancamentos/seletor-meses";
+import { VisaoNav } from "@/components/lancamentos/visao-nav";
 import { listarCategorias } from "@/lib/categorias/queries";
 import { chaveMes, hojeISO, lerMeses } from "@/lib/datas";
 import {
@@ -12,8 +12,7 @@ import {
 } from "@/lib/lancamentos/queries";
 import { listarPossiveisDuplicados } from "@/lib/lancamentos/duplicados";
 import type { VisaoMes } from "@/lib/lancamentos/tipos";
-import { urlLancamentos } from "@/lib/lancamentos/url";
-import { cn } from "@/lib/utils";
+import { lerFiltros, paraURLSearchParams } from "@/lib/lancamentos/url";
 import { requireUser } from "@/lib/session";
 
 export default function LancamentosPage({
@@ -57,38 +56,7 @@ async function Conteudo({
   return (
     <>
       <PageHeader titulo="Lançamentos">
-        <nav
-          className="inline-flex rounded-lg bg-muted p-0.5"
-          aria-label="Agrupar por"
-        >
-          {(
-            [
-              [
-                "competencia",
-                "Competência",
-                `Lançamentos que pertencem ${varios ? "a estes meses" : "a este mês"} no planejamento`,
-              ],
-              [
-                "data",
-                "Data",
-                `Lançamentos com data ${varios ? "nestes meses" : "neste mês"}`,
-              ],
-            ] as const
-          ).map(([v, nome, dica]) => (
-            <Link
-              key={v}
-              href={urlLancamentos(chaves, v)}
-              title={dica}
-              aria-current={visao === v ? "page" : undefined}
-              className={cn(
-                "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors",
-                visao === v && "bg-background text-foreground shadow-sm",
-              )}
-            >
-              {nome}
-            </Link>
-          ))}
-        </nav>
+        <VisaoNav chaves={chaves} visao={visao} />
         <SeletorMeses selecionados={chaves} visao={visao} />
       </PageHeader>
       <main className="flex flex-1 flex-col p-4 md:p-6">
@@ -101,6 +69,7 @@ async function Conteudo({
           categorias={categorias}
           tagsExistentes={tags}
           dataPadrao={dataPadrao}
+          filtros={lerFiltros(paraURLSearchParams(sp))}
         />
       </main>
     </>
