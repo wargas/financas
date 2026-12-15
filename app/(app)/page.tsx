@@ -11,6 +11,10 @@ import {
   SaldoContas,
   SaldoContasCarregando,
 } from "@/components/dashboard/saldo-contas";
+import {
+  EstoqueResumo,
+  EstoqueResumoCarregando,
+} from "@/components/dashboard/estoque-resumo";
 import { PageHeader } from "@/components/page-header";
 import { CaixaChart } from "@/components/dashboard/caixa-chart";
 import { PeriodoNav } from "@/components/periodo-nav";
@@ -194,26 +198,32 @@ async function Dashboard({
           </Card>
         </section>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Fluxo de caixa em {am.ano}</CardTitle>
-            <CardDescription>
-              Entradas e saídas por mês e saldo no fim de cada mês, do{" "}
-              <Link href="/caixa" className="underline underline-offset-2">
-                fluxo de caixa
-              </Link>
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {caixaVazio ? (
-              <p className="text-sm text-muted-foreground">
-                Nenhuma entrada ou saída no caixa em {am.ano}.
-              </p>
-            ) : (
-              <CaixaChart dados={caixa} />
-            )}
-          </CardContent>
-        </Card>
+        <section className="grid gap-4 lg:grid-cols-3">
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle>Fluxo de caixa em {am.ano}</CardTitle>
+              <CardDescription>
+                Entradas e saídas por mês e saldo no fim de cada mês, do{" "}
+                <Link href="/caixa" className="underline underline-offset-2">
+                  fluxo de caixa
+                </Link>
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {caixaVazio ? (
+                <p className="text-sm text-muted-foreground">
+                  Nenhuma entrada ou saída no caixa em {am.ano}.
+                </p>
+              ) : (
+                <CaixaChart dados={caixa} />
+              )}
+            </CardContent>
+          </Card>
+
+          <Suspense fallback={<EstoqueResumoCarregando />}>
+            <EstoqueResumo userId={user.id} />
+          </Suspense>
+        </section>
 
         <Card>
           <CardHeader>

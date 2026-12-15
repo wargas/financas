@@ -18,6 +18,9 @@ export type Unidade = keyof typeof UNIDADES;
 export type TipoMovimentoEstoque = "compra" | "apuracao";
 
 /** Abas da página de estoque (a escolhida fica em `?aba=`). */
+/** Abaixo disso (em dias de consumo) o produto aparece como "acabando". */
+export const DIAS_ALERTA = 7;
+
 export const ABAS = ["produtos", "planejadas", "historico"] as const;
 export type Aba = (typeof ABAS)[number];
 

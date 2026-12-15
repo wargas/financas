@@ -25,6 +25,7 @@ import {
   excluirMovimento,
 } from "@/lib/estoque/actions";
 import {
+  DIAS_ALERTA,
   formatarQuantidade,
   type MovimentoEstoque,
   type Aba,
@@ -36,9 +37,6 @@ import { PlanosCard } from "./planos-card";
 import { ProdutoSheet, type ProdutoEmEdicao } from "./produto-sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RegistrarDialog, type Registro } from "./registrar-dialog";
-
-/** Abaixo disso (em dias de consumo) o produto aparece como "acabando". */
-const DIAS_ALERTA = 7;
 
 export function EstoqueView({
   produtos,
