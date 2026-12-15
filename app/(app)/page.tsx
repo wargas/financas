@@ -58,15 +58,26 @@ function Indicador({
   titulo,
   valor,
   detalhe,
+  href,
 }: {
   titulo: string;
   valor: number;
   detalhe: string;
+  /** Torna o cartão inteiro um link. */
+  href?: string;
 }) {
   return (
-    <Card size="sm">
+    <Card size="sm" className={href ? "relative" : undefined}>
       <CardHeader>
-        <CardDescription>{titulo}</CardDescription>
+        <CardDescription>
+          {href ? (
+            <Link href={href} className="after:absolute after:inset-0">
+              {titulo}
+            </Link>
+          ) : (
+            titulo
+          )}
+        </CardDescription>
         <CardTitle className="text-2xl tabular-nums">
           {formatarBRL(valor)}
         </CardTitle>
@@ -84,19 +95,14 @@ async function Dashboard({
   const user = await requireUser();
   const sp = await searchParams;
   const am = lerMes(sp.mes);
-  // Ano do gráfico do caixa (independente do mês do dashboard).
-  const anoCaixa =
-    Number(sp.caixa) >= 2000 && Number(sp.caixa) <= 2100
-      ? Number(sp.caixa)
-      : am.ano;
-  const urlCaixa = (ano: number) => `/?mes=${chaveMes(am)}&caixa=${ano}`;
   const [totais, fluxo, porCategoria, pendentes, caixa] = await Promise.all([
     totaisDoMes(user.id, am),
     fluxoDoAno(user.id, am.ano),
     despesasPorCategoria(user.id, am),
     pendentesAte(user.id, am),
-    fluxoCaixaDoAno(user.id, anoCaixa, hojeISO().slice(0, 7)),
+    fluxoCaixaDoAno(user.id, am.ano, hojeISO().slice(0, 7)),
   ]);
+  const caixaMes = caixa[am.mes - 1];
   const caixaVazio = caixa.every((m) => !m.entradas && !m.saidas && !m.saldo);
   const { receita, despesa } = totais;
   const saldo = receita.lancado - despesa.lancado;
@@ -148,6 +154,20 @@ async function Dashboard({
             valor={despesa.lancado - despesa.pago}
             detalhe={`A receber ${formatarBRL(receita.lancado - receita.pago)}`}
           />
+          <Indicador
+            titulo="Fluxo de caixa do mês"
+            valor={caixaMes.entradas - caixaMes.saidas}
+            detalhe={[
+              `Entradas ${formatarBRL(caixaMes.entradas)}`,
+              `saídas ${formatarBRL(caixaMes.saidas)}`,
+              caixaMes.saldo !== null
+                ? `saldo no fim ${formatarBRL(caixaMes.saldo)}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            href={`/caixa?mes=${chaveMes(am)}`}
+          />
         </section>
 
         <section className="grid gap-4 lg:grid-cols-3">
@@ -175,27 +195,19 @@ async function Dashboard({
         </section>
 
         <Card>
-          <CardHeader className="flex flex-wrap items-start justify-between gap-2">
-            <div className="grid gap-1.5">
-              <CardTitle>Fluxo de caixa em {anoCaixa}</CardTitle>
-              <CardDescription>
-                Entradas e saídas por mês e saldo no fim de cada mês, do{" "}
-                <Link href="/caixa" className="underline underline-offset-2">
-                  fluxo de caixa
-                </Link>
-              </CardDescription>
-            </div>
-            <PeriodoNav
-              rotulo={String(anoCaixa)}
-              anterior={urlCaixa(anoCaixa - 1)}
-              proximo={urlCaixa(anoCaixa + 1)}
-              scroll={false}
-            />
+          <CardHeader>
+            <CardTitle>Fluxo de caixa em {am.ano}</CardTitle>
+            <CardDescription>
+              Entradas e saídas por mês e saldo no fim de cada mês, do{" "}
+              <Link href="/caixa" className="underline underline-offset-2">
+                fluxo de caixa
+              </Link>
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {caixaVazio ? (
               <p className="text-sm text-muted-foreground">
-                Nenhuma entrada ou saída no caixa em {anoCaixa}.
+                Nenhuma entrada ou saída no caixa em {am.ano}.
               </p>
             ) : (
               <CaixaChart dados={caixa} />
