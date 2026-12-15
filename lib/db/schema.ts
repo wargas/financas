@@ -105,9 +105,13 @@ export const metaMensal = mysqlTable(
       .references(() => categoria.id, { onDelete: "cascade" }),
     ano: smallint("ano").notNull(),
     mes: tinyint("mes").notNull(), // 1..12
-    valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull().default(0),
+    valorCentavos: bigint("valor_centavos", { mode: "number" })
+      .notNull()
+      .default(0),
   },
-  (t) => [uniqueIndex("meta_categoria_ano_mes_uq").on(t.categoriaId, t.ano, t.mes)],
+  (t) => [
+    uniqueIndex("meta_categoria_ano_mes_uq").on(t.categoriaId, t.ano, t.mes),
+  ],
 );
 
 export type Categoria = typeof categoria.$inferSelect;
@@ -222,7 +226,11 @@ export const duplicadoIgnorado = mysqlTable(
       .references(() => lancamento.id, { onDelete: "cascade" }),
   },
   (t) => [
-    uniqueIndex("duplicado_ignorado_uq").on(t.userId, t.lancamentoA, t.lancamentoB),
+    uniqueIndex("duplicado_ignorado_uq").on(
+      t.userId,
+      t.lancamentoA,
+      t.lancamentoB,
+    ),
     index("duplicado_ignorado_b_idx").on(t.lancamentoB),
   ],
 );
@@ -231,7 +239,9 @@ export const duplicadoIgnorado = mysqlTable(
 // usuário pede. As credenciais do Despezzas são globais, então o cache também é.
 export const despezzasCache = mysqlTable("despezzas_cache", {
   id: int("id").autoincrement().primaryKey(),
-  chave: varchar("chave", { length: 120 }).notNull().unique("despezzas_cache_chave_uq"),
+  chave: varchar("chave", { length: 120 })
+    .notNull()
+    .unique("despezzas_cache_chave_uq"),
   dados: json("dados").notNull(),
   atualizadoEm: timestamp("atualizado_em", { fsp: 3 }).notNull().defaultNow(),
 });
@@ -244,12 +254,16 @@ export const mapeamentoDespezzas = mysqlTable(
     userId: varchar("user_id", { length: 36 })
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    despezzasCategoriaId: varchar("despezzas_categoria_id", { length: 64 }).notNull(),
+    despezzasCategoriaId: varchar("despezzas_categoria_id", {
+      length: 64,
+    }).notNull(),
     categoriaId: int("categoria_id")
       .notNull()
       .references(() => categoria.id, { onDelete: "cascade" }),
   },
-  (t) => [uniqueIndex("mapeamento_user_cat_uq").on(t.userId, t.despezzasCategoriaId)],
+  (t) => [
+    uniqueIndex("mapeamento_user_cat_uq").on(t.userId, t.despezzasCategoriaId),
+  ],
 );
 
 // ---------------------------------------------------------------------------
@@ -289,5 +303,45 @@ export const caixaMovimento = mysqlTable(
   (t) => [
     index("caixa_movimento_user_data_idx").on(t.userId, t.data),
     uniqueIndex("caixa_movimento_user_origem_uq").on(t.userId, t.origem),
+  ],
+);
+
+// Produto do estoque de casa (ex.: arroz, café).
+export const estoqueProduto = mysqlTable(
+  "estoque_produto",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    nome: varchar("nome", { length: 100 }).notNull(),
+    unidade: varchar("unidade", { length: 10 }).notNull().default("un"),
+    createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("estoque_produto_user_nome_uq").on(t.userId, t.nome)],
+);
+
+// Compra (soma ao saldo) ou apuração (saldo contado no dia; a diferença é o consumo).
+export const estoqueMovimento = mysqlTable(
+  "estoque_movimento",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    produtoId: int("produto_id")
+      .notNull()
+      .references(() => estoqueProduto.id, { onDelete: "cascade" }),
+    data: date("data", { mode: "string" }).notNull(), // YYYY-MM-DD
+    tipo: mysqlEnum("tipo", ["compra", "apuracao"]).notNull(),
+    // Quantidade em milésimos da unidade (1,5 kg = 1500).
+    quantidadeMilesimos: bigint("quantidade_milesimos", {
+      mode: "number",
+    }).notNull(),
+    createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("estoque_movimento_user_data_idx").on(t.userId, t.data),
+    index("estoque_movimento_produto_data_idx").on(t.produtoId, t.data),
   ],
 );

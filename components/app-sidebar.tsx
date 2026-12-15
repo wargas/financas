@@ -2,7 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeftRight, Building2, CalendarRange, ChartColumn, CreditCard, Download, Landmark, LayoutDashboard, Tags, Wallet } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Building2,
+  CalendarRange,
+  ChartColumn,
+  CreditCard,
+  Download,
+  Landmark,
+  LayoutDashboard,
+  ShoppingBasket,
+  Tags,
+  Wallet,
+} from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -25,12 +37,14 @@ const itens = [
   { href: "/planejamento", titulo: "Planejamento", icone: CalendarRange },
   { href: "/relatorio", titulo: "Relatório", icone: ChartColumn },
   { href: "/categorias", titulo: "Categorias", icone: Tags },
+  { href: "/estoque", titulo: "Estoque", icone: ShoppingBasket },
   { href: "/importar", titulo: "Importar", icone: Download },
 ];
 
 export function AppSidebar({ footer }: { footer?: React.ReactNode }) {
   const pathname = usePathname();
-  const ativo = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  const ativo = (href: string) =>
+    href === "/" ? pathname === "/" : pathname.startsWith(href);
 
   return (
     <Sidebar collapsible="icon">
@@ -43,7 +57,9 @@ export function AppSidebar({ footer }: { footer?: React.ReactNode }) {
               </div>
               <div className="grid flex-1 text-left leading-tight">
                 <span className="font-semibold">Finanças</span>
-                <span className="text-xs text-muted-foreground">Planejador anual</span>
+                <span className="text-xs text-muted-foreground">
+                  Planejador anual
+                </span>
               </div>
             </SidebarMenuButton>
           </SidebarMenuItem>
