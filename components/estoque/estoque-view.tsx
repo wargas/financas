@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import {
   ClipboardCheck,
+  ListPlus,
   Package,
   Plus,
   ShoppingCart,
@@ -26,11 +27,12 @@ import {
 import {
   formatarQuantidade,
   type MovimentoEstoque,
+  type PlanoEstoque,
   type ProdutoEstoque,
-  type TipoMovimentoEstoque,
 } from "@/lib/estoque/tipos";
+import { PlanosCard } from "./planos-card";
 import { ProdutoSheet, type ProdutoEmEdicao } from "./produto-sheet";
-import { RegistrarDialog } from "./registrar-dialog";
+import { RegistrarDialog, type Registro } from "./registrar-dialog";
 
 /** Abaixo disso (em dias de consumo) o produto aparece como "acabando". */
 const DIAS_ALERTA = 7;
@@ -38,16 +40,16 @@ const DIAS_ALERTA = 7;
 export function EstoqueView({
   produtos,
   movimentos,
+  planos,
   hoje,
 }: {
   produtos: ProdutoEstoque[];
   movimentos: MovimentoEstoque[];
+  planos: PlanoEstoque[];
   hoje: string;
 }) {
   const [produtoEmEdicao, setProdutoEmEdicao] = useState<ProdutoEmEdicao>();
-  const [registrando, setRegistrando] = useState<TipoMovimentoEstoque | null>(
-    null,
-  );
+  const [registro, setRegistro] = useState<Registro | null>(null);
   const [pendente, startTransition] = useTransition();
 
   function sugeridos() {
@@ -73,7 +75,7 @@ export function EstoqueView({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
         <Button
-          onClick={() => setRegistrando("apuracao")}
+          onClick={() => setRegistro({ tipo: "apuracao" })}
           disabled={!produtos.length}
         >
           <ClipboardCheck data-icon="inline-start" />
@@ -81,11 +83,19 @@ export function EstoqueView({
         </Button>
         <Button
           variant="outline"
-          onClick={() => setRegistrando("compra")}
+          onClick={() => setRegistro({ tipo: "compra" })}
           disabled={!produtos.length}
         >
           <ShoppingCart data-icon="inline-start" />
           Registrar compra
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => setRegistro({ tipo: "plano" })}
+          disabled={!produtos.length}
+        >
+          <ListPlus data-icon="inline-start" />
+          Planejar compra
         </Button>
         <Button variant="outline" onClick={() => setProdutoEmEdicao({})}>
           <Plus data-icon="inline-start" />
@@ -196,6 +206,15 @@ export function EstoqueView({
         </Card>
       )}
 
+      {planos.length > 0 && (
+        <PlanosCard
+          planos={planos}
+          produtos={produtos}
+          onEditar={(plano) => setRegistro({ tipo: "plano", plano })}
+          onComprar={(plano) => setRegistro({ tipo: "compra", plano })}
+        />
+      )}
+
       {movimentos.length > 0 && (
         <Card>
           <CardHeader>
@@ -258,10 +277,10 @@ export function EstoqueView({
         onClose={() => setProdutoEmEdicao(undefined)}
       />
       <RegistrarDialog
-        tipo={registrando}
+        registro={registro}
         produtos={produtos}
         hoje={hoje}
-        onClose={() => setRegistrando(null)}
+        onClose={() => setRegistro(null)}
       />
     </div>
   );

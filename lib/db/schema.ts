@@ -345,3 +345,38 @@ export const estoqueMovimento = mysqlTable(
     index("estoque_movimento_produto_data_idx").on(t.produtoId, t.data),
   ],
 );
+
+// Compra planejada (lista de compras); ao virar compra, guarda a data em que foi comprada.
+export const estoquePlano = mysqlTable(
+  "estoque_plano",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    nome: varchar("nome", { length: 100 }).notNull(),
+    compradoEm: date("comprado_em", { mode: "string" }), // YYYY-MM-DD; null = ainda planejado
+    createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("estoque_plano_user_idx").on(t.userId, t.compradoEm)],
+);
+
+export const estoquePlanoItem = mysqlTable(
+  "estoque_plano_item",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    planoId: int("plano_id")
+      .notNull()
+      .references(() => estoquePlano.id, { onDelete: "cascade" }),
+    produtoId: int("produto_id")
+      .notNull()
+      .references(() => estoqueProduto.id, { onDelete: "cascade" }),
+    quantidadeMilesimos: bigint("quantidade_milesimos", {
+      mode: "number",
+    }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("estoque_plano_item_uq").on(t.planoId, t.produtoId),
+    index("estoque_plano_item_produto_idx").on(t.produtoId),
+  ],
+);

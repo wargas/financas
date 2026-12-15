@@ -1,9 +1,14 @@
 import "server-only";
 
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { estoqueMovimento, estoqueProduto } from "@/lib/db/schema";
+import {
+  estoqueMovimento,
+  estoquePlano,
+  estoquePlanoItem,
+  estoqueProduto,
+} from "@/lib/db/schema";
 import { diaValido } from "@/lib/datas";
 import { ErroDeUsuario } from "@/lib/resultado";
 import { PRODUTOS_SUGERIDOS, UNIDADES } from "./tipos";
@@ -80,9 +85,34 @@ const registroSchema = z.object({
     .min(1, "Informe a quantidade de pelo menos um produto"),
 });
 
+/** Garante que todos os produtos existem e são do usuário. */
+async function conferirProdutos(userId: string, ids: number[]) {
+  if (!ids.length) return;
+  const [{ n }] = await db
+    .select({ n: count() })
+    .from(estoqueProduto)
+    .where(
+      and(eq(estoqueProduto.userId, userId), inArray(estoqueProduto.id, ids)),
+    );
+  if (n !== ids.length) throw new ErroDeUsuario("Produto não encontrado");
+}
+
+/** Plano do usuário que ainda não virou compra. */
+async function planoEmAberto(userId: string, planoId: number) {
+  const [plano] = await db
+    .select({ id: estoquePlano.id, compradoEm: estoquePlano.compradoEm })
+    .from(estoquePlano)
+    .where(and(eq(estoquePlano.id, planoId), eq(estoquePlano.userId, userId)));
+  if (!plano) throw new ErroDeUsuario("Planejamento não encontrado");
+  if (plano.compradoEm)
+    throw new ErroDeUsuario("Este planejamento já virou compra");
+  return plano;
+}
+
 /**
  * Registra compras (somam ao saldo) ou a apuração do dia (saldo contado de cada produto).
  * Cada produto aparece uma vez; a compra precisa de quantidade maior que zero.
+ * Com `planoId`, a compra conclui esse planejamento (que passa a constar como comprado).
  */
 export async function registrarMovimentos(
   userId: string,
@@ -90,6 +120,7 @@ export async function registrarMovimentos(
     tipo: string;
     data: string;
     itens: { produtoId: number; quantidade: number }[];
+    planoId?: number;
   },
 ) {
   const { tipo, data, itens } = registroSchema.parse(input);
@@ -99,23 +130,106 @@ export async function registrarMovimentos(
   if (tipo === "compra" && itens.some((i) => i.quantidade <= 0)) {
     throw new ErroDeUsuario("A quantidade comprada precisa ser maior que zero");
   }
-  const [{ n }] = await db
-    .select({ n: count() })
-    .from(estoqueProduto)
-    .where(
-      and(eq(estoqueProduto.userId, userId), inArray(estoqueProduto.id, ids)),
+  await conferirProdutos(userId, ids);
+  const planoId =
+    input.planoId === undefined
+      ? undefined
+      : z.number().int().positive().parse(input.planoId);
+  if (planoId !== undefined) {
+    if (tipo !== "compra")
+      throw new ErroDeUsuario("Só uma compra conclui um planejamento");
+    await planoEmAberto(userId, planoId);
+  }
+  await db.transaction(async (tx) => {
+    await tx.insert(estoqueMovimento).values(
+      itens.map((i) => ({
+        userId,
+        produtoId: i.produtoId,
+        data,
+        tipo,
+        quantidadeMilesimos: Math.round(i.quantidade * 1000),
+      })),
     );
-  if (n !== ids.length) throw new ErroDeUsuario("Produto não encontrado");
-  await db.insert(estoqueMovimento).values(
-    itens.map((i) => ({
-      userId,
-      produtoId: i.produtoId,
-      data,
-      tipo,
-      quantidadeMilesimos: Math.round(i.quantidade * 1000),
-    })),
-  );
+    if (planoId !== undefined) {
+      // Condição em compradoEm: se dois envios correrem juntos, só um conclui.
+      const [r] = await tx
+        .update(estoquePlano)
+        .set({ compradoEm: data })
+        .where(
+          and(eq(estoquePlano.id, planoId), isNull(estoquePlano.compradoEm)),
+        );
+      if (!r.affectedRows)
+        throw new ErroDeUsuario("Este planejamento já virou compra");
+    }
+  });
   return { quantos: itens.length };
+}
+
+const planoSchema = z.object({
+  nome: z.string().trim().min(1, "Informe o nome").max(100),
+  itens: z
+    .array(
+      z.object({
+        produtoId: z.number().int().positive(),
+        quantidade: z
+          .number()
+          .finite()
+          .positive("A quantidade precisa ser maior que zero")
+          .max(1_000_000),
+      }),
+    )
+    .min(1, "Informe a quantidade de pelo menos um produto"),
+});
+
+/** Cria ou edita (só enquanto não virou compra) uma compra planejada. */
+export async function salvarPlano(
+  userId: string,
+  input: {
+    id?: number;
+    nome: string;
+    itens: { produtoId: number; quantidade: number }[];
+  },
+) {
+  const { nome, itens } = planoSchema.parse(input);
+  const ids = [...new Set(itens.map((i) => i.produtoId))];
+  if (ids.length !== itens.length)
+    throw new ErroDeUsuario("Produto repetido na lista");
+  await conferirProdutos(userId, ids);
+  if (input.id) await planoEmAberto(userId, input.id);
+  return db.transaction(async (tx) => {
+    let planoId = input.id;
+    if (planoId) {
+      await tx
+        .update(estoquePlano)
+        .set({ nome })
+        .where(eq(estoquePlano.id, planoId));
+      await tx
+        .delete(estoquePlanoItem)
+        .where(eq(estoquePlanoItem.planoId, planoId));
+    } else {
+      const [r] = await tx
+        .insert(estoquePlano)
+        .values({ userId, nome })
+        .$returningId();
+      planoId = r.id;
+    }
+    await tx.insert(estoquePlanoItem).values(
+      itens.map((i) => ({
+        planoId: planoId!,
+        produtoId: i.produtoId,
+        quantidadeMilesimos: Math.round(i.quantidade * 1000),
+      })),
+    );
+    return { id: planoId };
+  });
+}
+
+/** Exclui o planejamento (as compras já registradas a partir dele continuam no estoque). */
+export async function excluirPlano(userId: string, planoId: number) {
+  const [r] = await db
+    .delete(estoquePlano)
+    .where(and(eq(estoquePlano.id, planoId), eq(estoquePlano.userId, userId)));
+  if (!r.affectedRows) throw new ErroDeUsuario("Planejamento não encontrado");
 }
 
 export async function excluirMovimento(userId: string, movimentoId: number) {

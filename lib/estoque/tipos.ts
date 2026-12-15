@@ -70,3 +70,12 @@ export function lerQuantidade(texto: string): number | null {
   if (!/^\d+(\.\d+)?$/.test(normal)) return null;
   return Number(normal);
 }
+
+export type PlanoEstoque = {
+  id: number;
+  nome: string;
+  criadoEm: string; // YYYY-MM-DD
+  /** Data em que virou compra; null enquanto só planejado. */
+  compradoEm: string | null;
+  itens: { produtoId: number; quantidade: number }[];
+};

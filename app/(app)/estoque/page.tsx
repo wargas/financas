@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { EstoqueView } from "@/components/estoque/estoque-view";
 import { PageHeader } from "@/components/page-header";
 import { hojeISO } from "@/lib/datas";
-import { estoqueDoUsuario } from "@/lib/estoque/queries";
+import { estoqueDoUsuario, planosDoUsuario } from "@/lib/estoque/queries";
 import { requireUser } from "@/lib/session";
 
 export default function EstoquePage() {
@@ -23,8 +23,16 @@ export default function EstoquePage() {
 async function Conteudo() {
   const user = await requireUser();
   const hoje = hojeISO();
-  const { produtos, movimentos } = await estoqueDoUsuario(user.id, hoje);
+  const [{ produtos, movimentos }, planos] = await Promise.all([
+    estoqueDoUsuario(user.id, hoje),
+    planosDoUsuario(user.id),
+  ]);
   return (
-    <EstoqueView produtos={produtos} movimentos={movimentos} hoje={hoje} />
+    <EstoqueView
+      produtos={produtos}
+      movimentos={movimentos}
+      planos={planos}
+      hoje={hoje}
+    />
   );
 }

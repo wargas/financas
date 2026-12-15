@@ -37,6 +37,7 @@ export async function registrarMovimentos(input: {
   tipo: "compra" | "apuracao";
   data: string;
   itens: { produtoId: number; quantidade: number }[];
+  planoId?: number;
 }) {
   return executar(async () => {
     const user = await requireUser();
@@ -50,6 +51,27 @@ export async function excluirMovimento(movimentoId: number) {
   return executar(async () => {
     const user = await requireUser();
     await servico.excluirMovimento(user.id, movimentoId);
+    refresh();
+  });
+}
+
+export async function salvarPlano(input: {
+  id?: number;
+  nome: string;
+  itens: { produtoId: number; quantidade: number }[];
+}) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.salvarPlano(user.id, input);
+    refresh();
+    return r;
+  });
+}
+
+export async function excluirPlano(planoId: number) {
+  return executar(async () => {
+    const user = await requireUser();
+    await servico.excluirPlano(user.id, planoId);
     refresh();
   });
 }

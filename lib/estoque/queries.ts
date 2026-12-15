@@ -1,13 +1,19 @@
 import "server-only";
 
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { estoqueMovimento, estoqueProduto } from "@/lib/db/schema";
+import {
+  estoqueMovimento,
+  estoquePlano,
+  estoquePlanoItem,
+  estoqueProduto,
+} from "@/lib/db/schema";
 import { somarDiasISO } from "@/lib/datas";
 import type {
   MovimentoEstoque,
   ProdutoEstoque,
   TipoMovimentoEstoque,
+  PlanoEstoque,
 } from "./tipos";
 
 /** Janela das apurações usadas no consumo médio. */
@@ -138,4 +144,50 @@ export async function estoqueDoUsuario(userId: string, hoje: string) {
     });
 
   return { produtos: lista, movimentos: historico };
+}
+
+/** Compras planejadas: as em aberto primeiro, depois as já compradas (mais recentes antes). */
+export async function planosDoUsuario(userId: string): Promise<PlanoEstoque[]> {
+  const planos = await db
+    .select({
+      id: estoquePlano.id,
+      nome: estoquePlano.nome,
+      compradoEm: estoquePlano.compradoEm,
+      createdAt: estoquePlano.createdAt,
+    })
+    .from(estoquePlano)
+    .where(eq(estoquePlano.userId, userId))
+    .orderBy(
+      sql`${estoquePlano.compradoEm} is not null`,
+      desc(estoquePlano.compradoEm),
+      desc(estoquePlano.id),
+    );
+  if (!planos.length) return [];
+  const itens = await db
+    .select({
+      planoId: estoquePlanoItem.planoId,
+      produtoId: estoquePlanoItem.produtoId,
+      milesimos: estoquePlanoItem.quantidadeMilesimos,
+    })
+    .from(estoquePlanoItem)
+    .where(
+      inArray(
+        estoquePlanoItem.planoId,
+        planos.map((p) => p.id),
+      ),
+    );
+  const porPlano = Map.groupBy(itens, (i) => i.planoId);
+  return planos.map((p) => ({
+    id: p.id,
+    nome: p.nome,
+    // Data no fuso do app, para bater com as demais datas.
+    criadoEm: new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Sao_Paulo",
+    }).format(p.createdAt),
+    compradoEm: p.compradoEm,
+    itens: (porPlano.get(p.id) ?? []).map((i) => ({
+      produtoId: i.produtoId,
+      quantidade: i.milesimos / 1000,
+    })),
+  }));
 }
