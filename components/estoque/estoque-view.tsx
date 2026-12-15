@@ -30,6 +30,7 @@ import {
   type PlanoEstoque,
   type ProdutoEstoque,
 } from "@/lib/estoque/tipos";
+import { PlanoVerDialog } from "./plano-ver-dialog";
 import { PlanosCard } from "./planos-card";
 import { ProdutoSheet, type ProdutoEmEdicao } from "./produto-sheet";
 import { RegistrarDialog, type Registro } from "./registrar-dialog";
@@ -50,6 +51,9 @@ export function EstoqueView({
 }) {
   const [produtoEmEdicao, setProdutoEmEdicao] = useState<ProdutoEmEdicao>();
   const [registro, setRegistro] = useState<Registro | null>(null);
+  // Guarda só o id: o plano vem sempre das props, já atualizado pelas marcações.
+  const [vendoId, setVendoId] = useState<number | null>(null);
+  const vendo = planos.find((p) => p.id === vendoId) ?? null;
   const [pendente, startTransition] = useTransition();
 
   function sugeridos() {
@@ -209,6 +213,7 @@ export function EstoqueView({
       {planos.length > 0 && (
         <PlanosCard
           planos={planos}
+          onVer={(plano) => setVendoId(plano.id)}
           produtos={produtos}
           onEditar={(plano) => setRegistro({ tipo: "plano", plano })}
           onComprar={(plano) => setRegistro({ tipo: "compra", plano })}
@@ -275,6 +280,15 @@ export function EstoqueView({
       <ProdutoSheet
         produto={produtoEmEdicao}
         onClose={() => setProdutoEmEdicao(undefined)}
+      />
+      <PlanoVerDialog
+        plano={vendo}
+        produtos={produtos}
+        onClose={() => setVendoId(null)}
+        onComprar={(plano) => {
+          setVendoId(null);
+          setRegistro({ tipo: "compra", plano });
+        }}
       />
       <RegistrarDialog
         registro={registro}

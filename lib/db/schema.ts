@@ -374,6 +374,8 @@ export const estoquePlanoItem = mysqlTable(
     quantidadeMilesimos: bigint("quantidade_milesimos", {
       mode: "number",
     }).notNull(),
+    // Marcado na hora da compra, no mercado ("já peguei").
+    pego: boolean("pego").notNull().default(false),
   },
   (t) => [
     uniqueIndex("estoque_plano_item_uq").on(t.planoId, t.produtoId),

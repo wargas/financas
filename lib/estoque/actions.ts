@@ -75,3 +75,15 @@ export async function excluirPlano(planoId: number) {
     refresh();
   });
 }
+
+export async function marcarItemPego(input: {
+  planoId: number;
+  produtoId: number;
+  pego: boolean;
+}) {
+  return executar(async () => {
+    const user = await requireUser();
+    await servico.marcarItemPego(user.id, input);
+    refresh();
+  });
+}

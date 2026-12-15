@@ -168,6 +168,7 @@ export async function planosDoUsuario(userId: string): Promise<PlanoEstoque[]> {
       planoId: estoquePlanoItem.planoId,
       produtoId: estoquePlanoItem.produtoId,
       milesimos: estoquePlanoItem.quantidadeMilesimos,
+      pego: estoquePlanoItem.pego,
     })
     .from(estoquePlanoItem)
     .where(
@@ -188,6 +189,7 @@ export async function planosDoUsuario(userId: string): Promise<PlanoEstoque[]> {
     itens: (porPlano.get(p.id) ?? []).map((i) => ({
       produtoId: i.produtoId,
       quantidade: i.milesimos / 1000,
+      pego: i.pego,
     })),
   }));
 }

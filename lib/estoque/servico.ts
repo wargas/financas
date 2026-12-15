@@ -198,7 +198,19 @@ export async function salvarPlano(
   if (input.id) await planoEmAberto(userId, input.id);
   return db.transaction(async (tx) => {
     let planoId = input.id;
+    // Ao editar, os produtos que continuam na lista mantêm a marcação de "pego".
+    let pegos = new Set<number>();
     if (planoId) {
+      const antes = await tx
+        .select({ produtoId: estoquePlanoItem.produtoId })
+        .from(estoquePlanoItem)
+        .where(
+          and(
+            eq(estoquePlanoItem.planoId, planoId),
+            eq(estoquePlanoItem.pego, true),
+          ),
+        );
+      pegos = new Set(antes.map((i) => i.produtoId));
       await tx
         .update(estoquePlano)
         .set({ nome })
@@ -218,10 +230,36 @@ export async function salvarPlano(
         planoId: planoId!,
         produtoId: i.produtoId,
         quantidadeMilesimos: Math.round(i.quantidade * 1000),
+        pego: pegos.has(i.produtoId),
       })),
     );
     return { id: planoId };
   });
+}
+
+/** Marca (ou desmarca) um item do planejamento como já pego no mercado. */
+export async function marcarItemPego(
+  userId: string,
+  input: { planoId: number; produtoId: number; pego: boolean },
+) {
+  const { planoId, produtoId, pego } = z
+    .object({
+      planoId: z.number().int().positive(),
+      produtoId: z.number().int().positive(),
+      pego: z.boolean(),
+    })
+    .parse(input);
+  await planoEmAberto(userId, planoId);
+  const [r] = await db
+    .update(estoquePlanoItem)
+    .set({ pego })
+    .where(
+      and(
+        eq(estoquePlanoItem.planoId, planoId),
+        eq(estoquePlanoItem.produtoId, produtoId),
+      ),
+    );
+  if (!r.affectedRows) throw new ErroDeUsuario("Item não está no planejamento");
 }
 
 /** Exclui o planejamento (as compras já registradas a partir dele continuam no estoque). */

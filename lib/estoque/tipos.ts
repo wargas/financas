@@ -77,5 +77,6 @@ export type PlanoEstoque = {
   criadoEm: string; // YYYY-MM-DD
   /** Data em que virou compra; null enquanto só planejado. */
   compradoEm: string | null;
-  itens: { produtoId: number; quantidade: number }[];
+  /** `pego`: já está no carrinho (marcado no mercado). */
+  itens: { produtoId: number; quantidade: number; pego: boolean }[];
 };

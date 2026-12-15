@@ -1,7 +1,7 @@
 "use client";
 
 import { useTransition } from "react";
-import { Pencil, ShoppingCart, Trash2 } from "lucide-react";
+import { ListChecks, Pencil, ShoppingCart, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,11 +24,13 @@ import {
 export function PlanosCard({
   planos,
   produtos,
+  onVer,
   onEditar,
   onComprar,
 }: {
   planos: PlanoEstoque[];
   produtos: ProdutoEstoque[];
+  onVer: (plano: PlanoEstoque) => void;
   onEditar: (plano: PlanoEstoque) => void;
   onComprar: (plano: PlanoEstoque) => void;
 }) {
@@ -66,6 +68,7 @@ export function PlanosCard({
                 : [];
             });
             const aberto = !plano.compradoEm;
+            const pegos = plano.itens.filter((i) => i.pego).length;
             return (
               <li
                 key={plano.id}
@@ -73,17 +76,13 @@ export function PlanosCard({
               >
                 <div className="min-w-0 flex-1 basis-60">
                   <div className="flex flex-wrap items-center gap-2">
-                    {aberto ? (
-                      <button
-                        type="button"
-                        className="font-medium underline-offset-2 hover:underline"
-                        onClick={() => onEditar(plano)}
-                      >
-                        {plano.nome}
-                      </button>
-                    ) : (
-                      <span className="font-medium">{plano.nome}</span>
-                    )}
+                    <button
+                      type="button"
+                      className="font-medium underline-offset-2 hover:underline"
+                      onClick={() => onVer(plano)}
+                    >
+                      {plano.nome}
+                    </button>
                     {aberto ? (
                       <Badge variant="outline">Planejada</Badge>
                     ) : (
@@ -93,11 +92,22 @@ export function PlanosCard({
                     )}
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {itens.length} {itens.length === 1 ? "item" : "itens"}:{" "}
-                    {itens.join(" · ")}
+                    {itens.length} {itens.length === 1 ? "item" : "itens"}
+                    {aberto &&
+                      pegos > 0 &&
+                      ` (${pegos} ${pegos === 1 ? "pego" : "pegos"})`}
+                    : {itens.join(" · ")}
                   </p>
                 </div>
                 <div className="flex items-center gap-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onVer(plano)}
+                  >
+                    <ListChecks data-icon="inline-start" />
+                    Ver lista
+                  </Button>
                   {aberto && (
                     <>
                       <Button

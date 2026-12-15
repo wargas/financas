@@ -50,7 +50,7 @@ function textosDe({ tipo, plano }: Registro) {
     return {
       titulo: plano ? `Comprar: ${plano.nome}` : "Registrar compra",
       descricao: plano
-        ? "Confira o que foi comprado de fato e ajuste as quantidades. O planejamento fica marcado como comprado."
+        ? `${plano.itens.some((i) => i.pego) ? "Veio preenchido só com os itens marcados como pegos. " : ""}Confira o que foi comprado de fato e ajuste as quantidades. O planejamento fica marcado como comprado.`
         : "Informe o que comprou de cada produto. O que ficar em branco não muda.",
       rotulo: "Comprado",
       botao: "Registrar",
@@ -63,6 +63,13 @@ function textosDe({ tipo, plano }: Registro) {
     rotulo: "Tem agora",
     botao: "Apurar",
   };
+}
+
+/** Quantidades que já vêm preenchidas: na compra de um plano, só os itens pegos (se houver). */
+function itensIniciais({ tipo, plano }: Registro) {
+  const itens = plano?.itens ?? [];
+  const pegos = itens.filter((i) => i.pego);
+  return tipo === "compra" && pegos.length ? pegos : itens;
 }
 
 export function RegistrarDialog({
@@ -122,7 +129,7 @@ function Formulario({
   );
   const [valores, setValores] = useState<Record<number, string>>(() =>
     Object.fromEntries(
-      (plano?.itens ?? []).map((i) => [
+      itensIniciais(registro).map((i) => [
         i.produtoId,
         formatarQuantidade(i.quantidade),
       ]),
