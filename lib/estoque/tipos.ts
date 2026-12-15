@@ -17,6 +17,10 @@ export type Unidade = keyof typeof UNIDADES;
 
 export type TipoMovimentoEstoque = "compra" | "apuracao";
 
+/** Abas da página de estoque (a escolhida fica em `?aba=`). */
+export const ABAS = ["produtos", "planejadas", "historico"] as const;
+export type Aba = (typeof ABAS)[number];
+
 export type ProdutoEstoque = {
   id: number;
   nome: string;
