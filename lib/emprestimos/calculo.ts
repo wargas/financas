@@ -49,6 +49,7 @@ export type DadosEmprestimo = {
 /** Vencimento da parcela `k` (0 = a primeira): mesmo dia nos meses seguintes. */
 export const vencimento = (primeira: string, k: number) =>
   somarMesesISO(primeira, k);
+const vencimento_ = vencimento;
 
 /**
  * Resumo do empréstimo no dia `hoje` ("YYYY-MM-DD"). As parcelas com vencimento
@@ -80,11 +81,76 @@ export function resumoEmprestimo(e: DadosEmprestimo, hoje: string) {
     ...base,
     pagas,
     restantes,
-    saldo: saldoDevedor(e.parcela, e.taxa, restantes),
+    // Para quitar hoje: o valor atual de cada parcela em aberto.
+    saldo: tabelaParcelas(e, hoje).reduce((t, l) => t + (l.valorAtual ?? 0), 0),
     proxima: restantes ? vencimento(p, pagas) : null,
     ultima: vencimento(p, e.prazo - 1),
     quitado: restantes === 0,
   };
+}
+
+/** Dias de `de` até `ate` ("YYYY-MM-DD"). */
+function diasEntre(de: string, ate: string) {
+  return Math.round(
+    (Date.parse(`${ate}T00:00:00Z`) - Date.parse(`${de}T00:00:00Z`)) /
+      86_400_000,
+  );
+}
+
+export type LinhaParcela = {
+  numero: number;
+  /** Vencimento ("YYYY-MM-DD"); null sem a data da 1ª parcela. */
+  vencimento: string | null;
+  parcela: number;
+  juros: number;
+  amortizacao: number;
+  /** Saldo devedor depois de pagar esta parcela. */
+  saldo: number;
+  /** null sem a data da 1ª parcela. */
+  paga: boolean | null;
+  /**
+   * Quanto a parcela vale hoje (para antecipar): descontada pela taxa do contrato
+   * pelos dias até o vencimento (mês de 30 dias). null se paga ou sem data.
+   */
+  valorAtual: number | null;
+};
+
+/** Tabela Price do empréstimo: juros, amortização e saldo a cada parcela. */
+export function tabelaParcelas(
+  e: DadosEmprestimo,
+  hoje: string,
+): LinhaParcela[] {
+  const linhas: LinhaParcela[] = [];
+  let saldo = e.valor;
+  for (let k = 0; k < e.prazo; k++) {
+    let juros = saldo * e.taxa;
+    let amortizacao = e.parcela - juros;
+    // Última parcela: a parcela informada é arredondada em centavos; os centavos
+    // de diferença ficam nos juros para a amortização fechar o valor contratado.
+    if (k === e.prazo - 1 && Math.abs(saldo - amortizacao) < 1) {
+      amortizacao = saldo;
+      juros = e.parcela - amortizacao;
+    }
+    saldo -= amortizacao;
+    const vencimento = e.primeiraParcela
+      ? vencimento_(e.primeiraParcela, k)
+      : null;
+    const paga = vencimento ? vencimento <= hoje : null;
+    linhas.push({
+      numero: k + 1,
+      vencimento,
+      parcela: e.parcela,
+      juros,
+      amortizacao,
+      saldo,
+      paga,
+      valorAtual:
+        vencimento && !paga
+          ? e.parcela / (1 + e.taxa) ** (diasEntre(hoje, vencimento) / 30)
+          : null,
+    });
+  }
+  return linhas;
 }
 
 /**

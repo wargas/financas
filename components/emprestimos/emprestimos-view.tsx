@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { HandCoins, Plus } from "lucide-react";
+import { HandCoins, ListOrdered, Pencil, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +16,7 @@ import { formatarTaxa, resumoEmprestimo } from "@/lib/emprestimos/calculo";
 import type { Emprestimo } from "@/lib/emprestimos/tipos";
 import { formatarBRL } from "@/lib/format";
 import { EmprestimoSheet, type EmprestimoEmEdicao } from "./emprestimo-sheet";
+import { ParcelasDialog } from "./parcelas-dialog";
 
 export function EmprestimosView({
   emprestimos,
@@ -26,6 +27,9 @@ export function EmprestimosView({
   hoje: string;
 }) {
   const [editando, setEditando] = useState<EmprestimoEmEdicao>(undefined);
+  const [vendoId, setVendoId] = useState<number | null>(null);
+  // Derivado das props: depois de editar, o modal mostra os dados novos.
+  const vendo = emprestimos.find((e) => e.id === vendoId) ?? null;
 
   const lista = emprestimos.map((e) => ({
     e,
@@ -109,14 +113,14 @@ export function EmprestimosView({
           <Card
             key={e.id}
             size="sm"
-            className={r.quitado ? "relative opacity-70" : "relative"}
+            className={r.quitado ? "opacity-70" : undefined}
           >
             <CardHeader>
               <CardTitle className="flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setEditando(e)}
-                  className="truncate text-left after:absolute after:inset-0 hover:underline"
+                  onClick={() => setVendoId(e.id)}
+                  className="truncate text-left hover:underline"
                 >
                   {e.descricao}
                 </button>
@@ -182,6 +186,22 @@ export function EmprestimosView({
                   e o saldo devedor.
                 </p>
               )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setVendoId(e.id)}
+                >
+                  <ListOrdered /> Ver parcelas
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setEditando(e)}
+                >
+                  <Pencil /> Editar
+                </Button>
+              </div>
             </CardContent>
           </Card>
         ))}
@@ -192,6 +212,11 @@ export function EmprestimosView({
         taxa do contrato.
       </p>
       {sheet}
+      <ParcelasDialog
+        emprestimo={vendo}
+        hoje={hoje}
+        onClose={() => setVendoId(null)}
+      />
     </div>
   );
 }
