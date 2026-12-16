@@ -12,6 +12,10 @@ import {
   SaldoContasCarregando,
 } from "@/components/dashboard/saldo-contas";
 import {
+  EmprestimosResumo,
+  EmprestimosResumoCarregando,
+} from "@/components/dashboard/emprestimos-resumo";
+import {
   EstoqueResumo,
   EstoqueResumoCarregando,
 } from "@/components/dashboard/estoque-resumo";
@@ -220,9 +224,14 @@ async function Dashboard({
             </CardContent>
           </Card>
 
-          <Suspense fallback={<EstoqueResumoCarregando />}>
-            <EstoqueResumo userId={user.id} />
-          </Suspense>
+          <div className="flex min-w-0 flex-col gap-4">
+            <Suspense fallback={<EmprestimosResumoCarregando />}>
+              <EmprestimosResumo userId={user.id} />
+            </Suspense>
+            <Suspense fallback={<EstoqueResumoCarregando />}>
+              <EstoqueResumo userId={user.id} />
+            </Suspense>
+          </div>
         </section>
 
         <Card>
