@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -10,7 +12,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatarData } from "@/lib/datas";
-import { formatarTaxa, tabelaParcelas } from "@/lib/emprestimos/calculo";
+import {
+  diasPrimeiroPeriodo,
+  formatarTaxa,
+  tabelaParcelas,
+} from "@/lib/emprestimos/calculo";
 import type { Emprestimo } from "@/lib/emprestimos/tipos";
 import { formatarBRL } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -42,6 +48,32 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
     linhas.reduce((s, l) => s + f(l), 0);
   const emAberto = linhas.filter((l) => l.paga === false);
 
+  // Seleção de parcelas em aberto para simular a antecipação.
+  const [selecionadas, setSelecionadas] = useState<Set<number>>(new Set());
+  const ancora = useRef<number | null>(null);
+  const escolhidas = emAberto.filter((l) => selecionadas.has(l.numero));
+  const noVencimento = escolhidas.reduce((s, l) => s + l.parcela, 0);
+  const hojeVale = escolhidas.reduce((s, l) => s + (l.valorAtual ?? 0), 0);
+  const todas = emAberto.length > 0 && escolhidas.length === emAberto.length;
+
+  /** Marca/desmarca; com Shift, aplica ao intervalo desde o último clique. */
+  function alternar(numero: number, marcar: boolean, comShift: boolean) {
+    setSelecionadas((atual) => {
+      const nova = new Set(atual);
+      const [de, ate] =
+        comShift && ancora.current !== null
+          ? [Math.min(ancora.current, numero), Math.max(ancora.current, numero)]
+          : [numero, numero];
+      for (const l of emAberto)
+        if (l.numero >= de && l.numero <= ate) {
+          if (marcar) nova.add(l.numero);
+          else nova.delete(l.numero);
+        }
+      return nova;
+    });
+    ancora.current = numero;
+  }
+
   // Abre rolado até a próxima parcela.
   const refProxima = useRef<HTMLTableRowElement>(null);
   useEffect(() => {
@@ -55,6 +87,8 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
         <DialogDescription>
           {formatarBRL(e.valor)} em {e.prazo}× de {formatarBRL(e.parcela)} a{" "}
           {formatarTaxa(e.taxaPercentual / 100)} a.m. (Tabela Price).
+          {e.contratacao &&
+            ` Contratado em ${formatarData(e.contratacao)}: os juros da 1ª parcela são dos ${diasPrimeiroPeriodo(e.contratacao, e.primeiraParcela)} dias até o vencimento.`}
           {comData &&
             " O valor atual é quanto a parcela custa se paga hoje, com o desconto dos juros até o vencimento."}
         </DialogDescription>
@@ -64,6 +98,20 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
         <table className="w-full min-w-[720px] text-sm tabular-nums">
           <thead className="sticky top-0 z-10 bg-popover text-xs text-muted-foreground">
             <tr className="border-b text-right [&>th]:px-2 [&>th]:py-2 [&>th]:font-medium">
+              {comData && (
+                <th className="w-8">
+                  <Checkbox
+                    aria-label="Selecionar todas as parcelas em aberto"
+                    checked={todas}
+                    disabled={!emAberto.length}
+                    onCheckedChange={(v) =>
+                      setSelecionadas(
+                        new Set(v ? emAberto.map((l) => l.numero) : []),
+                      )
+                    }
+                  />
+                </th>
+              )}
               <th className="text-left">Nº</th>
               <th className="text-left">Vencimento</th>
               <th>Parcela</th>
@@ -78,12 +126,42 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
               <tr
                 key={l.numero}
                 ref={l.numero === proxima ? refProxima : undefined}
+                onClick={(ev) => {
+                  if (l.paga !== false) return;
+                  // Clique na linha (fora da caixa) também seleciona.
+                  if (
+                    (ev.target as HTMLElement).closest("[data-slot=checkbox]")
+                  )
+                    return;
+                  alternar(l.numero, !selecionadas.has(l.numero), ev.shiftKey);
+                }}
                 className={cn(
                   "border-b text-right last:border-0 [&>td]:px-2 [&>td]:py-1.5",
                   l.paga && "text-muted-foreground",
                   l.numero === proxima && "bg-primary/10 font-medium",
+                  l.paga === false &&
+                    "cursor-pointer select-none hover:bg-muted/60",
+                  selecionadas.has(l.numero) && "bg-primary/15",
                 )}
               >
+                {comData && (
+                  <td>
+                    {l.paga === false && (
+                      <Checkbox
+                        aria-label={`Selecionar a parcela ${l.numero}`}
+                        checked={selecionadas.has(l.numero)}
+                        onCheckedChange={(v, det) =>
+                          alternar(
+                            l.numero,
+                            v,
+                            (det.event as MouseEvent | undefined)?.shiftKey ??
+                              false,
+                          )
+                        }
+                      />
+                    )}
+                  </td>
+                )}
                 <td className="text-left">{l.numero}</td>
                 <td className="text-left">
                   {l.vencimento ? formatarData(l.vencimento) : "—"}
@@ -111,7 +189,7 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
           </tbody>
           <tfoot className="sticky bottom-0 bg-popover text-xs font-medium">
             <tr className="border-t text-right [&>td]:px-2 [&>td]:py-2">
-              <td className="text-left" colSpan={2}>
+              <td className="text-left" colSpan={comData ? 3 : 2}>
                 Total
               </td>
               <td>{formatarBRL(total((l) => l.parcela))}</td>
@@ -128,13 +206,76 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
         </table>
       </div>
 
-      <p className="text-xs text-muted-foreground">
-        {comData
-          ? emAberto.length
-            ? `${emAberto.length} ${emAberto.length === 1 ? "parcela em aberto" : "parcelas em aberto"}: quitar hoje custa ${formatarBRL(total((l) => l.valorAtual ?? 0))}. Parcelas com vencimento até hoje contam como pagas.`
-            : "Todas as parcelas já venceram: empréstimo quitado."
-          : "Informe o vencimento da 1ª parcela (em Editar) para ver as datas, as parcelas pagas e o valor atual de cada uma."}
-      </p>
+      {escolhidas.length > 0 ? (
+        <div className="grid grid-cols-2 items-center gap-x-6 gap-y-2 rounded-xl bg-primary/10 p-3 text-sm sm:flex sm:flex-wrap">
+          <Resumo
+            rotulo="No vencimento"
+            valor={formatarBRL(noVencimento)}
+            dica={
+              escolhidas.length === 1
+                ? "1 parcela selecionada"
+                : `${escolhidas.length} parcelas selecionadas`
+            }
+          />
+          <Resumo
+            rotulo="Antecipando hoje"
+            valor={formatarBRL(hojeVale)}
+            dica="valor presente"
+          />
+          <Resumo
+            rotulo="Diferença"
+            valor={formatarBRL(noVencimento - hojeVale)}
+            dica={`${((1 - hojeVale / noVencimento) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% a menos`}
+            destaque
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="justify-self-end sm:ml-auto"
+            onClick={() => setSelecionadas(new Set())}
+          >
+            Limpar seleção
+          </Button>
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {comData
+            ? emAberto.length
+              ? `${emAberto.length} ${emAberto.length === 1 ? "parcela em aberto" : "parcelas em aberto"}: quitar hoje custa ${formatarBRL(total((l) => l.valorAtual ?? 0))}. Parcelas com vencimento até hoje contam como pagas.`
+              : "Todas as parcelas já venceram: empréstimo quitado."
+            : "Informe o vencimento da 1ª parcela (em Editar) para ver as datas, as parcelas pagas e o valor atual de cada uma."}
+          {comData &&
+            emAberto.length > 0 &&
+            " Selecione parcelas para simular a antecipação (Shift+clique seleciona um intervalo)."}
+        </p>
+      )}
     </>
+  );
+}
+
+function Resumo({
+  rotulo,
+  valor,
+  dica,
+  destaque = false,
+}: {
+  rotulo: string;
+  valor: string;
+  dica: string;
+  destaque?: boolean;
+}) {
+  return (
+    <div className="grid">
+      <span className="text-xs text-muted-foreground">{rotulo}</span>
+      <span
+        className={cn(
+          "text-base font-medium tabular-nums",
+          destaque && "text-lg font-semibold",
+        )}
+      >
+        {valor}
+      </span>
+      <span className="text-xs text-muted-foreground">{dica}</span>
+    </div>
   );
 }

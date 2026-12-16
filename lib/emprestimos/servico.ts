@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { emprestimo } from "@/lib/db/schema";
 import { diaValido } from "@/lib/datas";
 import { ErroDeUsuario } from "@/lib/resultado";
-import { completarEmprestimo } from "./calculo";
+import { completarEmprestimo, diasPrimeiroPeriodo } from "./calculo";
 import type { EmprestimoEntrada } from "./tipos";
 
 const reais = (rotulo: string) =>
@@ -33,6 +33,11 @@ const emprestimoSchema = z.object({
     .string()
     .refine((d) => diaValido(d) !== null, "Data da 1ª parcela inválida")
     .nullable(),
+  contratacao: z
+    .string()
+    .refine((d) => diaValido(d) !== null, "Data da contratação inválida")
+    .nullable()
+    .default(null),
 });
 
 export async function salvarEmprestimo(
@@ -41,7 +46,18 @@ export async function salvarEmprestimo(
 ) {
   const d = emprestimoSchema.parse(input);
   // Taxa ou parcela em branco: calcula a que faltar pela Tabela Price.
-  const c = completarEmprestimo(d);
+  if (d.contratacao && !d.primeiraParcela)
+    throw new ErroDeUsuario(
+      "Informe também o vencimento da 1ª parcela para calcular os juros desde a contratação.",
+    );
+  if (d.contratacao && d.primeiraParcela && d.contratacao >= d.primeiraParcela)
+    throw new ErroDeUsuario(
+      "A contratação deve ser antes do vencimento da 1ª parcela.",
+    );
+  const c = completarEmprestimo({
+    ...d,
+    dias1: diasPrimeiroPeriodo(d.contratacao, d.primeiraParcela),
+  });
   if (!c.ok) throw new ErroDeUsuario(c.erro);
   const valores = {
     descricao: d.descricao,
@@ -50,6 +66,7 @@ export async function salvarEmprestimo(
     parcelaCentavos: Math.round(c.parcela * 100),
     prazoMeses: d.prazo,
     primeiraParcela: d.primeiraParcela,
+    dataContratacao: d.contratacao,
   };
   if (input.id) {
     const [r] = await db

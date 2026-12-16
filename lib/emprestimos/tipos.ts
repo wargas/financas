@@ -8,6 +8,8 @@ export type Emprestimo = {
   prazo: number;
   /** Vencimento da 1ª parcela ("YYYY-MM-DD") ou null. */
   primeiraParcela: string | null;
+  /** Data da contratação ("YYYY-MM-DD") ou null: define os juros até a 1ª parcela. */
+  contratacao: string | null;
 };
 
 /** Taxa ou parcela podem vir vazias: a que faltar é calculada. */

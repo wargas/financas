@@ -21,5 +21,6 @@ export async function emprestimosDoUsuario(
     parcela: e.parcelaCentavos / 100,
     prazo: e.prazoMeses,
     primeiraParcela: e.primeiraParcela,
+    contratacao: e.dataContratacao,
   }));
 }

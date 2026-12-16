@@ -399,6 +399,8 @@ export const emprestimo = mysqlTable(
     parcelaCentavos: bigint("parcela_centavos", { mode: "number" }).notNull(),
     prazoMeses: smallint("prazo_meses").notNull(),
     primeiraParcela: date("primeira_parcela", { mode: "string" }),
+    // Juros do 1º período: dias entre a contratação e a 1ª parcela.
+    dataContratacao: date("data_contratacao", { mode: "string" }),
     createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
   },
   (t) => [index("emprestimo_user_idx").on(t.userId)],

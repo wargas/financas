@@ -18,6 +18,7 @@ import { excluirEmprestimo, salvarEmprestimo } from "@/lib/emprestimos/actions";
 import {
   formatarTaxa,
   lerPercentual,
+  diasPrimeiroPeriodo,
   parcelaPrice,
   taxaImplicita,
 } from "@/lib/emprestimos/calculo";
@@ -70,18 +71,24 @@ function Formulario({
   const [parcela, setParcela] = useState<number | null>(e?.parcela ?? null);
   const [prazoTexto, setPrazoTexto] = useState(e ? String(e.prazo) : "");
   const [primeira, setPrimeira] = useState(e?.primeiraParcela ?? "");
+  const [contratacao, setContratacao] = useState(e?.contratacao ?? "");
   const [pendente, startTransition] = useTransition();
 
   const taxa = lerPercentual(taxaTexto);
   const prazo = /^\d+$/.test(prazoTexto) ? Number(prazoTexto) : null;
+  const datasOk = !!contratacao && !!primeira && contratacao < primeira;
+  // Dias até a 1ª parcela: os juros desse período são pro rata dia.
+  const dias1 = datasOk ? diasPrimeiroPeriodo(contratacao, primeira) : 30;
 
   // Conferência pela Tabela Price: a parcela que a taxa daria e a taxa que a parcela dá.
   const parcelaCalculada =
     valor && prazo && taxa !== null
-      ? parcelaPrice(valor, taxa / 100, prazo)
+      ? parcelaPrice(valor, taxa / 100, prazo, dias1)
       : null;
   const taxaCalculada =
-    valor && prazo && parcela ? taxaImplicita(valor, parcela, prazo) : null;
+    valor && prazo && parcela
+      ? taxaImplicita(valor, parcela, prazo, dias1)
+      : null;
   const confere =
     parcela !== null &&
     parcelaCalculada !== null &&
@@ -95,6 +102,12 @@ function Formulario({
       return void toast.error("Taxa mensal inválida (ex.: 1,99)");
     if (taxa === null && !parcela)
       return void toast.error("Informe a taxa mensal ou o valor da parcela");
+    if (contratacao && !primeira)
+      return void toast.error("Informe também o vencimento da 1ª parcela");
+    if (contratacao && primeira && !datasOk)
+      return void toast.error(
+        "A contratação deve ser antes do vencimento da 1ª parcela",
+      );
     startTransition(async () => {
       const r = await salvarEmprestimo({
         id: e?.id,
@@ -104,6 +117,7 @@ function Formulario({
         parcela: parcela || null,
         prazo,
         primeiraParcela: primeira || null,
+        contratacao: contratacao || null,
       });
       if (!r.ok) return void toast.error(r.erro);
       toast.success(e ? "Empréstimo atualizado" : "Empréstimo cadastrado");
@@ -142,6 +156,33 @@ function Formulario({
             maxLength={150}
             autoFocus
           />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-2">
+            <Label htmlFor="emp-contratacao">Data da contratação</Label>
+            <Input
+              id="emp-contratacao"
+              type="date"
+              value={contratacao}
+              onChange={(ev) => setContratacao(ev.target.value)}
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="emp-primeira">1º vencimento</Label>
+            <Input
+              id="emp-primeira"
+              type="date"
+              value={primeira}
+              onChange={(ev) => setPrimeira(ev.target.value)}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            {datasOk
+              ? `${dias1} dias entre a contratação e a 1ª parcela: os juros dela são desse período (pro rata dia); os das demais, de um mês.`
+              : contratacao && primeira
+                ? "A contratação deve ser antes do vencimento da 1ª parcela."
+                : "Opcionais. A contratação define os juros até a 1ª parcela (sem ela, conta um mês). Com o vencimento, as demais vencem no mesmo dia dos meses seguintes e as já vencidas contam como pagas."}
+          </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-2">
@@ -238,23 +279,6 @@ function Formulario({
             </div>
           )
         )}
-
-        <div className="grid gap-2">
-          <Label htmlFor="emp-primeira">
-            Vencimento da 1ª parcela (opcional)
-          </Label>
-          <Input
-            id="emp-primeira"
-            type="date"
-            value={primeira}
-            onChange={(ev) => setPrimeira(ev.target.value)}
-          />
-          <p className="text-xs text-muted-foreground">
-            As demais vencem no mesmo dia dos meses seguintes; as que já
-            venceram contam como pagas. Com ele, a tela mostra as parcelas
-            pagas, o saldo devedor e a próxima parcela.
-          </p>
-        </div>
       </div>
       <SheetFooter>
         <Button type="submit" disabled={pendente}>

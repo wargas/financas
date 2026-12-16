@@ -3,34 +3,41 @@ import { somarMesesISO } from "@/lib/datas";
 /**
  * Contas de empréstimo pela Tabela Price (parcelas iguais). Taxas em fração
  * (1,99% a.m. = 0.0199); valores em reais.
+ *
+ * `dias1` é o prazo entre a contratação e a 1ª parcela. Os juros desse primeiro
+ * período são pro rata dia (mês de 30 dias); os seguintes, um mês de taxa cada.
+ * Sem a data da contratação, vale um mês (30 dias), a Price comum.
  */
 
+/** Juros compostos de `dias` dias à taxa mensal `i` (fração). */
+const jurosDias = (i: number, dias: number) => (1 + i) ** (dias / 30) - 1;
+
 /** Parcela de um empréstimo de `valor` em `n` meses à taxa `i`. */
-export function parcelaPrice(valor: number, i: number, n: number) {
+export function parcelaPrice(valor: number, i: number, n: number, dias1 = 30) {
   if (n <= 0) return 0;
   if (i <= 0) return valor / n;
-  return (valor * i) / (1 - (1 + i) ** -n);
-}
-
-/** Valor presente das `n` parcelas restantes à taxa `i` (o saldo para quitar hoje). */
-export function saldoDevedor(parcela: number, i: number, n: number) {
-  if (n <= 0) return 0;
-  if (i <= 0) return parcela * n;
-  return (parcela * (1 - (1 + i) ** -n)) / i;
+  // O valor corrigido até um mês antes da 1ª parcela vira uma Price comum.
+  const corrigido = valor * (1 + jurosDias(i, dias1 - 30));
+  return (corrigido * i) / (1 - (1 + i) ** -n);
 }
 
 /**
  * Taxa mensal que faz `n` parcelas de `parcela` pagarem `valor` (busca binária).
  * null quando não há taxa possível (parcelas somam menos que o valor).
  */
-export function taxaImplicita(valor: number, parcela: number, n: number) {
+export function taxaImplicita(
+  valor: number,
+  parcela: number,
+  n: number,
+  dias1 = 30,
+) {
   if (valor <= 0 || parcela <= 0 || n <= 0 || parcela * n < valor) return null;
   let baixo = 0;
   let alto = 1; // 100% a.m.
-  if (parcelaPrice(valor, alto, n) < parcela) return null;
+  if (parcelaPrice(valor, alto, n, dias1) < parcela) return null;
   for (let k = 0; k < 100; k++) {
     const meio = (baixo + alto) / 2;
-    if (parcelaPrice(valor, meio, n) < parcela) baixo = meio;
+    if (parcelaPrice(valor, meio, n, dias1) < parcela) baixo = meio;
     else alto = meio;
   }
   return (baixo + alto) / 2;
@@ -44,7 +51,18 @@ export type DadosEmprestimo = {
   prazo: number;
   /** Vencimento da 1ª parcela ("YYYY-MM-DD") ou null. */
   primeiraParcela: string | null;
+  /** Data da contratação ("YYYY-MM-DD") ou null. */
+  contratacao: string | null;
 };
+
+/** Dias entre a contratação e a 1ª parcela; 30 (um mês) se faltar alguma data. */
+export function diasPrimeiroPeriodo(
+  contratacao: string | null | undefined,
+  primeira: string | null | undefined,
+) {
+  if (!contratacao || !primeira) return 30;
+  return Math.max(diasEntre(contratacao, primeira), 0);
+}
 
 /** Vencimento da parcela `k` (0 = a primeira): mesmo dia nos meses seguintes. */
 export const vencimento = (primeira: string, k: number) =>
@@ -122,8 +140,10 @@ export function tabelaParcelas(
 ): LinhaParcela[] {
   const linhas: LinhaParcela[] = [];
   let saldo = e.valor;
+  const dias1 = diasPrimeiroPeriodo(e.contratacao, e.primeiraParcela);
   for (let k = 0; k < e.prazo; k++) {
-    let juros = saldo * e.taxa;
+    // 1ª parcela: juros dos dias desde a contratação; as demais, um mês.
+    let juros = saldo * (k === 0 ? jurosDias(e.taxa, dias1) : e.taxa);
     let amortizacao = e.parcela - juros;
     // Última parcela: a parcela informada é arredondada em centavos; os centavos
     // de diferença ficam nos juros para a amortização fechar o valor contratado.
@@ -144,11 +164,18 @@ export function tabelaParcelas(
       amortizacao,
       saldo,
       paga,
-      valorAtual:
-        vencimento && !paga
-          ? e.parcela / (1 + e.taxa) ** (diasEntre(hoje, vencimento) / 30)
-          : null,
+      valorAtual: null as number | null,
     });
+  }
+  // Valor atual: desconta os dias até a próxima parcela e, dali, um mês por parcela
+  // (a mesma conta da tabela, então na contratação as parcelas valem o contratado).
+  const proxima = linhas.find((l) => l.paga === false);
+  if (proxima?.vencimento) {
+    const ate = diasEntre(hoje, proxima.vencimento) / 30;
+    for (const l of linhas)
+      if (l.paga === false)
+        l.valorAtual =
+          l.parcela / (1 + e.taxa) ** (ate + l.numero - proxima.numero);
   }
   return linhas;
 }
@@ -162,18 +189,21 @@ export function completarEmprestimo({
   taxaPercentual,
   parcela,
   prazo,
+  dias1 = 30,
 }: {
   valor: number;
   taxaPercentual: number | null;
   parcela: number | null;
   prazo: number;
+  /** Dias entre a contratação e a 1ª parcela. */
+  dias1?: number;
 }):
   | { ok: true; taxaPercentual: number; parcela: number }
   | { ok: false; erro: string } {
   if (taxaPercentual !== null && parcela !== null)
     return { ok: true, taxaPercentual, parcela };
   if (parcela !== null) {
-    const taxa = taxaImplicita(valor, parcela, prazo);
+    const taxa = taxaImplicita(valor, parcela, prazo, dias1);
     if (taxa === null)
       return {
         ok: false,
@@ -186,8 +216,9 @@ export function completarEmprestimo({
       ok: true,
       taxaPercentual,
       parcela:
-        Math.round(parcelaPrice(valor, taxaPercentual / 100, prazo) * 100) /
-        100,
+        Math.round(
+          parcelaPrice(valor, taxaPercentual / 100, prazo, dias1) * 100,
+        ) / 100,
     };
   return { ok: false, erro: "Informe a taxa mensal ou o valor da parcela." };
 }
