@@ -35,7 +35,7 @@ async function Conteudo({
   searchParams,
 }: Pick<PageProps<"/importar">, "searchParams">) {
   const user = await requireUser();
-  const { modo, ...consulta } = lerConsulta(await searchParams);
+  const consulta = lerConsulta(await searchParams);
   const categorias = await listarCategorias(user.id);
 
   let itens = null;
@@ -54,7 +54,7 @@ async function Conteudo({
     <>
       <PageHeader titulo="Importar do Despezzas">
         <span className="text-sm text-muted-foreground">
-          {modo === "dia"
+          {consulta.de === consulta.ate
             ? nomeDia(consulta.de)
             : `${formatarData(consulta.de)} a ${formatarData(consulta.ate)}`}
         </span>
@@ -63,7 +63,6 @@ async function Conteudo({
         {/* Chave por consulta: os filtros e a lista recomeçam a cada nova busca. */}
         <FiltrosImportacao
           key={`filtros|${JSON.stringify(consulta)}`}
-          modo={modo}
           consulta={consulta}
           origens={origens.status === "fulfilled" ? origens.value : null}
         >
