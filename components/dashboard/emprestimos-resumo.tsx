@@ -86,9 +86,9 @@ export async function EmprestimosResumo({ userId }: { userId: string }) {
                     <span className="block truncate font-medium">
                       {e.descricao}
                     </span>
-                    {r.pagas !== null && (
+                    {r.proximaNumero !== null && (
                       <span className="block text-xs text-muted-foreground">
-                        parcela {r.pagas + 1} de {e.prazo}
+                        parcela {r.proximaNumero} de {e.prazo}
                       </span>
                     )}
                   </span>
@@ -96,7 +96,8 @@ export async function EmprestimosResumo({ userId }: { userId: string }) {
                     {formatarBRL(e.parcela)}
                     {r.proxima && (
                       <span className="block text-xs text-muted-foreground">
-                        em {formatarData(r.proxima)}
+                        {r.proxima < hoje ? "atrasada desde" : "em"}{" "}
+                        {formatarData(r.proxima)}
                       </span>
                     )}
                   </span>

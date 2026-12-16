@@ -53,6 +53,8 @@ export type DadosEmprestimo = {
   primeiraParcela: string | null;
   /** Data da contratação ("YYYY-MM-DD") ou null. */
   contratacao: string | null;
+  /** Parcelas marcadas à mão: nº → paga. As outras seguem a data (vencida = paga). */
+  marcacoes?: Record<number, boolean>;
 };
 
 /** Dias entre a contratação e a 1ª parcela; 30 (um mês) se faltar alguma data. */
@@ -70,8 +72,8 @@ export const vencimento = (primeira: string, k: number) =>
 const vencimento_ = vencimento;
 
 /**
- * Resumo do empréstimo no dia `hoje` ("YYYY-MM-DD"). As parcelas com vencimento
- * até hoje contam como pagas.
+ * Resumo do empréstimo no dia `hoje` ("YYYY-MM-DD"). Uma parcela está paga se foi
+ * marcada assim ou, sem marcação, se o vencimento já chegou.
  */
 export function resumoEmprestimo(e: DadosEmprestimo, hoje: string) {
   const total = e.parcela * e.prazo;
@@ -83,27 +85,23 @@ export function resumoEmprestimo(e: DadosEmprestimo, hoje: string) {
       restantes: null,
       saldo: null,
       proxima: null,
+      proximaNumero: null,
       ultima: null,
       quitado: false,
     };
   }
-  const p = e.primeiraParcela;
-  // Parcela do mês de hoje: paga se já venceu.
-  const meses =
-    (Number(hoje.slice(0, 4)) - Number(p.slice(0, 4))) * 12 +
-    (Number(hoje.slice(5, 7)) - Number(p.slice(5, 7)));
-  const venceram = meses + (vencimento(p, meses) <= hoje ? 1 : 0);
-  const pagas = Math.min(Math.max(venceram, 0), e.prazo);
-  const restantes = e.prazo - pagas;
+  const linhas = tabelaParcelas(e, hoje);
+  const abertas = linhas.filter((l) => !l.paga);
   return {
     ...base,
-    pagas,
-    restantes,
+    pagas: linhas.length - abertas.length,
+    restantes: abertas.length,
     // Para quitar hoje: o valor atual de cada parcela em aberto.
-    saldo: tabelaParcelas(e, hoje).reduce((t, l) => t + (l.valorAtual ?? 0), 0),
-    proxima: restantes ? vencimento(p, pagas) : null,
-    ultima: vencimento(p, e.prazo - 1),
-    quitado: restantes === 0,
+    saldo: abertas.reduce((t, l) => t + (l.valorAtual ?? 0), 0),
+    proxima: abertas[0]?.vencimento ?? null,
+    proximaNumero: abertas[0]?.numero ?? null,
+    ultima: vencimento(e.primeiraParcela, e.prazo - 1),
+    quitado: abertas.length === 0,
   };
 }
 
@@ -124,7 +122,7 @@ export type LinhaParcela = {
   amortizacao: number;
   /** Saldo devedor depois de pagar esta parcela. */
   saldo: number;
-  /** null sem a data da 1ª parcela. */
+  /** Marcada à mão ou, sem marcação, vencida. null sem a data da 1ª parcela. */
   paga: boolean | null;
   /**
    * Quanto a parcela vale hoje (para antecipar): descontada pela taxa do contrato
@@ -155,7 +153,9 @@ export function tabelaParcelas(
     const vencimento = e.primeiraParcela
       ? vencimento_(e.primeiraParcela, k)
       : null;
-    const paga = vencimento ? vencimento <= hoje : null;
+    const paga = vencimento
+      ? (e.marcacoes?.[k + 1] ?? vencimento <= hoje)
+      : null;
     linhas.push({
       numero: k + 1,
       vencimento,

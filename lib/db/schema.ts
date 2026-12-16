@@ -405,3 +405,18 @@ export const emprestimo = mysqlTable(
   },
   (t) => [index("emprestimo_user_idx").on(t.userId)],
 );
+
+// Parcela marcada à mão como paga (ou não paga). Sem registro, vale a data:
+// vencida = paga.
+export const emprestimoParcela = mysqlTable(
+  "emprestimo_parcela",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    emprestimoId: int("emprestimo_id")
+      .notNull()
+      .references(() => emprestimo.id, { onDelete: "cascade" }),
+    numero: smallint("numero").notNull(),
+    paga: boolean("paga").notNull(),
+  },
+  (t) => [uniqueIndex("emprestimo_parcela_uq").on(t.emprestimoId, t.numero)],
+);

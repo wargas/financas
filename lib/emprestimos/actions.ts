@@ -21,3 +21,15 @@ export async function excluirEmprestimo(id: number) {
     refresh();
   });
 }
+
+export async function marcarParcelas(input: {
+  emprestimoId: number;
+  numeros: number[];
+  paga: boolean;
+}) {
+  return executar(async () => {
+    const user = await requireUser();
+    await servico.marcarParcelas(user.id, input);
+    refresh();
+  });
+}

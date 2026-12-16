@@ -1,9 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
@@ -17,6 +25,7 @@ import {
   formatarTaxa,
   tabelaParcelas,
 } from "@/lib/emprestimos/calculo";
+import { marcarParcelas } from "@/lib/emprestimos/actions";
 import type { Emprestimo } from "@/lib/emprestimos/tipos";
 import { formatarBRL } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -41,7 +50,19 @@ export function ParcelasDialog({
 }
 
 function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
-  const linhas = tabelaParcelas({ ...e, taxa: e.taxaPercentual / 100 }, hoje);
+  // Marcações à mão aparecem na hora; o servidor confirma em seguida.
+  const [marcacoes, aplicarMarcacao] = useOptimistic(
+    e.marcacoes,
+    (atual, m: { numeros: number[]; paga: boolean }) => ({
+      ...atual,
+      ...Object.fromEntries(m.numeros.map((n) => [n, m.paga])),
+    }),
+  );
+  const [, startMarcar] = useTransition();
+  const linhas = tabelaParcelas(
+    { ...e, marcacoes, taxa: e.taxaPercentual / 100 },
+    hoje,
+  );
   const comData = !!e.primeiraParcela;
   const proxima = linhas.find((l) => l.paga === false)?.numero;
   const total = (f: (l: (typeof linhas)[number]) => number) =>
@@ -72,6 +93,22 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
       return nova;
     });
     ancora.current = numero;
+  }
+
+  function marcar(numeros: number[], paga: boolean) {
+    if (paga)
+      setSelecionadas((atual) => {
+        const nova = new Set(atual);
+        for (const n of numeros) nova.delete(n);
+        return nova;
+      });
+    startMarcar(async () => {
+      aplicarMarcacao({ numeros, paga });
+      const r = await marcarParcelas({ emprestimoId: e.id, numeros, paga });
+      if (!r.ok) toast.error(r.erro);
+      else if (numeros.length > 1)
+        toast.success(`${numeros.length} parcelas marcadas como pagas`);
+    });
   }
 
   // Abre rolado até a próxima parcela.
@@ -119,6 +156,7 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
               <th>Amortização</th>
               <th>Saldo após pagar</th>
               <th>Valor atual</th>
+              {comData && <th className="w-14 text-center">Paga</th>}
             </tr>
           </thead>
           <tbody>
@@ -130,7 +168,9 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
                   if (l.paga !== false) return;
                   // Clique na linha (fora da caixa) também seleciona.
                   if (
-                    (ev.target as HTMLElement).closest("[data-slot=checkbox]")
+                    (ev.target as HTMLElement).closest(
+                      "[data-slot=checkbox], [data-slot=switch]",
+                    )
                   )
                     return;
                   alternar(l.numero, !selecionadas.has(l.numero), ev.shiftKey);
@@ -165,10 +205,16 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
                 <td className="text-left">{l.numero}</td>
                 <td className="text-left">
                   {l.vencimento ? formatarData(l.vencimento) : "—"}
-                  {l.numero === proxima && (
-                    <Badge variant="outline" className="ml-2">
-                      Próxima
+                  {l.paga === false && l.vencimento! < hoje ? (
+                    <Badge variant="destructive" className="ml-2">
+                      Atrasada
                     </Badge>
+                  ) : (
+                    l.numero === proxima && (
+                      <Badge variant="outline" className="ml-2">
+                        Próxima
+                      </Badge>
+                    )
                   )}
                 </td>
                 <td>{formatarBRL(l.parcela)}</td>
@@ -176,14 +222,23 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
                 <td>{formatarBRL(l.amortizacao)}</td>
                 <td>{formatarBRL(Math.max(l.saldo, 0))}</td>
                 <td>
-                  {l.paga ? (
-                    <Badge variant="secondary">Paga</Badge>
-                  ) : l.valorAtual !== null ? (
-                    formatarBRL(l.valorAtual)
-                  ) : (
-                    "—"
-                  )}
+                  {l.valorAtual !== null ? formatarBRL(l.valorAtual) : "—"}
                 </td>
+                {comData && (
+                  <td className="text-center">
+                    <Switch
+                      size="sm"
+                      aria-label={`Parcela ${l.numero} paga`}
+                      title={
+                        l.numero in marcacoes
+                          ? "Marcada à mão"
+                          : "Pela data (vencida = paga)"
+                      }
+                      checked={!!l.paga}
+                      onCheckedChange={(v) => marcar([l.numero], v)}
+                    />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -201,6 +256,7 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
                   ? formatarBRL(total((l) => l.valorAtual ?? 0))
                   : "—"}
               </td>
+              {comData && <td />}
             </tr>
           </tfoot>
         </table>
@@ -228,21 +284,33 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
             dica={`${((1 - hojeVale / noVencimento) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% a menos`}
             destaque
           />
-          <Button
-            variant="ghost"
-            size="sm"
-            className="justify-self-end sm:ml-auto"
-            onClick={() => setSelecionadas(new Set())}
-          >
-            Limpar seleção
-          </Button>
+          <div className="col-span-2 flex flex-wrap justify-end gap-2 sm:ml-auto">
+            <Button
+              size="sm"
+              onClick={() =>
+                marcar(
+                  escolhidas.map((l) => l.numero),
+                  true,
+                )
+              }
+            >
+              Marcar como {escolhidas.length === 1 ? "paga" : "pagas"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setSelecionadas(new Set())}
+            >
+              Limpar seleção
+            </Button>
+          </div>
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">
           {comData
             ? emAberto.length
-              ? `${emAberto.length} ${emAberto.length === 1 ? "parcela em aberto" : "parcelas em aberto"}: quitar hoje custa ${formatarBRL(total((l) => l.valorAtual ?? 0))}. Parcelas com vencimento até hoje contam como pagas.`
-              : "Todas as parcelas já venceram: empréstimo quitado."
+              ? `${emAberto.length} ${emAberto.length === 1 ? "parcela em aberto" : "parcelas em aberto"}: quitar hoje custa ${formatarBRL(total((l) => l.valorAtual ?? 0))}. Sem marcação, as parcelas vencidas contam como pagas; use “Paga” para marcar à mão.`
+              : "Todas as parcelas pagas: empréstimo quitado."
             : "Informe o vencimento da 1ª parcela (em Editar) para ver as datas, as parcelas pagas e o valor atual de cada uma."}
           {comData &&
             emAberto.length > 0 &&

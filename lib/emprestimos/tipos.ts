@@ -10,12 +10,14 @@ export type Emprestimo = {
   primeiraParcela: string | null;
   /** Data da contratação ("YYYY-MM-DD") ou null: define os juros até a 1ª parcela. */
   contratacao: string | null;
+  /** Parcelas marcadas à mão: nº → paga. */
+  marcacoes: Record<number, boolean>;
 };
 
 /** Taxa ou parcela podem vir vazias: a que faltar é calculada. */
 export type EmprestimoEntrada = Omit<
   Emprestimo,
-  "id" | "taxaPercentual" | "parcela"
+  "id" | "taxaPercentual" | "parcela" | "marcacoes"
 > & {
   id?: number;
   taxaPercentual: number | null;

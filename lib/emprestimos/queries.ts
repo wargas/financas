@@ -1,8 +1,8 @@
 import "server-only";
 
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { emprestimo } from "@/lib/db/schema";
+import { emprestimo, emprestimoParcela } from "@/lib/db/schema";
 import type { Emprestimo } from "./tipos";
 
 export async function emprestimosDoUsuario(
@@ -13,6 +13,22 @@ export async function emprestimosDoUsuario(
     .from(emprestimo)
     .where(eq(emprestimo.userId, userId))
     .orderBy(asc(emprestimo.primeiraParcela), asc(emprestimo.id));
+  const marcadas = linhas.length
+    ? await db
+        .select({
+          emprestimoId: emprestimoParcela.emprestimoId,
+          numero: emprestimoParcela.numero,
+          paga: emprestimoParcela.paga,
+        })
+        .from(emprestimoParcela)
+        .where(
+          inArray(
+            emprestimoParcela.emprestimoId,
+            linhas.map((e) => e.id),
+          ),
+        )
+    : [];
+  const porEmprestimo = Map.groupBy(marcadas, (m) => m.emprestimoId);
   return linhas.map((e) => ({
     id: e.id,
     descricao: e.descricao,
@@ -22,5 +38,8 @@ export async function emprestimosDoUsuario(
     prazo: e.prazoMeses,
     primeiraParcela: e.primeiraParcela,
     contratacao: e.dataContratacao,
+    marcacoes: Object.fromEntries(
+      (porEmprestimo.get(e.id) ?? []).map((m) => [m.numero, m.paga]),
+    ),
   }));
 }

@@ -154,7 +154,13 @@ export function EmprestimosView({
                 )}
                 {r.ultima && (
                   <Dado
-                    rotulo={r.proxima ? "Próxima parcela" : "Última parcela"}
+                    rotulo={
+                      r.proxima
+                        ? r.proxima < hoje
+                          ? "Parcela atrasada"
+                          : "Próxima parcela"
+                        : "Última parcela"
+                    }
                     valor={formatarData(r.proxima ?? r.ultima)}
                   />
                 )}
@@ -207,9 +213,10 @@ export function EmprestimosView({
         ))}
       </section>
       <p className="text-xs text-muted-foreground">
-        Parcelas com vencimento até hoje ({formatarData(hoje)}) contam como
-        pagas. O saldo devedor traz as parcelas restantes a valor presente pela
-        taxa do contrato.
+        Sem marcação, as parcelas com vencimento até hoje ({formatarData(hoje)})
+        contam como pagas; em “Ver parcelas” dá para marcar à mão. O saldo
+        devedor traz as parcelas em aberto a valor presente pela taxa do
+        contrato.
       </p>
       {sheet}
       <ParcelasDialog

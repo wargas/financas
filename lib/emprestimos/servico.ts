@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { emprestimo } from "@/lib/db/schema";
+import { emprestimo, emprestimoParcela } from "@/lib/db/schema";
 import { diaValido } from "@/lib/datas";
 import { ErroDeUsuario } from "@/lib/resultado";
 import { completarEmprestimo, diasPrimeiroPeriodo } from "./calculo";
@@ -84,4 +84,37 @@ export async function excluirEmprestimo(userId: string, id: number) {
     .delete(emprestimo)
     .where(and(eq(emprestimo.id, id), eq(emprestimo.userId, userId)));
   if (!r.affectedRows) throw new ErroDeUsuario("Empréstimo não encontrado");
+}
+
+const marcacaoSchema = z.object({
+  emprestimoId: z.number().int().positive(),
+  numeros: z.array(z.number().int().min(1).max(600)).min(1).max(600),
+  paga: z.boolean(),
+});
+
+/** Marca parcelas como pagas (ou não pagas), sobrepondo a regra pela data. */
+export async function marcarParcelas(
+  userId: string,
+  input: z.input<typeof marcacaoSchema>,
+) {
+  const d = marcacaoSchema.parse(input);
+  const [dono] = await db
+    .select({ prazo: emprestimo.prazoMeses })
+    .from(emprestimo)
+    .where(
+      and(eq(emprestimo.id, d.emprestimoId), eq(emprestimo.userId, userId)),
+    );
+  if (!dono) throw new ErroDeUsuario("Empréstimo não encontrado");
+  const numeros = [...new Set(d.numeros)].filter((n) => n <= dono.prazo);
+  if (!numeros.length) throw new ErroDeUsuario("Parcela inválida");
+  await db
+    .insert(emprestimoParcela)
+    .values(
+      numeros.map((numero) => ({
+        emprestimoId: d.emprestimoId,
+        numero,
+        paga: d.paga,
+      })),
+    )
+    .onDuplicateKeyUpdate({ set: { paga: d.paga } });
 }
