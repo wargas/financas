@@ -38,6 +38,7 @@ export async function emprestimosDoUsuario(
     prazo: e.prazoMeses,
     primeiraParcela: e.primeiraParcela,
     contratacao: e.dataContratacao,
+    balao: e.balaoCentavos / 100,
     marcacoes: Object.fromEntries(
       (porEmprestimo.get(e.id) ?? []).map((m) => [m.numero, m.paga]),
     ),

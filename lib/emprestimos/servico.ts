@@ -38,6 +38,7 @@ const emprestimoSchema = z.object({
     .refine((d) => diaValido(d) !== null, "Data da contratação inválida")
     .nullable()
     .default(null),
+  balao: z.number().min(0, "Balão inválido").max(1_000_000_000).default(0),
 });
 
 export async function salvarEmprestimo(
@@ -54,6 +55,8 @@ export async function salvarEmprestimo(
     throw new ErroDeUsuario(
       "A contratação deve ser antes do vencimento da 1ª parcela.",
     );
+  if (d.balao >= d.valor)
+    throw new ErroDeUsuario("O balão deve ser menor que o valor contratado.");
   const c = completarEmprestimo({
     ...d,
     dias1: diasPrimeiroPeriodo(d.contratacao, d.primeiraParcela),
@@ -67,6 +70,7 @@ export async function salvarEmprestimo(
     prazoMeses: d.prazo,
     primeiraParcela: d.primeiraParcela,
     dataContratacao: d.contratacao,
+    balaoCentavos: Math.round(d.balao * 100),
   };
   if (input.id) {
     const [r] = await db
@@ -88,7 +92,7 @@ export async function excluirEmprestimo(userId: string, id: number) {
 
 const marcacaoSchema = z.object({
   emprestimoId: z.number().int().positive(),
-  numeros: z.array(z.number().int().min(1).max(600)).min(1).max(600),
+  numeros: z.array(z.number().int().min(1).max(601)).min(1).max(601),
   paga: z.boolean(),
 });
 
@@ -99,13 +103,15 @@ export async function marcarParcelas(
 ) {
   const d = marcacaoSchema.parse(input);
   const [dono] = await db
-    .select({ prazo: emprestimo.prazoMeses })
+    .select({ prazo: emprestimo.prazoMeses, balao: emprestimo.balaoCentavos })
     .from(emprestimo)
     .where(
       and(eq(emprestimo.id, d.emprestimoId), eq(emprestimo.userId, userId)),
     );
   if (!dono) throw new ErroDeUsuario("Empréstimo não encontrado");
-  const numeros = [...new Set(d.numeros)].filter((n) => n <= dono.prazo);
+  // O balão é a parcela prazo + 1.
+  const ultimo = dono.prazo + (dono.balao > 0 ? 1 : 0);
+  const numeros = [...new Set(d.numeros)].filter((n) => n <= ultimo);
   if (!numeros.length) throw new ErroDeUsuario("Parcela inválida");
   await db
     .insert(emprestimoParcela)

@@ -64,6 +64,8 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
     hoje,
   );
   const comData = !!e.primeiraParcela;
+  const nome = (l: (typeof linhas)[number]) =>
+    l.balao ? "o balão" : `a parcela ${l.numero}`;
   const proxima = linhas.find((l) => l.paga === false)?.numero;
   const total = (f: (l: (typeof linhas)[number]) => number) =>
     linhas.reduce((s, l) => s + f(l), 0);
@@ -124,6 +126,8 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
         <DialogDescription>
           {formatarBRL(e.valor)} em {e.prazo}× de {formatarBRL(e.parcela)} a{" "}
           {formatarTaxa(e.taxaPercentual / 100)} a.m. (Tabela Price).
+          {e.balao > 0 &&
+            ` Balão de ${formatarBRL(e.balao)} (valor inicial), corrigido pela taxa e cobrado com a última parcela; o saldo inclui o balão corrigido até cada data.`}
           {e.contratacao &&
             ` Contratado em ${formatarData(e.contratacao)}: os juros da 1ª parcela são dos ${diasPrimeiroPeriodo(e.contratacao, e.primeiraParcela)} dias até o vencimento.`}
           {comData &&
@@ -188,7 +192,7 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
                   <td>
                     {l.paga === false && (
                       <Checkbox
-                        aria-label={`Selecionar a parcela ${l.numero}`}
+                        aria-label={`Selecionar ${nome(l)}`}
                         checked={selecionadas.has(l.numero)}
                         onCheckedChange={(v, det) =>
                           alternar(
@@ -202,7 +206,13 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
                     )}
                   </td>
                 )}
-                <td className="text-left">{l.numero}</td>
+                <td className="text-left">
+                  {l.balao ? (
+                    <Badge variant="secondary">Balão</Badge>
+                  ) : (
+                    l.numero
+                  )}
+                </td>
                 <td className="text-left">
                   {l.vencimento ? formatarData(l.vencimento) : "—"}
                   {l.paga === false && l.vencimento! < hoje ? (
@@ -228,7 +238,9 @@ function Conteudo({ e, hoje }: { e: Emprestimo; hoje: string }) {
                   <td className="text-center">
                     <Switch
                       size="sm"
-                      aria-label={`Parcela ${l.numero} paga`}
+                      aria-label={
+                        l.balao ? "Balão pago" : `Parcela ${l.numero} paga`
+                      }
                       title={
                         l.numero in marcacoes
                           ? "Marcada à mão"

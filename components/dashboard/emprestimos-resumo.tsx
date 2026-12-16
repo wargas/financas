@@ -42,7 +42,11 @@ export async function EmprestimosResumo({ userId }: { userId: string }) {
     .sort((a, b) =>
       (a.r.proxima ?? "9999").localeCompare(b.r.proxima ?? "9999"),
     );
-  const parcelas = ativos.reduce((s, { e }) => s + e.parcela, 0);
+  // Só o balão em aberto não conta como parcela do mês.
+  const parcelas = ativos.reduce(
+    (s, { e, r }) => s + (r.restantes === 0 ? 0 : e.parcela),
+    0,
+  );
   const saldo = ativos.reduce((s, { r }) => s + (r.saldo ?? 0), 0);
   const comSaldo = ativos.some(({ r }) => r.saldo !== null);
 
@@ -88,12 +92,14 @@ export async function EmprestimosResumo({ userId }: { userId: string }) {
                     </span>
                     {r.proximaNumero !== null && (
                       <span className="block text-xs text-muted-foreground">
-                        parcela {r.proximaNumero} de {e.prazo}
+                        {r.proximaBalao
+                          ? "parcela balão"
+                          : `parcela ${r.proximaNumero} de ${e.prazo}`}
                       </span>
                     )}
                   </span>
                   <span className="shrink-0 text-right tabular-nums">
-                    {formatarBRL(e.parcela)}
+                    {formatarBRL(r.proximaBalao ? r.balaoFinal : e.parcela)}
                     {r.proxima && (
                       <span className="block text-xs text-muted-foreground">
                         {r.proxima < hoje ? "atrasada desde" : "em"}{" "}

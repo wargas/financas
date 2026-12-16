@@ -7,6 +7,10 @@ import { somarMesesISO } from "@/lib/datas";
  * `dias1` é o prazo entre a contratação e a 1ª parcela. Os juros desse primeiro
  * período são pro rata dia (mês de 30 dias); os seguintes, um mês de taxa cada.
  * Sem a data da contratação, vale um mês (30 dias), a Price comum.
+ *
+ * Parcela balão: parte do valor contratado (o valor inicial do balão) que não
+ * entra nas parcelas e é cobrada junto com a última, corrigida pela mesma taxa
+ * desde a contratação. As parcelas Price amortizam só o restante.
  */
 
 /** Juros compostos de `dias` dias à taxa mensal `i` (fração). */
@@ -43,6 +47,20 @@ export function taxaImplicita(
   return (baixo + alto) / 2;
 }
 
+/** Meses (fração) da contratação até a última parcela. */
+const mesesAteUltima = (prazo: number, dias1: number) => dias1 / 30 + prazo - 1;
+
+/** Valor do balão no vencimento: o valor inicial corrigido até a última parcela. */
+export function valorBalao(
+  balao: number,
+  i: number,
+  prazo: number,
+  dias1 = 30,
+) {
+  if (balao <= 0) return 0;
+  return balao * (1 + i) ** mesesAteUltima(prazo, dias1);
+}
+
 export type DadosEmprestimo = {
   valor: number;
   /** Fração ao mês. */
@@ -53,6 +71,8 @@ export type DadosEmprestimo = {
   primeiraParcela: string | null;
   /** Data da contratação ("YYYY-MM-DD") ou null. */
   contratacao: string | null;
+  /** Valor inicial da parcela balão (0 = sem balão). */
+  balao?: number;
   /** Parcelas marcadas à mão: nº → paga. As outras seguem a data (vencida = paga). */
   marcacoes?: Record<number, boolean>;
 };
@@ -76,30 +96,43 @@ const vencimento_ = vencimento;
  * marcada assim ou, sem marcação, se o vencimento já chegou.
  */
 export function resumoEmprestimo(e: DadosEmprestimo, hoje: string) {
-  const total = e.parcela * e.prazo;
-  const base = { total, juros: total - e.valor };
+  const balaoFinal = valorBalao(
+    e.balao ?? 0,
+    e.taxa,
+    e.prazo,
+    diasPrimeiroPeriodo(e.contratacao, e.primeiraParcela),
+  );
+  const total = e.parcela * e.prazo + balaoFinal;
+  const base = { total, juros: total - e.valor, balaoFinal };
   if (!e.primeiraParcela) {
     return {
       ...base,
       pagas: null,
       restantes: null,
+      faltam: null,
       saldo: null,
       proxima: null,
       proximaNumero: null,
+      proximaBalao: false,
       ultima: null,
       quitado: false,
     };
   }
   const linhas = tabelaParcelas(e, hoje);
   const abertas = linhas.filter((l) => !l.paga);
+  // Contagem das parcelas mensais; o balão entra no saldo e na quitação.
+  const restantes = abertas.filter((l) => !l.balao).length;
   return {
     ...base,
-    pagas: linhas.length - abertas.length,
-    restantes: abertas.length,
+    pagas: e.prazo - restantes,
+    restantes,
+    // O que falta pagar nos vencimentos (parcelas e balão em aberto).
+    faltam: abertas.reduce((t, l) => t + l.parcela, 0),
     // Para quitar hoje: o valor atual de cada parcela em aberto.
     saldo: abertas.reduce((t, l) => t + (l.valorAtual ?? 0), 0),
     proxima: abertas[0]?.vencimento ?? null,
     proximaNumero: abertas[0]?.numero ?? null,
+    proximaBalao: abertas[0]?.balao ?? false,
     ultima: vencimento(e.primeiraParcela, e.prazo - 1),
     quitado: abertas.length === 0,
   };
@@ -114,13 +147,16 @@ function diasEntre(de: string, ate: string) {
 }
 
 export type LinhaParcela = {
+  /** 1..prazo; o balão é prazo + 1. */
   numero: number;
+  /** A parcela balão (vence junto com a última). */
+  balao: boolean;
   /** Vencimento ("YYYY-MM-DD"); null sem a data da 1ª parcela. */
   vencimento: string | null;
   parcela: number;
   juros: number;
   amortizacao: number;
-  /** Saldo devedor depois de pagar esta parcela. */
+  /** Saldo devedor depois de pagar esta parcela (com o balão corrigido até a data). */
   saldo: number;
   /** Marcada à mão ou, sem marcação, vencida. null sem a data da 1ª parcela. */
   paga: boolean | null;
@@ -137,8 +173,14 @@ export function tabelaParcelas(
   hoje: string,
 ): LinhaParcela[] {
   const linhas: LinhaParcela[] = [];
-  let saldo = e.valor;
+  const balao = e.balao ?? 0;
+  // As parcelas amortizam o valor menos o balão; o balão rende à parte.
+  let saldo = e.valor - balao;
   const dias1 = diasPrimeiroPeriodo(e.contratacao, e.primeiraParcela);
+  const balaoEm = (k: number) =>
+    balao > 0 ? balao * (1 + e.taxa) ** (dias1 / 30 + k) : 0;
+  const estaPaga = (numero: number, vencimento: string | null) =>
+    vencimento ? (e.marcacoes?.[numero] ?? vencimento <= hoje) : null;
   for (let k = 0; k < e.prazo; k++) {
     // 1ª parcela: juros dos dias desde a contratação; as demais, um mês.
     let juros = saldo * (k === 0 ? jurosDias(e.taxa, dias1) : e.taxa);
@@ -153,20 +195,35 @@ export function tabelaParcelas(
     const vencimento = e.primeiraParcela
       ? vencimento_(e.primeiraParcela, k)
       : null;
-    const paga = vencimento
-      ? (e.marcacoes?.[k + 1] ?? vencimento <= hoje)
-      : null;
     linhas.push({
       numero: k + 1,
+      balao: false,
       vencimento,
       parcela: e.parcela,
       juros,
       amortizacao,
-      saldo,
-      paga,
-      valorAtual: null as number | null,
+      saldo: saldo + balaoEm(k),
+      paga: estaPaga(k + 1, vencimento),
+      valorAtual: null,
     });
   }
+  if (balao > 0) {
+    const final = balaoEm(e.prazo - 1);
+    const vencimento = linhas.at(-1)?.vencimento ?? null;
+    linhas.push({
+      numero: e.prazo + 1,
+      balao: true,
+      vencimento,
+      parcela: final,
+      juros: final - balao,
+      amortizacao: balao,
+      saldo: 0,
+      paga: estaPaga(e.prazo + 1, vencimento),
+      valorAtual: null,
+    });
+  }
+  // Mês de cada linha (o balão vence no mês da última parcela).
+  const mes = (l: LinhaParcela) => (l.balao ? e.prazo : l.numero);
   // Valor atual: desconta os dias até a próxima parcela e, dali, um mês por parcela
   // (a mesma conta da tabela, então na contratação as parcelas valem o contratado).
   const proxima = linhas.find((l) => l.paga === false);
@@ -175,7 +232,7 @@ export function tabelaParcelas(
     for (const l of linhas)
       if (l.paga === false)
         l.valorAtual =
-          l.parcela / (1 + e.taxa) ** (ate + l.numero - proxima.numero);
+          l.parcela / (1 + e.taxa) ** (ate + mes(l) - mes(proxima));
   }
   return linhas;
 }
@@ -190,6 +247,7 @@ export function completarEmprestimo({
   parcela,
   prazo,
   dias1 = 30,
+  balao = 0,
 }: {
   valor: number;
   taxaPercentual: number | null;
@@ -197,11 +255,19 @@ export function completarEmprestimo({
   prazo: number;
   /** Dias entre a contratação e a 1ª parcela. */
   dias1?: number;
+  /** Valor inicial do balão: sai do valor que as parcelas pagam. */
+  balao?: number;
 }):
   | { ok: true; taxaPercentual: number; parcela: number }
   | { ok: false; erro: string } {
   if (taxaPercentual !== null && parcela !== null)
     return { ok: true, taxaPercentual, parcela };
+  if (balao >= valor)
+    return {
+      ok: false,
+      erro: "O balão deve ser menor que o valor contratado.",
+    };
+  valor -= balao;
   if (parcela !== null) {
     const taxa = taxaImplicita(valor, parcela, prazo, dias1);
     if (taxa === null)

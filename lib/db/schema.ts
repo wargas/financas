@@ -401,6 +401,10 @@ export const emprestimo = mysqlTable(
     primeiraParcela: date("primeira_parcela", { mode: "string" }),
     // Juros do 1º período: dias entre a contratação e a 1ª parcela.
     dataContratacao: date("data_contratacao", { mode: "string" }),
+    // Valor inicial da parcela balão (cobrada com a última, corrigida pela taxa).
+    balaoCentavos: bigint("balao_centavos", { mode: "number" })
+      .notNull()
+      .default(0),
     createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
   },
   (t) => [index("emprestimo_user_idx").on(t.userId)],

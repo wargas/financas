@@ -10,7 +10,9 @@ export type Emprestimo = {
   primeiraParcela: string | null;
   /** Data da contratação ("YYYY-MM-DD") ou null: define os juros até a 1ª parcela. */
   contratacao: string | null;
-  /** Parcelas marcadas à mão: nº → paga. */
+  /** Valor inicial da parcela balão (0 = sem balão): cobrada com a última parcela, corrigida pela taxa. */
+  balao: number;
+  /** Parcelas marcadas à mão: nº → paga (o balão é prazo + 1). */
   marcacoes: Record<number, boolean>;
 };
 

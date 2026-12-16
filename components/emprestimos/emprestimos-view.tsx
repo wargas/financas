@@ -41,7 +41,11 @@ export function EmprestimosView({
   const semData = ativos.filter((x) => x.r.saldo === null).length;
   const totais = {
     contratado: ativos.reduce((s, x) => s + x.e.valor, 0),
-    parcelas: ativos.reduce((s, x) => s + x.e.parcela, 0),
+    // Só o balão em aberto não conta como parcela do mês.
+    parcelas: ativos.reduce(
+      (s, x) => s + (x.r.restantes === 0 ? 0 : x.e.parcela),
+      0,
+    ),
     saldo: ativos.reduce((s, x) => s + (x.r.saldo ?? 0), 0),
     juros: ativos.reduce((s, x) => s + x.r.juros, 0),
   };
@@ -104,7 +108,11 @@ export function EmprestimosView({
         <Indicador
           titulo="Juros totais"
           valor={totais.juros}
-          detalhe="Parcelas × prazo − valor contratado"
+          detalhe={
+            ativos.some((x) => x.e.balao > 0)
+              ? "Parcelas × prazo + balões − valor contratado"
+              : "Parcelas × prazo − valor contratado"
+          }
         />
       </section>
 
@@ -136,6 +144,7 @@ export function EmprestimosView({
                 {formatarBRL(e.parcela)} × {e.prazo}{" "}
                 {e.prazo === 1 ? "mês" : "meses"} a{" "}
                 {formatarTaxa(e.taxaPercentual / 100)} a.m.
+                {e.balao > 0 && ` + balão de ${formatarBRL(r.balaoFinal)}`}
               </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3 text-sm">
@@ -146,19 +155,26 @@ export function EmprestimosView({
                 {r.saldo !== null && (
                   <Dado rotulo="Saldo devedor" valor={formatarBRL(r.saldo)} />
                 )}
-                {r.restantes !== null && (
+                {e.balao > 0 && (
                   <Dado
-                    rotulo="Faltam"
-                    valor={formatarBRL(e.parcela * r.restantes)}
+                    rotulo="Balão no vencimento"
+                    valor={formatarBRL(r.balaoFinal)}
                   />
+                )}
+                {r.faltam !== null && (
+                  <Dado rotulo="Faltam" valor={formatarBRL(r.faltam)} />
                 )}
                 {r.ultima && (
                   <Dado
                     rotulo={
                       r.proxima
-                        ? r.proxima < hoje
-                          ? "Parcela atrasada"
-                          : "Próxima parcela"
+                        ? r.proximaBalao
+                          ? r.proxima < hoje
+                            ? "Balão atrasado"
+                            : "Balão"
+                          : r.proxima < hoje
+                            ? "Parcela atrasada"
+                            : "Próxima parcela"
                         : "Última parcela"
                     }
                     valor={formatarData(r.proxima ?? r.ultima)}

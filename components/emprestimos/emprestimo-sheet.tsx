@@ -21,6 +21,7 @@ import {
   diasPrimeiroPeriodo,
   parcelaPrice,
   taxaImplicita,
+  valorBalao,
 } from "@/lib/emprestimos/calculo";
 import type { Emprestimo } from "@/lib/emprestimos/tipos";
 import { formatarBRL } from "@/lib/format";
@@ -72,6 +73,7 @@ function Formulario({
   const [prazoTexto, setPrazoTexto] = useState(e ? String(e.prazo) : "");
   const [primeira, setPrimeira] = useState(e?.primeiraParcela ?? "");
   const [contratacao, setContratacao] = useState(e?.contratacao ?? "");
+  const [balao, setBalao] = useState<number | null>(e?.balao || null);
   const [pendente, startTransition] = useTransition();
 
   const taxa = lerPercentual(taxaTexto);
@@ -80,14 +82,24 @@ function Formulario({
   // Dias até a 1ª parcela: os juros desse período são pro rata dia.
   const dias1 = datasOk ? diasPrimeiroPeriodo(contratacao, primeira) : 30;
 
+  // O balão sai do valor que as parcelas pagam.
+  const balaoOk = !balao || (!!valor && balao < valor);
+  const financiado = valor && balaoOk ? valor - (balao ?? 0) : null;
+
   // Conferência pela Tabela Price: a parcela que a taxa daria e a taxa que a parcela dá.
   const parcelaCalculada =
-    valor && prazo && taxa !== null
-      ? parcelaPrice(valor, taxa / 100, prazo, dias1)
+    financiado && prazo && taxa !== null
+      ? parcelaPrice(financiado, taxa / 100, prazo, dias1)
       : null;
   const taxaCalculada =
-    valor && prazo && parcela
-      ? taxaImplicita(valor, parcela, prazo, dias1)
+    financiado && prazo && parcela
+      ? taxaImplicita(financiado, parcela, prazo, dias1)
+      : null;
+  // Valor do balão na última parcela, pela taxa informada ou calculada.
+  const taxaDoBalao = taxa !== null ? taxa / 100 : taxaCalculada;
+  const balaoFinal =
+    balao && balaoOk && prazo && taxaDoBalao !== null
+      ? valorBalao(balao, taxaDoBalao, prazo, dias1)
       : null;
   const confere =
     parcela !== null &&
@@ -100,6 +112,8 @@ function Formulario({
     if (!prazo) return void toast.error("Informe o prazo em meses");
     if (taxaTexto.trim() && taxa === null)
       return void toast.error("Taxa mensal inválida (ex.: 1,99)");
+    if (!balaoOk)
+      return void toast.error("O balão deve ser menor que o valor contratado");
     if (taxa === null && !parcela)
       return void toast.error("Informe a taxa mensal ou o valor da parcela");
     if (contratacao && !primeira)
@@ -118,6 +132,7 @@ function Formulario({
         prazo,
         primeiraParcela: primeira || null,
         contratacao: contratacao || null,
+        balao: balao ?? 0,
       });
       if (!r.ok) return void toast.error(r.erro);
       toast.success(e ? "Empréstimo atualizado" : "Empréstimo cadastrado");
@@ -221,9 +236,29 @@ function Formulario({
               placeholder="Ex.: 48"
             />
           </div>
+          <div className="grid gap-2 sm:col-span-2">
+            <Label htmlFor="emp-balao">Parcela balão (valor inicial)</Label>
+            <InputMoeda
+              id="emp-balao"
+              value={balao}
+              onValueChange={setBalao}
+              placeholder="Opcional"
+            />
+            <p className="text-xs text-muted-foreground">
+              {!balao
+                ? "Parte do valor contratado cobrada junto com a última parcela, corrigida pela taxa do contrato. As parcelas pagam só o restante."
+                : !balaoOk
+                  ? "O balão deve ser menor que o valor contratado."
+                  : `As parcelas pagam ${formatarBRL(financiado ?? 0)}; o balão${
+                      balaoFinal !== null
+                        ? ` vence com a última parcela valendo ${formatarBRL(balaoFinal)}`
+                        : " é corrigido pela taxa até a última parcela"
+                    }.`}
+            </p>
+          </div>
         </div>
 
-        {valor && prazo && (taxa === null) !== !parcela ? (
+        {financiado && prazo && (taxa === null) !== !parcela ? (
           <p className="rounded-xl bg-muted/60 p-3 text-xs text-muted-foreground">
             {taxa === null
               ? taxaCalculada !== null
