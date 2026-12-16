@@ -332,7 +332,7 @@ export function ImportarView({
         }
         getRowStyle={(p) => (p.data?.jaImportado ? { opacity: 0.55 } : undefined)}
         overlayNoRowsTemplate={
-          consulta.busca || consulta.origem
+          consulta.busca || consulta.origem || consulta.tipoOrigem
             ? "Nenhum lançamento com esses filtros no Despezzas."
             : consulta.de === consulta.ate
               ? "Nenhum lançamento neste dia no Despezzas."

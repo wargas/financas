@@ -38,6 +38,21 @@ export type ItemImportacao = {
  * O que buscar no Despezzas: um intervalo de datas e, opcionalmente, um trecho da
  * descrição e uma conta ou cartão ("conta:<id>" / "cartao:<id>").
  */
-export type ConsultaImportacao = { de: string; ate: string; busca: string | null; origem: string | null };
+export type ConsultaImportacao = {
+  de: string;
+  ate: string;
+  busca: string | null;
+  origem: string | null;
+  /** Só lançamentos de contas ou só de cartões; null = todos. */
+  tipoOrigem?: TipoOrigem | null;
+};
+
+export type TipoOrigem = "conta" | "cartao";
+
+/** Se o lançamento do Despezzas é do tipo de origem pedido (cartão = tem cartão de crédito). */
+export function daOrigem(t: { credit_card: unknown }, tipo: TipoOrigem | null | undefined) {
+  if (!tipo) return true;
+  return tipo === "cartao" ? !!t.credit_card : !t.credit_card;
+}
 
 export const ORIGEM_REGEX = /^(conta|cartao):[0-9a-f-]{36}$/i;

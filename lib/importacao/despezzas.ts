@@ -6,7 +6,7 @@ import type { OpcaoCategoria } from "@/lib/categorias/tipos";
 import { buscarTransacoes, type DespezzasTransacao } from "@/lib/despezzas";
 import { somarMesesISO } from "@/lib/datas";
 import { chavesJaImportadas } from "./chaves";
-import type { CompraParcelada, ConsultaImportacao, ItemImportacao, NaturezaItem } from "./tipos";
+import { daOrigem, type CompraParcelada, type ConsultaImportacao, type ItemImportacao, type NaturezaItem } from "./tipos";
 
 const normalizar = (s: string) =>
   s.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
@@ -148,7 +148,8 @@ export async function itensParaImportar(
   consulta: ConsultaImportacao,
   categorias: OpcaoCategoria[],
 ): Promise<ItemImportacao[]> {
-  const itens = await montarItens(await buscarTransacoes(consulta));
+  const transacoes = (await buscarTransacoes(consulta)).filter((t) => daOrigem(t, consulta.tipoOrigem));
+  const itens = await montarItens(transacoes);
   if (!itens.length) return [];
 
   const [jaImportados, mapeamentos] = await Promise.all([
