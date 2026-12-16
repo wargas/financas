@@ -382,3 +382,24 @@ export const estoquePlanoItem = mysqlTable(
     index("estoque_plano_item_produto_idx").on(t.produtoId),
   ],
 );
+
+// Empréstimo cadastrado à mão. Valores em centavos; taxa mensal em partes por milhão
+// (1,99% a.m. = 0,0199 = 19900). `primeiraParcela` (YYYY-MM-01) é opcional e serve
+// para estimar as parcelas pagas e o saldo devedor.
+export const emprestimo = mysqlTable(
+  "emprestimo",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    descricao: varchar("descricao", { length: 150 }).notNull(),
+    valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull(),
+    taxaMensalPpm: int("taxa_mensal_ppm").notNull(),
+    parcelaCentavos: bigint("parcela_centavos", { mode: "number" }).notNull(),
+    prazoMeses: smallint("prazo_meses").notNull(),
+    primeiraParcela: date("primeira_parcela", { mode: "string" }),
+    createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("emprestimo_user_idx").on(t.userId)],
+);

@@ -1,0 +1,230 @@
+"use client";
+
+import { useState } from "react";
+import { HandCoins, Plus } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { formatarData } from "@/lib/datas";
+import { formatarTaxa, resumoEmprestimo } from "@/lib/emprestimos/calculo";
+import type { Emprestimo } from "@/lib/emprestimos/tipos";
+import { formatarBRL } from "@/lib/format";
+import { EmprestimoSheet, type EmprestimoEmEdicao } from "./emprestimo-sheet";
+
+export function EmprestimosView({
+  emprestimos,
+  hoje,
+}: {
+  emprestimos: Emprestimo[];
+  /** "YYYY-MM-DD" */
+  hoje: string;
+}) {
+  const [editando, setEditando] = useState<EmprestimoEmEdicao>(undefined);
+
+  const lista = emprestimos.map((e) => ({
+    e,
+    r: resumoEmprestimo({ ...e, taxa: e.taxaPercentual / 100 }, hoje),
+  }));
+  // Quitados vão para o fim.
+  lista.sort((a, b) => Number(a.r.quitado) - Number(b.r.quitado));
+  const ativos = lista.filter((x) => !x.r.quitado);
+  const semData = ativos.filter((x) => x.r.saldo === null).length;
+  const totais = {
+    contratado: ativos.reduce((s, x) => s + x.e.valor, 0),
+    parcelas: ativos.reduce((s, x) => s + x.e.parcela, 0),
+    saldo: ativos.reduce((s, x) => s + (x.r.saldo ?? 0), 0),
+    juros: ativos.reduce((s, x) => s + x.r.juros, 0),
+  };
+
+  const sheet = (
+    <EmprestimoSheet
+      emprestimo={editando}
+      onClose={() => setEditando(undefined)}
+    />
+  );
+
+  if (!emprestimos.length) {
+    return (
+      <>
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-10 text-center">
+          <HandCoins className="size-8 text-muted-foreground" />
+          <div>
+            <p className="font-medium">Nenhum empréstimo cadastrado</p>
+            <p className="text-sm text-muted-foreground">
+              Cadastre cada empréstimo com o valor, a taxa, a parcela e o prazo.
+            </p>
+          </div>
+          <Button onClick={() => setEditando(null)}>
+            <Plus /> Novo empréstimo
+          </Button>
+        </div>
+        {sheet}
+      </>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex justify-end">
+        <Button onClick={() => setEditando(null)}>
+          <Plus /> Novo empréstimo
+        </Button>
+      </div>
+
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Indicador
+          titulo="Parcelas por mês"
+          valor={totais.parcelas}
+          detalhe={`${ativos.length} ${ativos.length === 1 ? "empréstimo em andamento" : "empréstimos em andamento"}`}
+        />
+        <Indicador
+          titulo="Saldo devedor"
+          valor={totais.saldo}
+          detalhe={
+            semData
+              ? `Fora da soma: ${semData === 1 ? "1 empréstimo" : `${semData} empréstimos`} sem o vencimento da 1ª parcela`
+              : "Valor para quitar hoje, pela taxa de cada um"
+          }
+        />
+        <Indicador
+          titulo="Valor contratado"
+          valor={totais.contratado}
+          detalhe="Dos empréstimos em andamento"
+        />
+        <Indicador
+          titulo="Juros totais"
+          valor={totais.juros}
+          detalhe="Parcelas × prazo − valor contratado"
+        />
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-2">
+        {lista.map(({ e, r }) => (
+          <Card
+            key={e.id}
+            size="sm"
+            className={r.quitado ? "relative opacity-70" : "relative"}
+          >
+            <CardHeader>
+              <CardTitle className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditando(e)}
+                  className="truncate text-left after:absolute after:inset-0 hover:underline"
+                >
+                  {e.descricao}
+                </button>
+                {r.quitado ? (
+                  <Badge variant="secondary">Quitado</Badge>
+                ) : r.pagas !== null ? (
+                  <Badge variant="outline">
+                    {r.pagas} de {e.prazo} pagas
+                  </Badge>
+                ) : null}
+              </CardTitle>
+              <CardDescription>
+                {formatarBRL(e.parcela)} × {e.prazo}{" "}
+                {e.prazo === 1 ? "mês" : "meses"} a{" "}
+                {formatarTaxa(e.taxaPercentual / 100)} a.m.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 text-sm">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+                <Dado rotulo="Contratado" valor={formatarBRL(e.valor)} />
+                <Dado rotulo="Total a pagar" valor={formatarBRL(r.total)} />
+                <Dado rotulo="Juros" valor={formatarBRL(r.juros)} />
+                {r.saldo !== null && (
+                  <Dado rotulo="Saldo devedor" valor={formatarBRL(r.saldo)} />
+                )}
+                {r.restantes !== null && (
+                  <Dado
+                    rotulo="Faltam"
+                    valor={formatarBRL(e.parcela * r.restantes)}
+                  />
+                )}
+                {r.ultima && (
+                  <Dado
+                    rotulo={r.proxima ? "Próxima parcela" : "Última parcela"}
+                    valor={formatarData(r.proxima ?? r.ultima)}
+                  />
+                )}
+              </dl>
+              {r.pagas !== null ? (
+                <div className="grid gap-1.5">
+                  <div
+                    className="h-2 overflow-hidden rounded-full bg-muted"
+                    role="progressbar"
+                    aria-label="Parcelas pagas"
+                    aria-valuenow={r.pagas}
+                    aria-valuemin={0}
+                    aria-valuemax={e.prazo}
+                  >
+                    <div
+                      className="h-full bg-primary"
+                      style={{ width: `${(r.pagas / e.prazo) * 100}%` }}
+                    />
+                  </div>
+                  {r.proxima && r.ultima && (
+                    <p className="text-xs text-muted-foreground">
+                      Última parcela em {formatarData(r.ultima)}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Informe o vencimento da 1ª parcela para ver as parcelas pagas
+                  e o saldo devedor.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        ))}
+      </section>
+      <p className="text-xs text-muted-foreground">
+        Parcelas com vencimento até hoje ({formatarData(hoje)}) contam como
+        pagas. O saldo devedor traz as parcelas restantes a valor presente pela
+        taxa do contrato.
+      </p>
+      {sheet}
+    </div>
+  );
+}
+
+function Indicador({
+  titulo,
+  valor,
+  detalhe,
+}: {
+  titulo: string;
+  valor: number;
+  detalhe: string;
+}) {
+  return (
+    <Card size="sm">
+      <CardHeader>
+        <CardDescription>{titulo}</CardDescription>
+        <CardTitle className="text-2xl tabular-nums">
+          {formatarBRL(valor)}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="text-xs text-muted-foreground">
+        {detalhe}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Dado({ rotulo, valor }: { rotulo: string; valor: string }) {
+  return (
+    <div>
+      <dt className="text-xs text-muted-foreground">{rotulo}</dt>
+      <dd className="tabular-nums">{valor}</dd>
+    </div>
+  );
+}

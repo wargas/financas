@@ -11,6 +11,7 @@ import {
   Download,
   Landmark,
   LayoutDashboard,
+  HandCoins,
   ShoppingBasket,
   Tags,
   Wallet,
@@ -37,6 +38,7 @@ const itens = [
   { href: "/planejamento", titulo: "Planejamento", icone: CalendarRange },
   { href: "/relatorio", titulo: "Relatório", icone: ChartColumn },
   { href: "/categorias", titulo: "Categorias", icone: Tags },
+  { href: "/emprestimos", titulo: "Empréstimos", icone: HandCoins },
   { href: "/estoque", titulo: "Estoque", icone: ShoppingBasket },
   { href: "/importar", titulo: "Importar", icone: Download },
 ];

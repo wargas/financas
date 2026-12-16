@@ -1,0 +1,142 @@
+import { somarMesesISO } from "@/lib/datas";
+
+/**
+ * Contas de empréstimo pela Tabela Price (parcelas iguais). Taxas em fração
+ * (1,99% a.m. = 0.0199); valores em reais.
+ */
+
+/** Parcela de um empréstimo de `valor` em `n` meses à taxa `i`. */
+export function parcelaPrice(valor: number, i: number, n: number) {
+  if (n <= 0) return 0;
+  if (i <= 0) return valor / n;
+  return (valor * i) / (1 - (1 + i) ** -n);
+}
+
+/** Valor presente das `n` parcelas restantes à taxa `i` (o saldo para quitar hoje). */
+export function saldoDevedor(parcela: number, i: number, n: number) {
+  if (n <= 0) return 0;
+  if (i <= 0) return parcela * n;
+  return (parcela * (1 - (1 + i) ** -n)) / i;
+}
+
+/**
+ * Taxa mensal que faz `n` parcelas de `parcela` pagarem `valor` (busca binária).
+ * null quando não há taxa possível (parcelas somam menos que o valor).
+ */
+export function taxaImplicita(valor: number, parcela: number, n: number) {
+  if (valor <= 0 || parcela <= 0 || n <= 0 || parcela * n < valor) return null;
+  let baixo = 0;
+  let alto = 1; // 100% a.m.
+  if (parcelaPrice(valor, alto, n) < parcela) return null;
+  for (let k = 0; k < 100; k++) {
+    const meio = (baixo + alto) / 2;
+    if (parcelaPrice(valor, meio, n) < parcela) baixo = meio;
+    else alto = meio;
+  }
+  return (baixo + alto) / 2;
+}
+
+export type DadosEmprestimo = {
+  valor: number;
+  /** Fração ao mês. */
+  taxa: number;
+  parcela: number;
+  prazo: number;
+  /** Vencimento da 1ª parcela ("YYYY-MM-DD") ou null. */
+  primeiraParcela: string | null;
+};
+
+/** Vencimento da parcela `k` (0 = a primeira): mesmo dia nos meses seguintes. */
+export const vencimento = (primeira: string, k: number) =>
+  somarMesesISO(primeira, k);
+
+/**
+ * Resumo do empréstimo no dia `hoje` ("YYYY-MM-DD"). As parcelas com vencimento
+ * até hoje contam como pagas.
+ */
+export function resumoEmprestimo(e: DadosEmprestimo, hoje: string) {
+  const total = e.parcela * e.prazo;
+  const base = { total, juros: total - e.valor };
+  if (!e.primeiraParcela) {
+    return {
+      ...base,
+      pagas: null,
+      restantes: null,
+      saldo: null,
+      proxima: null,
+      ultima: null,
+      quitado: false,
+    };
+  }
+  const p = e.primeiraParcela;
+  // Parcela do mês de hoje: paga se já venceu.
+  const meses =
+    (Number(hoje.slice(0, 4)) - Number(p.slice(0, 4))) * 12 +
+    (Number(hoje.slice(5, 7)) - Number(p.slice(5, 7)));
+  const venceram = meses + (vencimento(p, meses) <= hoje ? 1 : 0);
+  const pagas = Math.min(Math.max(venceram, 0), e.prazo);
+  const restantes = e.prazo - pagas;
+  return {
+    ...base,
+    pagas,
+    restantes,
+    saldo: saldoDevedor(e.parcela, e.taxa, restantes),
+    proxima: restantes ? vencimento(p, pagas) : null,
+    ultima: vencimento(p, e.prazo - 1),
+    quitado: restantes === 0,
+  };
+}
+
+/**
+ * Completa taxa ou parcela quando só uma foi informada (Tabela Price).
+ * Taxa em percentual (1,99); devolve um erro quando não dá para calcular.
+ */
+export function completarEmprestimo({
+  valor,
+  taxaPercentual,
+  parcela,
+  prazo,
+}: {
+  valor: number;
+  taxaPercentual: number | null;
+  parcela: number | null;
+  prazo: number;
+}):
+  | { ok: true; taxaPercentual: number; parcela: number }
+  | { ok: false; erro: string } {
+  if (taxaPercentual !== null && parcela !== null)
+    return { ok: true, taxaPercentual, parcela };
+  if (parcela !== null) {
+    const taxa = taxaImplicita(valor, parcela, prazo);
+    if (taxa === null)
+      return {
+        ok: false,
+        erro: "As parcelas não pagam o valor contratado: confira a parcela e o prazo.",
+      };
+    return { ok: true, parcela, taxaPercentual: Math.round(taxa * 1e6) / 1e4 };
+  }
+  if (taxaPercentual !== null)
+    return {
+      ok: true,
+      taxaPercentual,
+      parcela:
+        Math.round(parcelaPrice(valor, taxaPercentual / 100, prazo) * 100) /
+        100,
+    };
+  return { ok: false, erro: "Informe a taxa mensal ou o valor da parcela." };
+}
+
+/** "1,99" ou "1.99" → 1.99; vazio ou inválido → null. */
+export function lerPercentual(texto: string) {
+  const t = texto.trim().replace("%", "").replace(",", ".");
+  if (!t || !/^\d+(\.\d+)?$/.test(t)) return null;
+  return Number(t);
+}
+
+const pct = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
+
+/** 0.0199 → "1,99%". */
+export const formatarTaxa = (fracao: number) => `${pct.format(fracao * 100)}%`;
