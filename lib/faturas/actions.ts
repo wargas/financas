@@ -11,8 +11,8 @@ import { atualizarFatura as atualizarUma, faturasDoAno } from "./despezzas";
 /** Consulta de novo no Despezzas as faturas do ano e guarda o resultado. */
 export async function atualizarFaturas(ano: number) {
   return executar(async () => {
-    await requireUser();
-    const r = await faturasDoAno(ano, { atualizar: true });
+    const user = await requireUser();
+    const r = await faturasDoAno(user.id, ano, { atualizar: true });
     refresh();
     return { erro: r.erro };
   });
@@ -31,11 +31,11 @@ export async function exportarFaturaParaCaixa(cartaoId: string, mes: string) {
 /** Consulta de novo no Despezzas uma fatura só (cartão e mês de vencimento). */
 export async function atualizarFatura(cartaoId: string, mes: string) {
   return executar(async () => {
-    await requireUser();
+    const user = await requireUser();
     const id = z.string().min(1).max(60).parse(cartaoId);
     const m = mesValido(mes);
     if (!m) throw new ErroDeUsuario("Mês inválido");
-    const r = await atualizarUma(id, m);
+    const r = await atualizarUma(user.id, id, m);
     refresh();
     return r;
   });

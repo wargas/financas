@@ -23,6 +23,8 @@ import {
   type FaturasDoAno,
   type StatusFatura,
 } from "@/lib/faturas/despezzas";
+import { MENSAGEM_SEM_CREDENCIAIS } from "@/lib/despezzas";
+import { AvisoSemCredenciais } from "@/components/aviso-sem-credenciais";
 import { formatarBRL } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -73,7 +75,7 @@ function lerAno(valor: unknown, atual: number) {
 /** Faturas do ano (do que está guardado) e o instante da consulta, base do "há quanto tempo". */
 async function consultar(userId: string, ano: number) {
   const [dados, noCaixa] = await Promise.all([
-    faturasDoAno(ano),
+    faturasDoAno(userId, ano),
     faturasNoCaixa(userId, ano),
   ]);
   return { dados, noCaixa, agora: Date.now() };
@@ -119,7 +121,9 @@ async function Conteudo({
         <BotaoAtualizarFaturas ano={ano} />
       </PageHeader>
       <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
-        {dados.erro && (
+        {dados.erro === MENSAGEM_SEM_CREDENCIAIS && !dados.cartoes.length ? (
+          <AvisoSemCredenciais />
+        ) : dados.erro && (
           <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {dados.cartoes.length
               ? `Algumas faturas não puderam ser consultadas: ${dados.erro}`

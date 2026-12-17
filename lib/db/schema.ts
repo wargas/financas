@@ -240,12 +240,33 @@ export const duplicadoIgnorado = mysqlTable(
 
 // Respostas guardadas da API do Despezzas (ex.: faturas), atualizadas só quando o
 // usuário pede. As credenciais do Despezzas são globais, então o cache também é.
-export const despezzasCache = mysqlTable("despezzas_cache", {
-  id: int("id").autoincrement().primaryKey(),
-  chave: varchar("chave", { length: 120 })
-    .notNull()
-    .unique("despezzas_cache_chave_uq"),
-  dados: json("dados").notNull(),
+export const despezzasCache = mysqlTable(
+  "despezzas_cache",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    // Cada usuário consulta o Despezzas com as próprias credenciais.
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    chave: varchar("chave", { length: 120 }).notNull(),
+    dados: json("dados").notNull(),
+    atualizadoEm: timestamp("atualizado_em", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("despezzas_cache_user_chave_uq").on(t.userId, t.chave)],
+);
+
+// Credenciais da API do Despezzas de cada usuário (token e secret), cifradas
+// com CREDENCIAIS_CHAVE (ver lib/cripto.ts).
+export const despezzasCredencial = mysqlTable("despezzas_credencial", {
+  userId: varchar("user_id", { length: 36 })
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  tokenCifrado: varchar("token_cifrado", { length: 512 }).notNull(),
+  secretCifrado: varchar("secret_cifrado", { length: 512 }).notNull(),
+  /** Final do token, para identificar sem mostrar o segredo (ex.: "…a1b2"). */
+  tokenFinal: varchar("token_final", { length: 8 }).notNull(),
+  /** Nome e e-mail da conta no Despezzas, conferidos ao salvar. */
+  conta: varchar("conta", { length: 200 }),
   atualizadoEm: timestamp("atualizado_em", { fsp: 3 }).notNull().defaultNow(),
 });
 

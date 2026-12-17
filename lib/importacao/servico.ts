@@ -49,8 +49,8 @@ export async function importarDoDespezzas(
 ) {
   const { consulta, itens } = entradaImportacao.parse(input);
 
-  const itensDespezzas = await buscarTransacoes(consulta)
-    .then(montarItens)
+  const itensDespezzas = await buscarTransacoes(userId, consulta)
+    .then((t) => montarItens(userId, t))
     .catch((e) => {
       throw new ErroDeUsuario(mensagemErroDespezzas(e));
     });

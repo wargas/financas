@@ -3,25 +3,31 @@ import { CircleAlert } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { haQuanto, resumoContas } from "@/lib/contas";
-import { listarContas } from "@/lib/despezzas";
+import { listarContas, SemCredenciaisDespezzas } from "@/lib/despezzas";
 import { formatarBRL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const TITULO = "Saldo nas contas";
 
-/** Consulta o Despezzas; null se ele não responder (o dashboard segue sem o saldo). */
-async function consultar() {
+/**
+ * Consulta o Despezzas; null se ele não responder (o dashboard segue sem o saldo)
+ * e "sem_credenciais" se o usuário ainda não cadastrou as credenciais.
+ */
+async function consultar(userId: string) {
   try {
-    return { resumo: resumoContas(await listarContas()), agora: Date.now() };
+    return { resumo: resumoContas(await listarContas(userId)), agora: Date.now() };
   } catch (e) {
+    if (e instanceof SemCredenciaisDespezzas) return "sem_credenciais" as const;
     console.error(e);
     return null;
   }
 }
 
 /** Indicador do dashboard com o saldo total das contas do Despezzas. */
-export async function SaldoContas() {
-  const r = await consultar();
+export async function SaldoContas({ userId }: { userId: string }) {
+  const consulta = await consultar(userId);
+  const semCredenciais = consulta === "sem_credenciais";
+  const r = semCredenciais ? null : consulta;
   return (
     <Card size="sm" className="relative">
       <CardHeader>
@@ -36,7 +42,9 @@ export async function SaldoContas() {
         </CardTitle>
       </CardHeader>
       <CardContent className="text-xs text-muted-foreground">
-        {!r ? (
+        {semCredenciais ? (
+          "Cadastre as credenciais do Despezzas em Configurações"
+        ) : !r ? (
           "Não foi possível consultar o Despezzas"
         ) : r.resumo.comAtencao > 0 ? (
           <span className="flex items-center gap-1 text-destructive">

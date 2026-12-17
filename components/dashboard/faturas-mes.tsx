@@ -7,6 +7,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { MENSAGEM_SEM_CREDENCIAIS } from "@/lib/despezzas";
 import { faturasDosMeses, type StatusFatura } from "@/lib/faturas/despezzas";
 import { formatarCompetencia } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
@@ -17,10 +18,13 @@ const tituloProximo = (mes: string) =>
 const A_PAGAR: StatusFatura[] = ["OPEN", "CLOSED", "LATE", "FUTURE"];
 
 /** Faturas dos cartões com vencimento no mês (do que está guardado; busca só o que faltar). */
-async function consultar(mes: string) {
+async function consultar(userId: string, mes: string) {
   try {
-    const r = await faturasDosMeses([mes]);
-    if (!r.cartoes.length) return null;
+    const r = await faturasDosMeses(userId, [mes]);
+    if (!r.cartoes.length)
+      return r.erro === MENSAGEM_SEM_CREDENCIAIS
+        ? ("sem_credenciais" as const)
+        : null;
     const faturas = Object.values(r.meses[0]?.faturas ?? {}).flatMap((f) =>
       f && f.valor ? [f] : [],
     );
@@ -45,13 +49,20 @@ async function consultar(mes: string) {
  * Com `proximo`, destaca o que falta pagar (fatura ainda aberta ou futura) em vez do total.
  */
 export async function FaturasMes({
+  userId,
   mes,
   proximo = false,
 }: {
+  userId: string;
   mes: string;
   proximo?: boolean;
 }) {
-  const r = await consultar(mes);
+  const consulta = await consultar(userId, mes);
+  const semCredenciais = consulta === "sem_credenciais";
+  const r = semCredenciais ? null : consulta;
+  const falha = semCredenciais
+    ? "Cadastre as credenciais do Despezzas em Configurações"
+    : "Não foi possível consultar o Despezzas";
   if (proximo) {
     return (
       <Moldura
@@ -60,7 +71,7 @@ export async function FaturasMes({
         valor={r ? formatarBRL(r.aPagar) : "—"}
       >
         {!r
-          ? "Não foi possível consultar o Despezzas"
+          ? falha
           : !r.quantas
             ? "Nenhuma fatura vence no próximo mês"
             : [
@@ -80,7 +91,7 @@ export async function FaturasMes({
   return (
     <Moldura mes={mes} titulo={TITULO} valor={r ? formatarBRL(r.total) : "—"}>
       {!r
-        ? "Não foi possível consultar o Despezzas"
+        ? falha
         : !r.quantas
           ? "Nenhuma fatura vence neste mês"
           : [

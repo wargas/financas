@@ -130,17 +130,17 @@ async function Dashboard({
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {/* Vem do Despezzas: carrega à parte para não atrasar o resto. */}
           <Suspense fallback={<SaldoContasCarregando />}>
-            <SaldoContas />
+            <SaldoContas userId={user.id} />
           </Suspense>
           <Suspense fallback={<FaturasMesCarregando />}>
-            <FaturasMes mes={chaveMes(am)} />
+            <FaturasMes userId={user.id} mes={chaveMes(am)} />
           </Suspense>
           <Suspense
             fallback={
               <FaturasMesCarregando mesProximo={chaveMes(deslocarMes(am, 1))} />
             }
           >
-            <FaturasMes mes={chaveMes(deslocarMes(am, 1))} proximo />
+            <FaturasMes userId={user.id} mes={chaveMes(deslocarMes(am, 1))} proximo />
           </Suspense>
           <Indicador
             titulo="Receitas do mês"

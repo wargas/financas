@@ -11,7 +11,12 @@ import {
 } from "@/components/ui/card";
 import { listarCategorias } from "@/lib/categorias/queries";
 import { formatarData, nomeDia } from "@/lib/datas";
-import { listarOrigens, mensagemErroDespezzas } from "@/lib/despezzas";
+import {
+  listarOrigens,
+  mensagemErroDespezzas,
+  SemCredenciaisDespezzas,
+} from "@/lib/despezzas";
+import { AvisoSemCredenciais } from "@/components/aviso-sem-credenciais";
 import { itensParaImportar } from "@/lib/importacao/despezzas";
 import { lerConsulta } from "@/lib/importacao/consulta";
 import { requireUser } from "@/lib/session";
@@ -40,13 +45,15 @@ async function Conteudo({
 
   let itens = null;
   let erro: string | null = null;
+  let semCredenciais = false;
   const [resultado, origens] = await Promise.allSettled([
     itensParaImportar(user.id, consulta, categorias),
-    listarOrigens(),
+    listarOrigens(user.id),
   ]);
   if (resultado.status === "fulfilled") itens = resultado.value;
   else {
-    console.error(resultado.reason);
+    semCredenciais = resultado.reason instanceof SemCredenciaisDespezzas;
+    if (!semCredenciais) console.error(resultado.reason);
     erro = mensagemErroDespezzas(resultado.reason);
   }
 
@@ -81,6 +88,8 @@ async function Conteudo({
                 </CardDescription>
               </CardHeader>
             </Card>
+          ) : semCredenciais ? (
+            <AvisoSemCredenciais />
           ) : erro || !itens ? (
             <Card>
               <CardHeader>

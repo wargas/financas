@@ -45,13 +45,13 @@ function fimDoMes(iso: string) {
  * no máximo pelo arredondamento (a 1ª parcela costuma levar alguns centavos a mais).
  * A chave da compra é o id da 1ª parcela, igual para todas as irmãs.
  */
-async function comprasDasParcelas(parcelas: DespezzasTransacao[]) {
+async function comprasDasParcelas(userId: string, parcelas: DespezzasTransacao[]) {
   const inicio = parcelas.map((p) => dataCompraEstimada(p).slice(0, 7) + "-01").sort()[0];
   const fim = parcelas
     .map((p) => fimDoMes(somarMesesISO(dataCompraEstimada(p), p.installments - 1)))
     .sort()
     .at(-1)!;
-  const todas = await buscarTransacoes({ de: inicio, ate: fim, tipos: ["PARCELLED"] });
+  const todas = await buscarTransacoes(userId, { de: inicio, ate: fim, tipos: ["PARCELLED"] });
 
   const grupos = new Map<string, DespezzasTransacao[]>();
   for (const t of [...todas, ...parcelas].filter(ehParcela)) {
@@ -140,9 +140,9 @@ export const chavesRelacionadas = (i: ItemBase) =>
   i.compra ? [i.chave, i.compra.chave, ...i.compra.chavesParcelas] : [i.chave];
 
 /** Converte os lançamentos do Despezzas, anexando a compra completa às parcelas. */
-export async function montarItens(transacoes: DespezzasTransacao[]): Promise<ItemBase[]> {
+export async function montarItens(userId: string, transacoes: DespezzasTransacao[]): Promise<ItemBase[]> {
   const parcelas = transacoes.filter(ehParcela);
-  const compras = parcelas.length ? await comprasDasParcelas(parcelas) : new Map<string, CompraParcelada>();
+  const compras = parcelas.length ? await comprasDasParcelas(userId, parcelas) : new Map<string, CompraParcelada>();
   return transacoes.map((t) => paraItem(t, compras.get(t.id) ?? null));
 }
 
@@ -152,8 +152,8 @@ export async function itensParaImportar(
   consulta: ConsultaImportacao,
   categorias: OpcaoCategoria[],
 ): Promise<ItemImportacao[]> {
-  const transacoes = (await buscarTransacoes(consulta)).filter((t) => daOrigem(t, consulta.tipoOrigem));
-  const itens = await montarItens(transacoes);
+  const transacoes = (await buscarTransacoes(userId, consulta)).filter((t) => daOrigem(t, consulta.tipoOrigem));
+  const itens = await montarItens(userId, transacoes);
   if (!itens.length) return [];
 
   const [jaImportados, mapeamentos] = await Promise.all([

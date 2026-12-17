@@ -46,11 +46,11 @@ export async function candidatosConciliacao(
   lancamentoId: number,
 ): Promise<CandidatoConciliacao[]> {
   const l = await lancamentoManual(userId, lancamentoId);
-  const itens = await buscarTransacoes({
+  const itens = await buscarTransacoes(userId, {
     de: somarDiasISO(l.data, -JANELA_CONCILIACAO),
     ate: somarDiasISO(l.data, JANELA_CONCILIACAO),
   })
-    .then(montarItens)
+    .then((t) => montarItens(userId, t))
     .catch((e) => {
       throw new ErroDeUsuario(mensagemErroDespezzas(e));
     });

@@ -4,7 +4,13 @@ import { BotaoAtualizar } from "@/components/contas/botao-atualizar";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { listarContas, mensagemErroDespezzas, type ContaDespezzas } from "@/lib/despezzas";
+import {
+  listarContas,
+  mensagemErroDespezzas,
+  SemCredenciaisDespezzas,
+  type ContaDespezzas,
+} from "@/lib/despezzas";
+import { AvisoSemCredenciais } from "@/components/aviso-sem-credenciais";
 import { haQuanto, resumoContas } from "@/lib/contas";
 import { formatarBRL } from "@/lib/format";
 import { requireUser } from "@/lib/session";
@@ -41,18 +47,22 @@ export default function ContasPage() {
 }
 
 /** Contas do Despezzas e o instante da consulta (base do "há quanto tempo"). */
-async function consultar() {
+async function consultar(userId: string) {
   try {
-    return { contas: await listarContas(), erro: null, agora: Date.now() };
+    return { contas: await listarContas(userId), erro: null, agora: Date.now() };
   } catch (e) {
+    if (e instanceof SemCredenciaisDespezzas)
+      return { contas: null, erro: null, semCredenciais: true, agora: Date.now() };
     console.error(e);
     return { contas: null, erro: mensagemErroDespezzas(e), agora: Date.now() };
   }
 }
 
 async function Conteudo() {
-  await requireUser();
-  const { contas, erro, agora } = await consultar();
+  const user = await requireUser();
+  const r = await consultar(user.id);
+  const { contas, erro, agora } = r;
+  const semCredenciais = "semCredenciais" in r;
 
   return (
     <>
@@ -60,7 +70,9 @@ async function Conteudo() {
         <BotaoAtualizar />
       </PageHeader>
       <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
-        {erro || !contas ? (
+        {semCredenciais ? (
+          <AvisoSemCredenciais />
+        ) : erro || !contas ? (
           <Card>
             <CardHeader>
               <CardTitle>Não foi possível consultar o Despezzas</CardTitle>

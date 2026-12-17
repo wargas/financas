@@ -53,7 +53,7 @@ export async function exportarFaturaParaCaixa(
   const id = z.string().min(1).max(60).parse(cartaoId);
   const m = mesValido(mes);
   if (!m) throw new ErroDeUsuario("Mês inválido");
-  const { cartao, fatura } = await faturaGuardada(id, m);
+  const { cartao, fatura } = await faturaGuardada(userId, id, m);
   if (!cartao || !fatura || !fatura.valor)
     throw new ErroDeUsuario("Fatura não encontrada");
 
