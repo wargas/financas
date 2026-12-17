@@ -1,4 +1,5 @@
 import { nomeDia } from "@/lib/datas";
+import type { MetaDoPeriodo } from "@/lib/planejamento/tipos";
 import type { LancamentoLinha } from "./tipos";
 
 /** Como agrupar a lista de lançamentos. */
@@ -13,6 +14,8 @@ export type GrupoLancamentos = {
   /** Somas sem os "sem efeito" (como os totais da tela). */
   receitas: number;
   despesas: number;
+  /** Por categoria: meta e realizado nos meses da tela (null sem meta). */
+  meta?: MetaDoPeriodo | null;
 };
 
 /** Chave do grupo de um lançamento. */

@@ -32,6 +32,7 @@ import {
 } from "@/components/lancamentos/acoes-lancamento";
 import { ConciliarDialog } from "@/components/lancamentos/conciliar-dialog";
 import { CabecalhoGrupo } from "@/components/lancamentos/cabecalho-grupo";
+import type { MetaDoPeriodo } from "@/lib/planejamento/tipos";
 import {
   agruparLancamentos,
   chaveGrupo,
@@ -138,6 +139,7 @@ export function LancamentosView({
   tagsExistentes,
   dataPadrao,
   filtros,
+  metas,
 }: {
   visao: VisaoMes;
   /** Mais de um mês selecionado: mostra a competência de cada lançamento. */
@@ -148,6 +150,8 @@ export function LancamentosView({
   dataPadrao: string;
   /** Filtros vindos da URL (mantidos ao trocar de mês ou de visão). */
   filtros: FiltrosLancamentos;
+  /** Meta e realizado de cada categoria nos meses da tela (agrupado por categoria). */
+  metas: Record<number, MetaDoPeriodo>;
 }) {
   const [editando, setEditando] = useState<LancamentoEmEdicao>();
   const vazioPeriodo = `Nenhum lançamento com ${visao === "data" ? "data" : "competência"} ${
@@ -265,8 +269,15 @@ export function LancamentosView({
   );
 
   const grupos = useMemo(
-    () => (agrupar === "nenhum" ? null : agruparLancamentos(linhas, agrupar)),
-    [linhas, agrupar],
+    () =>
+      agrupar === "nenhum"
+        ? null
+        : agruparLancamentos(linhas, agrupar).map((g) => {
+            if (agrupar !== "categoria") return g;
+            const m = metas[g.lancamentos[0].categoriaId];
+            return { ...g, meta: m?.meta ? m : null };
+          }),
+    [linhas, agrupar, metas],
   );
   const todosRecolhidos =
     !!grupos?.length && grupos.every((g) => recolhidos.has(g.chave));

@@ -12,3 +12,6 @@ export type LinhaPlano = {
   tipo: TipoCategoria;
   meses: number[]; // índice 0 = janeiro
 };
+
+/** Meta e realizado de uma categoria num período. Valores em reais. */
+export type MetaDoPeriodo = { meta: number; realizado: number };
