@@ -12,6 +12,7 @@ import {
   ArrowUpRight,
   Check,
   CornerDownRight,
+  EllipsisVertical,
   Loader2,
   Pencil,
   RotateCcw,
@@ -20,6 +21,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { InputMoeda } from "@/components/ui/input-moeda";
 import {
@@ -442,25 +450,37 @@ export function CaixaView({
                     {formatarBRL(m.saldo)}
                   </td>
                   <td className="px-2 py-1 text-right whitespace-nowrap">
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      title="Editar"
-                      aria-label={`Editar ${m.descricao}`}
-                      onClick={() => editar(m)}
-                      className="max-md:hidden"
-                    >
-                      <Pencil />
-                    </Button>
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      title="Excluir"
-                      aria-label={`Excluir ${m.descricao}`}
-                      onClick={() => excluir(m)}
-                    >
-                      <Trash2 />
-                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            title="Ações"
+                            aria-label={`Ações de ${m.descricao}`}
+                          />
+                        }
+                      >
+                        <EllipsisVertical />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent
+                        align="end"
+                        className="w-auto min-w-36"
+                      >
+                        <DropdownMenuItem onClick={() => editar(m)}>
+                          <Pencil />
+                          Editar
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onClick={() => excluir(m)}
+                        >
+                          <Trash2 />
+                          Excluir
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </td>
                 </tr>
               ))}
