@@ -56,3 +56,23 @@ export function daOrigem(t: { credit_card: unknown }, tipo: TipoOrigem | null | 
 }
 
 export const ORIGEM_REGEX = /^(conta|cartao):[0-9a-f-]{36}$/i;
+
+/** Distância máxima, em dias, entre o lançamento e o item do Despezzas. */
+export const JANELA_CONCILIACAO = 5;
+
+/** Item do Despezzas que pode ser o mesmo lançamento cadastrado à mão. */
+export type CandidatoConciliacao = {
+  chave: string;
+  titulo: string;
+  descricao: string | null;
+  data: string;
+  valor: number;
+  origem: string | null;
+  pago: boolean;
+  /** "3/10" quando é uma parcela. */
+  parcela: string | null;
+  /** A compra parcelada inteira (o lançamento tem o valor total da compra). */
+  aVista: boolean;
+  /** Dias entre a data do lançamento e a do item (positivo = item depois). */
+  dias: number;
+};

@@ -3,7 +3,7 @@
 import { CloudDownload, Repeat } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Switch } from "@/components/ui/switch";
+import { AcoesLancamento } from "@/components/lancamentos/acoes-lancamento";
 import { formatarCompetencia, formatarData } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import type { LancamentoLinha } from "@/lib/lancamentos/tipos";
@@ -16,6 +16,9 @@ export function ListaCards({
   onSelecionar,
   onEditar,
   onPago,
+  onCaixa,
+  onConciliar,
+  caixaDesabilitado,
   tagsFiltro,
   onTag,
   mostrarCompetencia = false,
@@ -26,6 +29,9 @@ export function ListaCards({
   onSelecionar: (l: LancamentoLinha, marcado: boolean) => void;
   onEditar: (l: LancamentoLinha) => void;
   onPago: (l: LancamentoLinha, pago: boolean) => void;
+  onCaixa: (l: LancamentoLinha) => void;
+  onConciliar: (l: LancamentoLinha) => void;
+  caixaDesabilitado: boolean;
   tagsFiltro: string[];
   onTag: (tag: string) => void;
   /** Vários meses na tela: indica a competência de cada um. */
@@ -153,20 +159,15 @@ export function ListaCards({
                 </span>
               )}
             </div>
-            <div className="flex flex-col items-end gap-2">
-              <Switch
-                checked={l.pago}
-                onCheckedChange={(v) => onPago(l, v)}
-                aria-label={l.tipo === "receita" ? "Recebido" : "Pago"}
-              />
-              <span className="text-[10px] text-muted-foreground">
-                {l.pago
-                  ? l.tipo === "receita"
-                    ? "recebido"
-                    : "pago"
-                  : "pendente"}
-              </span>
-            </div>
+            <AcoesLancamento
+              lancamento={l}
+              className="-mt-1 -mr-1 flex-col-reverse items-end gap-0"
+              onEditar={onEditar}
+              onPago={onPago}
+              onCaixa={onCaixa}
+              onConciliar={onConciliar}
+              caixaDesabilitado={caixaDesabilitado}
+            />
           </li>
         );
       })}

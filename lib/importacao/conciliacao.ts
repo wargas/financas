@@ -1,0 +1,139 @@
+import "server-only";
+
+import { and, eq, isNull } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { categoria, lancamento } from "@/lib/db/schema";
+import { buscarTransacoes, mensagemErroDespezzas } from "@/lib/despezzas";
+import { somarDiasISO } from "@/lib/datas";
+import { ErroDeUsuario } from "@/lib/resultado";
+import { chavesJaImportadas } from "./chaves";
+import { chavesRelacionadas, montarItens } from "./despezzas";
+import { JANELA_CONCILIACAO, type CandidatoConciliacao } from "./tipos";
+
+const diasEntre = (de: string, ate: string) =>
+  Math.round(
+    (Date.parse(`${ate}T00:00:00Z`) - Date.parse(`${de}T00:00:00Z`)) /
+      86_400_000,
+  );
+
+async function lancamentoManual(userId: string, id: number) {
+  const [l] = await db
+    .select({
+      id: lancamento.id,
+      data: lancamento.data,
+      valorCentavos: lancamento.valorCentavos,
+      tipo: categoria.tipo,
+      externoId: lancamento.externoId,
+      pago: lancamento.pago,
+    })
+    .from(lancamento)
+    .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
+    .where(and(eq(lancamento.id, id), eq(lancamento.userId, userId)));
+  if (!l) throw new ErroDeUsuario("Lançamento não encontrado");
+  if (l.externoId)
+    throw new ErroDeUsuario("Este lançamento já está vinculado ao Despezzas.");
+  return l;
+}
+
+/**
+ * Itens do Despezzas com o mesmo tipo e valor do lançamento, até
+ * JANELA_CONCILIACAO dias antes ou depois, que ainda não estão no app.
+ * Compras parceladas também valem pelo total, na data da compra.
+ */
+export async function candidatosConciliacao(
+  userId: string,
+  lancamentoId: number,
+): Promise<CandidatoConciliacao[]> {
+  const l = await lancamentoManual(userId, lancamentoId);
+  const itens = await buscarTransacoes({
+    de: somarDiasISO(l.data, -JANELA_CONCILIACAO),
+    ate: somarDiasISO(l.data, JANELA_CONCILIACAO),
+  })
+    .then(montarItens)
+    .catch((e) => {
+      throw new ErroDeUsuario(mensagemErroDespezzas(e));
+    });
+  const ja = await chavesJaImportadas(
+    userId,
+    itens.flatMap(chavesRelacionadas),
+  );
+  const perto = (data: string) =>
+    Math.abs(diasEntre(l.data, data)) <= JANELA_CONCILIACAO;
+
+  const candidatos = new Map<string, CandidatoConciliacao>();
+  for (const i of itens) {
+    if (i.tipo !== l.tipo || i.natureza === "saldo_anterior") continue;
+    // Parte desta compra já está no app: vincular duplicaria o valor.
+    if (chavesRelacionadas(i).some((c) => ja.has(c))) continue;
+    const base = {
+      titulo: i.titulo,
+      descricao: i.descricao,
+      origem: i.origem,
+      pago: i.pago,
+    };
+    if (Math.round(i.valor * 100) === l.valorCentavos && perto(i.data))
+      candidatos.set(i.chave, {
+        ...base,
+        chave: i.chave,
+        data: i.data,
+        valor: i.valor,
+        parcela: i.parcela,
+        aVista: false,
+        dias: diasEntre(l.data, i.data),
+      });
+    const c = i.compra;
+    if (c && Math.round(c.valor * 100) === l.valorCentavos && perto(c.data))
+      candidatos.set(c.chave, {
+        ...base,
+        titulo: c.titulo,
+        chave: c.chave,
+        data: c.data,
+        valor: c.valor,
+        parcela: `${c.parcelas}x`,
+        aVista: true,
+        dias: diasEntre(l.data, c.data),
+      });
+  }
+  return [...candidatos.values()].sort(
+    (a, b) =>
+      Math.abs(a.dias) - Math.abs(b.dias) || a.data.localeCompare(b.data),
+  );
+}
+
+export const entradaConciliacao = z.object({
+  lancamentoId: z.number().int().positive(),
+  chave: z.string().min(1).max(120),
+});
+
+/**
+ * Vincula o lançamento manual ao item do Despezzas: ele passa a contar como
+ * importado (a importação não traz o item de novo). Descrição, categoria, data e
+ * competência continuam as do lançamento; se o Despezzas diz que foi pago, marca pago.
+ */
+export async function conciliarLancamento(
+  userId: string,
+  input: z.input<typeof entradaConciliacao>,
+) {
+  const d = entradaConciliacao.parse(input);
+  // Confere de novo no Despezzas: o cliente só diz qual item escolheu.
+  const item = (await candidatosConciliacao(userId, d.lancamentoId)).find(
+    (c) => c.chave === d.chave,
+  );
+  if (!item)
+    throw new ErroDeUsuario(
+      "Esse item do Despezzas não serve mais para conciliar. Abra a conciliação de novo.",
+    );
+  const [r] = await db
+    .update(lancamento)
+    .set({ externoId: item.chave, ...(item.pago ? { pago: true } : {}) })
+    .where(
+      and(
+        eq(lancamento.id, d.lancamentoId),
+        eq(lancamento.userId, userId),
+        isNull(lancamento.externoId),
+      ),
+    );
+  if (!r.affectedRows) throw new ErroDeUsuario("Lançamento não encontrado");
+  return item;
+}

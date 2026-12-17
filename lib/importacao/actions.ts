@@ -4,6 +4,7 @@ import type { z } from "zod";
 import { refresh } from "next/cache";
 import { executar } from "@/lib/resultado";
 import { requireUser } from "@/lib/session";
+import * as conciliacao from "./conciliacao";
 import * as servico from "./servico";
 
 /** Importa os itens escolhidos (ver `servico.importarDoDespezzas`). */
@@ -11,6 +12,26 @@ export async function importarDoDespezzas(input: z.input<typeof servico.entradaI
   return executar(async () => {
     const user = await requireUser();
     const r = await servico.importarDoDespezzas(user.id, input);
+    refresh();
+    return r;
+  });
+}
+
+/** Itens do Despezzas que podem ser o mesmo lançamento manual (ver `conciliacao`). */
+export async function candidatosConciliacao(lancamentoId: number) {
+  return executar(async () => {
+    const user = await requireUser();
+    return conciliacao.candidatosConciliacao(user.id, lancamentoId);
+  });
+}
+
+/** Vincula o lançamento manual ao item escolhido do Despezzas. */
+export async function conciliarLancamento(
+  input: z.input<typeof conciliacao.entradaConciliacao>,
+) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await conciliacao.conciliarLancamento(user.id, input);
     refresh();
     return r;
   });

@@ -2,11 +2,14 @@ import type { VisaoMes } from "./tipos";
 
 export type FiltroTipo = "todos" | "receita" | "despesa";
 export type FiltroStatus = "todos" | "pendente" | "pago" | "sem_efeito";
+/** Importados do Despezzas (inclui os conciliados) ou cadastrados à mão. */
+export type FiltroOrigem = "todos" | "importado" | "manual";
 
 /** Filtros da lista de lançamentos; ficam na URL para valer ao trocar de mês ou de visão. */
 export type FiltrosLancamentos = {
   tipo: FiltroTipo;
   status: FiltroStatus;
+  origem: FiltroOrigem;
   categoriaId: string;
   tags: string[];
   busca: string;
@@ -15,25 +18,29 @@ export type FiltrosLancamentos = {
 export const FILTROS_PADRAO: FiltrosLancamentos = {
   tipo: "todos",
   status: "todos",
+  origem: "todos",
   categoriaId: "todas",
   tags: [],
   busca: "",
 };
 
 /** Parâmetros da URL que guardam os filtros. */
-const PARAMS_FILTRO = ["tipo", "status", "cat", "tag", "q"];
+const PARAMS_FILTRO = ["tipo", "status", "origem", "cat", "tag", "q"];
 
 const TIPOS: FiltroTipo[] = ["receita", "despesa"];
 const STATUS: FiltroStatus[] = ["pendente", "pago", "sem_efeito"];
+const ORIGENS: FiltroOrigem[] = ["importado", "manual"];
 
 /** Lê os filtros da URL, ignorando valores inválidos. */
 export function lerFiltros(params: URLSearchParams): FiltrosLancamentos {
   const tipo = params.get("tipo") as FiltroTipo;
   const status = params.get("status") as FiltroStatus;
+  const origem = params.get("origem") as FiltroOrigem;
   const cat = params.get("cat");
   return {
     tipo: TIPOS.includes(tipo) ? tipo : "todos",
     status: STATUS.includes(status) ? status : "todos",
+    origem: ORIGENS.includes(origem) ? origem : "todos",
     categoriaId: cat && /^\d+$/.test(cat) ? cat : "todas",
     tags: [...new Set(params.getAll("tag").filter(Boolean))],
     busca: params.get("q") ?? "",
@@ -45,6 +52,7 @@ export function gravarFiltros(params: URLSearchParams, f: FiltrosLancamentos) {
   for (const k of PARAMS_FILTRO) params.delete(k);
   if (f.tipo !== "todos") params.set("tipo", f.tipo);
   if (f.status !== "todos") params.set("status", f.status);
+  if (f.origem !== "todos") params.set("origem", f.origem);
   if (f.categoriaId !== "todas") params.set("cat", f.categoriaId);
   for (const t of f.tags) params.append("tag", t);
   if (f.busca) params.set("q", f.busca);

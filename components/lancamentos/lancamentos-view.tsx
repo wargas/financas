@@ -6,7 +6,6 @@ import {
   ChevronDown,
   CircleSlash,
   Loader2,
-  Pencil,
   Plus,
   CloudDownload,
   Landmark,
@@ -25,6 +24,8 @@ import type {
 } from "ag-grid-community";
 import type { AgGridReact } from "ag-grid-react";
 import { DataGrid } from "@/components/data-grid";
+import { AcoesLancamento } from "@/components/lancamentos/acoes-lancamento";
+import { ConciliarDialog } from "@/components/lancamentos/conciliar-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,7 +37,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -64,6 +64,7 @@ import {
 } from "@/lib/lancamentos/tipos";
 import {
   gravarFiltros,
+  type FiltroOrigem,
   type FiltroStatus,
   type FiltroTipo,
   type FiltrosLancamentos,
@@ -74,7 +75,6 @@ import { LancamentoSheet, type LancamentoEmEdicao } from "./lancamento-sheet";
 import { ListaCards } from "./lista-cards";
 import { UnificarDialog } from "./unificar-dialog";
 import { useAdicionarAoCaixa } from "./use-adicionar-caixa";
-
 
 function Segmentos<T extends string>({
   valor,
@@ -137,6 +137,7 @@ export function LancamentosView({
   }.`;
   const [tipo, setTipo] = useState<FiltroTipo>(filtros.tipo);
   const [status, setStatus] = useState<FiltroStatus>(filtros.status);
+  const [origem, setOrigem] = useState<FiltroOrigem>(filtros.origem);
   const [categoriaId, setCategoriaId] = useState(filtros.categoriaId);
   const [busca, setBusca] = useState(filtros.busca);
   const [tagsFiltro, setTagsFiltro] = useState<string[]>(filtros.tags);
@@ -147,6 +148,7 @@ export function LancamentosView({
     gravarFiltros(params, {
       tipo,
       status,
+      origem,
       categoriaId,
       tags: tagsFiltro,
       busca: busca.trim(),
@@ -154,7 +156,7 @@ export function LancamentosView({
     const nova = `?${params.toString().replaceAll("%2C", ",")}`;
     if (decodeURIComponent(nova) !== decodeURIComponent(window.location.search))
       window.history.replaceState(null, "", nova);
-  }, [tipo, status, categoriaId, tagsFiltro, busca]);
+  }, [tipo, status, origem, categoriaId, tagsFiltro, busca]);
   const [, startTransition] = useTransition();
   const grid = useRef<AgGridReact<LancamentoLinha>>(null);
   const [selecionadosIds, setSelecionadosIds] = useState<number[]>([]);
@@ -166,6 +168,7 @@ export function LancamentosView({
   const [alterandoTags, startTags] = useTransition();
   const [excluindo, startExcluir] = useTransition();
   const [adicionandoCaixa, adicionarAoCaixa] = useAdicionarAoCaixa();
+  const [conciliando, setConciliando] = useState<LancamentoLinha | null>(null);
   const [unificarAberto, setUnificarAberto] = useState(false);
 
   // Categorias oferecidas no filtro: as do tipo escolhido.
@@ -202,19 +205,24 @@ export function LancamentosView({
       atual.includes(t) ? atual.filter((x) => x !== t) : [...atual, t],
     );
 
-  // Filtros de categoria, tags e busca valem também para os totais; tipo/status só para a lista.
+  // Filtros de origem, categoria, tags e busca valem também para os totais; tipo/status só para a lista.
   // Com várias tags, mostra o que tiver qualquer uma delas.
   const daCategoria = useMemo(() => {
     // Busca sem diferenciar maiúsculas nem acentos, em descrição, categoria, observação e tags.
     const termo = chaveTag(busca.trim());
     return lancamentos.filter(
       (l) =>
+        (origem === "todos" || l.importado === (origem === "importado")) &&
         (categoriaId === "todas" || String(l.categoriaId) === categoriaId) &&
         (!tagsFiltro.length || l.tags.some((t) => tagsFiltro.includes(t))) &&
         (!termo ||
-          chaveTag([l.descricao, l.categoriaNome, l.observacao ?? "", ...l.tags].join(" ")).includes(termo)),
+          chaveTag(
+            [l.descricao, l.categoriaNome, l.observacao ?? "", ...l.tags].join(
+              " ",
+            ),
+          ).includes(termo)),
     );
-  }, [lancamentos, categoriaId, tagsFiltro, busca]);
+  }, [lancamentos, origem, categoriaId, tagsFiltro, busca]);
 
   const linhas = useMemo(
     () =>
@@ -375,7 +383,10 @@ export function LancamentosView({
                 title={`Competência: ${formatarCompetencia(p.data.competencia)} (diferente do mês da data)`}
               >
                 <CalendarClock />
-                {formatarCompetencia(p.data.competencia).replace(/\/\d{2}(\d{2})$/, "/$1")}
+                {formatarCompetencia(p.data.competencia).replace(
+                  /\/\d{2}(\d{2})$/,
+                  "/$1",
+                )}
               </Badge>
             )}
           </div>
@@ -387,7 +398,8 @@ export function LancamentosView({
             field: "competencia",
             headerName: "Competência",
             width: 130,
-            valueFormatter: (p) => (p.value ? formatarCompetencia(p.value) : ""),
+            valueFormatter: (p) =>
+              p.value ? formatarCompetencia(p.value) : "",
             // Ordena pelo valor "YYYY-MM".
           } satisfies ColDef<LancamentoLinha>,
         ]
@@ -487,59 +499,33 @@ export function LancamentosView({
     },
     {
       colId: "acoes",
-      headerName: "",
-      width: 96,
-      sortable: false,
-      cellRendererParams: ignorarCliqueEmControles,
-      cellRenderer: (p: ICellRendererParams<LancamentoLinha>) => (
-        <div className="flex h-full items-center">
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            title="Editar"
-            onClick={() => setEditando(p.data)}
-          >
-            <Pencil />
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            title="Adicionar ao fluxo de caixa"
-            aria-label={`Adicionar ${p.data?.descricao} ao fluxo de caixa`}
-            disabled={adicionandoCaixa}
-            onClick={() => p.data && adicionarAoCaixa([p.data.id])}
-          >
-            <Landmark />
-          </Button>
-        </div>
-      ),
-    },
-    {
-      field: "pago",
-      headerName: "Pago",
-      width: 80,
+      headerName: "Status",
+      width: 136,
       pinned: "right",
+      sortable: false,
       cellRendererParams: ignorarCliqueEmControles,
       cellRenderer: (p: ICellRendererParams<LancamentoLinha>) =>
         p.data && (
-          <div className="flex h-full items-center justify-center">
-            <Switch
-              checked={p.data.pago}
-              aria-label={p.data.tipo === "receita" ? "Recebido" : "Pago"}
-              title={
-                p.data.pago
-                  ? "Pago — clique para marcar como pendente"
-                  : "Pendente — clique para marcar como pago"
-              }
-              onCheckedChange={(v) => marcarPago(p.data!, v)}
-            />
-          </div>
+          <AcoesLancamento
+            lancamento={p.data}
+            className="h-full justify-between"
+            onEditar={setEditando}
+            onPago={marcarPago}
+            onCaixa={(l) => adicionarAoCaixa([l.id])}
+            onConciliar={setConciliando}
+            caixaDesabilitado={adicionandoCaixa}
+          />
         ),
     },
   ];
 
   return (
-    <div className={cn("flex flex-col gap-4", celular && (selecionados.length ? "pb-72" : "pb-20"))}>
+    <div
+      className={cn(
+        "flex flex-col gap-4",
+        celular && (selecionados.length ? "pb-72" : "pb-20"),
+      )}
+    >
       <dl className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
         {[
           ["Receitas", totais.receitas],
@@ -576,6 +562,16 @@ export function LancamentosView({
             ["pendente", "Pendentes"],
             ["pago", "Pagos"],
             ["sem_efeito", "Sem efeito"],
+          ]}
+        />
+        <Segmentos
+          rotulo="Origem"
+          valor={origem}
+          onChange={setOrigem}
+          opcoes={[
+            ["todos", "Todos"],
+            ["importado", "Importados"],
+            ["manual", "Manuais"],
           ]}
         />
         <Select
@@ -627,7 +623,8 @@ export function LancamentosView({
           <DropdownMenuContent className="w-56">
             {tagsDoMes.length === 0 ? (
               <DropdownMenuItem disabled>
-                Nenhum lançamento com tag {varios ? "nestes meses" : "neste mês"}
+                Nenhum lançamento com tag{" "}
+                {varios ? "nestes meses" : "neste mês"}
               </DropdownMenuItem>
             ) : (
               tagsDoMes.map((t) => (
@@ -772,7 +769,9 @@ export function LancamentosView({
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
             <div className="flex flex-wrap items-center gap-2 max-md:w-full max-md:flex-nowrap">
-              <span className="text-muted-foreground max-md:sr-only">Categoria:</span>
+              <span className="text-muted-foreground max-md:sr-only">
+                Categoria:
+              </span>
               {tipoLote ? (
                 <>
                   <Select
@@ -825,7 +824,9 @@ export function LancamentosView({
                 alterarTags({ adicionar: [tagLote] });
               }}
             >
-              <span className="text-muted-foreground max-md:sr-only">Tags:</span>
+              <span className="text-muted-foreground max-md:sr-only">
+                Tags:
+              </span>
               <Input
                 list="tags-lote"
                 value={tagLote}
@@ -892,14 +893,13 @@ export function LancamentosView({
           }
           onEditar={setEditando}
           onPago={marcarPago}
+          onCaixa={(l) => adicionarAoCaixa([l.id])}
+          onConciliar={setConciliando}
+          caixaDesabilitado={adicionandoCaixa}
           tagsFiltro={tagsFiltro}
           onTag={alternarTagFiltro}
           mostrarCompetencia={varios}
-          vazio={
-            busca.trim()
-              ? "Nada encontrado na busca."
-              : vazioPeriodo
-          }
+          vazio={busca.trim() ? "Nada encontrado na busca." : vazioPeriodo}
         />
       ) : (
         <DataGrid<LancamentoLinha>
@@ -920,7 +920,9 @@ export function LancamentosView({
           getRowStyle={(p) =>
             p.data?.semEfeito ? { opacity: 0.6 } : undefined
           }
-          overlayNoRowsTemplate={busca.trim() ? "Nada encontrado na busca." : vazioPeriodo}
+          overlayNoRowsTemplate={
+            busca.trim() ? "Nada encontrado na busca." : vazioPeriodo
+          }
         />
       )}
 
@@ -936,6 +938,10 @@ export function LancamentosView({
         tagsExistentes={tagsExistentes}
         dataPadrao={dataPadrao}
         onClose={() => setEditando(undefined)}
+      />
+      <ConciliarDialog
+        lancamento={conciliando}
+        onClose={() => setConciliando(null)}
       />
     </div>
   );
