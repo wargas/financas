@@ -22,14 +22,6 @@ export async function excluirMovimento(id: number) {
   });
 }
 
-export async function definirSaldoInicial(mes: string, valor: number | null) {
-  return executar(async () => {
-    const user = await requireUser();
-    await servico.definirSaldoInicial(user.id, mes, valor);
-    refresh();
-  });
-}
-
 export async function copiarMovimentos(
   origem: string,
   destino: string,

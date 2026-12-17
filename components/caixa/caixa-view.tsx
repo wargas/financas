@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useMemo,
   useRef,
   useState,
@@ -11,11 +12,12 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Check,
-  CornerDownRight,
+  ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   EllipsisVertical,
   Loader2,
   Pencil,
-  RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
@@ -30,11 +32,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { InputMoeda } from "@/components/ui/input-moeda";
-import {
-  definirSaldoInicial,
-  excluirMovimento,
-  salvarMovimento,
-} from "@/lib/caixa/actions";
+import { excluirMovimento, salvarMovimento } from "@/lib/caixa/actions";
 import type {
   CaixaDoMes,
   MovimentoCaixa,
@@ -46,6 +44,7 @@ import {
   formatarCompetencia,
   formatarData,
   lerMes,
+  nomeDia,
 } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -84,10 +83,12 @@ function useVisao() {
   return [visao, definir] as const;
 }
 
-/** Um dia do mês com movimentação: totais e saldo ao fim do dia. */
+type LinhaCaixa = MovimentoCaixa & { saldo: number };
+
+/** Um dia do mês com movimentação: as movimentações, totais e saldo ao fim do dia. */
 type Dia = {
   data: string;
-  descricoes: string[];
+  movimentos: LinhaCaixa[];
   entradas: number;
   saidas: number;
   saldo: number;
@@ -132,7 +133,7 @@ export function CaixaView({
     let saldo = caixa.saldoInicial;
     let entradas = 0;
     let saidas = 0;
-    const linhas: (MovimentoCaixa & { saldo: number })[] = [];
+    const linhas: LinhaCaixa[] = [];
     for (const m of caixa.movimentos) {
       saldo += sinal(m);
       if (m.tipo === "entrada") entradas += m.valor;
@@ -148,10 +149,10 @@ export function CaixaView({
     for (const m of linhas) {
       let d = dias.at(-1);
       if (d?.data !== m.data) {
-        d = { data: m.data, descricoes: [], entradas: 0, saidas: 0, saldo: 0 };
+        d = { data: m.data, movimentos: [], entradas: 0, saidas: 0, saldo: 0 };
         dias.push(d);
       }
-      d.descricoes.push(m.descricao);
+      d.movimentos.push(m);
       if (m.tipo === "entrada") d.entradas += m.valor;
       else d.saidas += m.valor;
       d.saldo = m.saldo;
@@ -159,6 +160,16 @@ export function CaixaView({
     return dias;
   }, [linhas]);
   const [visao, setVisao] = useVisao();
+  // Dias recolhidos no agrupamento por data.
+  const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set());
+  const alternarDia = (data: string) =>
+    setRecolhidos((atual) => {
+      const novo = new Set(atual);
+      if (!novo.delete(data)) novo.add(data);
+      return novo;
+    });
+  const todosRecolhidos =
+    dias.length > 0 && dias.every((d) => recolhidos.has(d.data));
 
   function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -201,6 +212,93 @@ export function CaixaView({
       if (form.id === m.id) setForm(vazio());
     });
   }
+
+  const linhaMovimento = (m: LinhaCaixa) => (
+    <tr
+      key={m.id}
+      className={cn(
+        "group transition-colors hover:bg-muted/40",
+        form.id === m.id && "bg-primary/5",
+      )}
+    >
+      <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
+        {formatarData(m.data)}
+      </td>
+      <td className="px-3 py-2">
+        {/* No celular a linha toda vira um botão de edição com data e valor. */}
+        <button
+          type="button"
+          onClick={() => editar(m)}
+          className="flex w-full flex-col text-left md:pointer-events-none"
+          tabIndex={-1}
+        >
+          <span className="break-words">{m.descricao}</span>
+          <span className="text-xs text-muted-foreground tabular-nums md:hidden">
+            {formatarData(m.data)} ·{" "}
+            <span
+              className={cn(
+                "whitespace-nowrap",
+                m.tipo === "entrada" ? corEntrada : corSaida,
+              )}
+            >
+              {m.tipo === "entrada" ? "+" : "−"} {formatarBRL(m.valor)}
+            </span>
+          </span>
+        </button>
+      </td>
+      <td
+        className={cn(
+          "px-3 py-2 text-right tabular-nums max-md:hidden",
+          corEntrada,
+        )}
+      >
+        {m.tipo === "entrada" && formatarBRL(m.valor)}
+      </td>
+      <td
+        className={cn(
+          "px-3 py-2 text-right tabular-nums max-md:hidden",
+          corSaida,
+        )}
+      >
+        {m.tipo === "saida" && formatarBRL(m.valor)}
+      </td>
+      <td
+        className={cn(
+          "px-3 py-2 text-right whitespace-nowrap tabular-nums",
+          corSaldo(m.saldo),
+        )}
+      >
+        {formatarBRL(m.saldo)}
+      </td>
+      <td className="px-2 py-1 text-right whitespace-nowrap">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                title="Ações"
+                aria-label={`Ações de ${m.descricao}`}
+              />
+            }
+          >
+            <EllipsisVertical />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-auto min-w-36">
+            <DropdownMenuItem onClick={() => editar(m)}>
+              <Pencil />
+              Editar
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={() => excluir(m)}>
+              <Trash2 />
+              Excluir
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </td>
+    </tr>
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -322,12 +420,12 @@ export function CaixaView({
           <div
             className="flex shrink-0 gap-1 rounded-xl bg-muted p-1"
             role="radiogroup"
-            aria-label="Mostrar"
+            aria-label="Agrupar"
           >
             {(
               [
-                ["lancamento", "Por lançamento", "Lançamento"],
-                ["dia", "Por dia", "Dia"],
+                ["lancamento", "Sem grupos", "Lista"],
+                ["dia", "Por data", "Data"],
               ] as const
             ).map(([v, nome, curto]) => (
               <button
@@ -347,6 +445,25 @@ export function CaixaView({
               </button>
             ))}
           </div>
+          {visao === "dia" && dias.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                setRecolhidos(
+                  todosRecolhidos
+                    ? new Set()
+                    : new Set(dias.map((d) => d.data)),
+                )
+              }
+              aria-label={todosRecolhidos ? "Expandir todos" : "Recolher todos"}
+            >
+              {todosRecolhidos ? <ChevronsUpDown /> : <ChevronsDownUp />}
+              <span className="max-sm:hidden">
+                {todosRecolhidos ? "Expandir todos" : "Recolher todos"}
+              </span>
+            </Button>
+          )}
         </div>
         <CopiarDoMesAnterior
           mes={caixa.mes}
@@ -388,102 +505,21 @@ export function CaixaView({
               </td>
               <td />
             </tr>
-            {visao === "dia" &&
-              dias.map((d) => <LinhaDia key={d.data} dia={d} />)}
-            {visao === "lancamento" &&
-              linhas.map((m) => (
-                <tr
-                  key={m.id}
-                  className={cn(
-                    "group transition-colors hover:bg-muted/40",
-                    form.id === m.id && "bg-primary/5",
-                  )}
-                >
-                  <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
-                    {formatarData(m.data)}
-                  </td>
-                  <td className="px-3 py-2">
-                    {/* No celular a linha toda vira um botão de edição com data e valor. */}
-                    <button
-                      type="button"
-                      onClick={() => editar(m)}
-                      className="flex w-full flex-col text-left md:pointer-events-none"
-                      tabIndex={-1}
-                    >
-                      <span className="break-words">{m.descricao}</span>
-                      <span className="text-xs text-muted-foreground tabular-nums md:hidden">
-                        {formatarData(m.data)} ·{" "}
-                        <span
-                          className={cn(
-                            "whitespace-nowrap",
-                            m.tipo === "entrada" ? corEntrada : corSaida,
-                          )}
-                        >
-                          {m.tipo === "entrada" ? "+" : "−"}{" "}
-                          {formatarBRL(m.valor)}
-                        </span>
-                      </span>
-                    </button>
-                  </td>
-                  <td
-                    className={cn(
-                      "px-3 py-2 text-right tabular-nums max-md:hidden",
-                      corEntrada,
-                    )}
-                  >
-                    {m.tipo === "entrada" && formatarBRL(m.valor)}
-                  </td>
-                  <td
-                    className={cn(
-                      "px-3 py-2 text-right tabular-nums max-md:hidden",
-                      corSaida,
-                    )}
-                  >
-                    {m.tipo === "saida" && formatarBRL(m.valor)}
-                  </td>
-                  <td
-                    className={cn(
-                      "px-3 py-2 text-right whitespace-nowrap tabular-nums",
-                      corSaldo(m.saldo),
-                    )}
-                  >
-                    {formatarBRL(m.saldo)}
-                  </td>
-                  <td className="px-2 py-1 text-right whitespace-nowrap">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            title="Ações"
-                            aria-label={`Ações de ${m.descricao}`}
-                          />
-                        }
-                      >
-                        <EllipsisVertical />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent
-                        align="end"
-                        className="w-auto min-w-36"
-                      >
-                        <DropdownMenuItem onClick={() => editar(m)}>
-                          <Pencil />
-                          Editar
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onClick={() => excluir(m)}
-                        >
-                          <Trash2 />
-                          Excluir
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </td>
-                </tr>
-              ))}
+            {visao === "dia"
+              ? dias.map((d) => {
+                  const recolhido = recolhidos.has(d.data);
+                  return (
+                    <Fragment key={d.data}>
+                      <CabecalhoDia
+                        dia={d}
+                        recolhido={recolhido}
+                        onAlternar={alternarDia}
+                      />
+                      {!recolhido && d.movimentos.map(linhaMovimento)}
+                    </Fragment>
+                  );
+                })
+              : linhas.map(linhaMovimento)}
             {!linhas.length && (
               <tr>
                 <td
@@ -570,68 +606,13 @@ function Quadro({
 }
 
 /** Quadro do saldo inicial: mostra se é informado ou calculado e permite editar. */
+/** Saldo inicial do mês: sempre o saldo final do mês anterior. */
 function SaldoInicial({ caixa }: { caixa: CaixaDoMes }) {
-  const [editando, setEditando] = useState(false);
-  const [valor, setValor] = useState<number | null>(caixa.saldoInicial);
-  const [pendente, start] = useTransition();
   const mesAnterior = formatarCompetencia(
     chaveMes(deslocarMes(lerMes(caixa.mes), -1)),
   );
-
-  function gravar(v: number | null, mensagem?: string) {
-    start(async () => {
-      const r = await definirSaldoInicial(caixa.mes, v);
-      if (!r.ok) return void toast.error(r.erro);
-      toast.success(
-        mensagem ??
-          (v === null
-            ? "Saldo inicial volta a ser calculado"
-            : "Saldo inicial salvo"),
-      );
-      setEditando(false);
-    });
-  }
-
-  if (editando)
-    return (
-      <form
-        className="flex flex-col gap-1.5 rounded-xl border border-primary p-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          gravar(valor ?? 0);
-        }}
-      >
-        <label
-          htmlFor="saldo-inicial"
-          className="text-xs text-muted-foreground"
-        >
-          Saldo inicial
-        </label>
-        <InputMoeda
-          id="saldo-inicial"
-          value={valor}
-          onValueChange={setValor}
-          autoFocus
-          className="h-8"
-        />
-        <div className="flex gap-1">
-          <Button type="submit" size="xs" disabled={pendente}>
-            {pendente ? <Loader2 className="animate-spin" /> : <Check />} Salvar
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            onClick={() => setEditando(false)}
-          >
-            Cancelar
-          </Button>
-        </div>
-      </form>
-    );
-
   return (
-    <div className="relative rounded-xl border p-3">
+    <div className="rounded-xl border p-3">
       <dt className="text-xs text-muted-foreground">Saldo inicial</dt>
       <dd
         className={cn(
@@ -642,96 +623,59 @@ function SaldoInicial({ caixa }: { caixa: CaixaDoMes }) {
         {formatarBRL(caixa.saldoInicial)}
       </dd>
       <dd className="text-[11px] text-muted-foreground">
-        {caixa.saldoInformado ? (
-          <button
-            type="button"
-            className="inline-flex items-start gap-1 text-left underline-offset-2 hover:underline"
-            onClick={() => gravar(null)}
-            disabled={pendente}
-            title={`Usar o saldo final de ${mesAnterior}`}
-          >
-            <RotateCcw className="mt-0.5 size-3 shrink-0" /> informado · usar
-            automático
-          </button>
-        ) : (
-          `automático · saldo final de ${mesAnterior}`
-        )}
+        saldo final de {mesAnterior}
       </dd>
-      {/* Grava o saldo final do mês anterior como saldo inicial deste mês. */}
-      {!(
-        caixa.saldoInformado && caixa.saldoInicial === caixa.saldoFinalAnterior
-      ) && (
-        <dd className="mt-1.5">
-          <Button
-            size="xs"
-            variant="outline"
-            className="h-auto max-w-full items-start py-1 text-left whitespace-normal"
-            disabled={pendente}
-            onClick={() =>
-              gravar(
-                caixa.saldoFinalAnterior,
-                `Saldo inicial = saldo final de ${mesAnterior} (${formatarBRL(caixa.saldoFinalAnterior)})`,
-              )
-            }
-            title={
-              caixa.saldoInformado
-                ? `Trocar ${formatarBRL(caixa.saldoInicial)} pelo saldo final de ${mesAnterior}: ${formatarBRL(caixa.saldoFinalAnterior)}`
-                : `Fixar ${formatarBRL(caixa.saldoFinalAnterior)} (saldo final de ${mesAnterior}) como saldo inicial informado`
-            }
-          >
-            {pendente ? (
-              <Loader2 className="animate-spin" />
-            ) : (
-              <CornerDownRight />
-            )}
-            <span>
-              <span className="md:hidden">Usar saldo anterior</span>
-              <span className="max-md:hidden">
-                Usar saldo final de {mesAnterior}
-              </span>
-              {caixa.saldoInformado &&
-                ` (${formatarBRL(caixa.saldoFinalAnterior)})`}
-            </span>
-          </Button>
-        </dd>
-      )}
-      <Button
-        size="icon-xs"
-        variant="ghost"
-        className="absolute top-2 right-2"
-        title="Informar saldo inicial"
-        aria-label="Informar saldo inicial"
-        onClick={() => {
-          setValor(caixa.saldoInicial);
-          setEditando(true);
-        }}
-      >
-        <Pencil />
-      </Button>
     </div>
   );
 }
 
-function LinhaDia({ dia: d }: { dia: Dia }) {
-  const n = d.descricoes.length;
-  const resumo = d.descricoes.join(", ");
+/** Cabeçalho de um dia no agrupamento por data; clique recolhe as movimentações. */
+function CabecalhoDia({
+  dia: d,
+  recolhido,
+  onAlternar,
+}: {
+  dia: Dia;
+  recolhido: boolean;
+  onAlternar: (data: string) => void;
+}) {
+  const n = d.movimentos.length;
+  const quantidade = `${n} ${n === 1 ? "movimentação" : "movimentações"}`;
+  const seta = (
+    <ChevronDown
+      className={cn(
+        "size-4 shrink-0 text-muted-foreground transition-transform",
+        recolhido && "-rotate-90",
+      )}
+    />
+  );
   return (
-    <tr className="transition-colors hover:bg-muted/40">
+    <tr
+      className="cursor-pointer bg-muted/60 font-medium hover:bg-muted"
+      onClick={() => onAlternar(d.data)}
+    >
       <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
-        {formatarData(d.data)}
-      </td>
-      <td className="px-3 py-2">
-        <span className="font-medium tabular-nums md:hidden">
+        <span className="flex items-center gap-2">
+          {seta}
           {formatarData(d.data)}
         </span>
-        <span
-          className="line-clamp-2 break-words text-muted-foreground max-md:text-xs"
-          title={resumo}
+      </td>
+      <td className="px-3 py-2">
+        {/* O clique sobe para a linha; o botão dá acesso pelo teclado. */}
+        <button
+          type="button"
+          aria-expanded={!recolhido}
+          className="flex w-full items-center gap-2 text-left"
         >
-          {resumo}
-          {n > 1 && <span className="text-xs"> ({n})</span>}
-        </span>
-        <span className="flex gap-2 text-xs tabular-nums md:hidden">
+          <span className="md:hidden">{seta}</span>
+          <span className="flex min-w-0 flex-col md:flex-row md:items-baseline md:gap-2">
+            <span>{nomeDia(d.data)}</span>
+            <span className="text-xs font-normal text-muted-foreground">
+              {quantidade}
+            </span>
+          </span>
+        </button>
+        <span className="flex flex-wrap gap-x-2 pl-6 text-xs whitespace-nowrap tabular-nums md:hidden">
           {d.entradas > 0 && (
             <span className={corEntrada}>+ {formatarBRL(d.entradas)}</span>
           )}

@@ -10,11 +10,8 @@ export type MovimentoCaixa = {
 
 export type CaixaDoMes = {
   mes: string; // YYYY-MM
+  /** Sempre o saldo final do mês anterior. */
   saldoInicial: number;
-  /** Informado pelo usuário para este mês; senão, calculado a partir dos meses anteriores. */
-  saldoInformado: boolean;
-  /** Saldo final do mês anterior (mesmo que este mês tenha saldo informado). */
-  saldoFinalAnterior: number;
   movimentos: MovimentoCaixa[];
 };
 

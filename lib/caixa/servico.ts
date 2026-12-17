@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gte, inArray, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { caixaMovimento, caixaSaldoInicial, categoria, lancamento } from "@/lib/db/schema";
+import { caixaMovimento, categoria, lancamento } from "@/lib/db/schema";
 import {
   deslocamentoCompetencia,
   diaValido,
@@ -59,35 +59,6 @@ export async function excluirMovimento(userId: string, id: number) {
       ),
     );
   if (!r.affectedRows) throw new ErroDeUsuario("Movimentação não encontrada");
-}
-
-/** Define o saldo inicial do mês ("YYYY-MM"); `null` volta ao cálculo automático. */
-export async function definirSaldoInicial(
-  userId: string,
-  mes: string,
-  valor: number | null,
-) {
-  const m = mesValido(mes);
-  if (!m) throw new ErroDeUsuario("Mês inválido");
-  const inicio = `${m}-01`;
-  if (valor === null) {
-    await db
-      .delete(caixaSaldoInicial)
-      .where(
-        and(
-          eq(caixaSaldoInicial.userId, userId),
-          eq(caixaSaldoInicial.mes, inicio),
-        ),
-      );
-    return;
-  }
-  const v = centavos(
-    z.number().finite().min(-100_000_000).max(100_000_000).parse(valor),
-  );
-  await db
-    .insert(caixaSaldoInicial)
-    .values({ userId, mes: inicio, valorCentavos: v })
-    .onDuplicateKeyUpdate({ set: { valorCentavos: v } });
 }
 
 /**

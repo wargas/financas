@@ -1,49 +1,28 @@
 import "server-only";
-import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { caixaMovimento, caixaSaldoInicial } from "@/lib/db/schema";
+import { caixaMovimento } from "@/lib/db/schema";
 import { chaveMes, intervaloDoMes, type AnoMes } from "@/lib/datas";
 import type { CaixaDoMes, MovimentoCaixa, ResumoMesCaixa } from "./tipos";
 
 /**
- * Saldo (em centavos) ao fim do dia anterior a `inicio` (YYYY-MM-01): último saldo
- * inicial informado antes dessa data + movimentações desde ele (ou desde sempre).
+ * Saldo (em centavos) ao fim do dia anterior a `inicio` (YYYY-MM-01): a soma de
+ * todas as movimentações antes dessa data. O saldo inicial de um mês é sempre o
+ * saldo final do mês anterior.
  */
 async function saldoFinalAntesDe(userId: string, inicio: string) {
-  const [anterior] = await db
-    .select({
-      mes: caixaSaldoInicial.mes,
-      valor: caixaSaldoInicial.valorCentavos,
-    })
-    .from(caixaSaldoInicial)
-    .where(
-      and(
-        eq(caixaSaldoInicial.userId, userId),
-        lt(caixaSaldoInicial.mes, inicio),
-      ),
-    )
-    .orderBy(desc(caixaSaldoInicial.mes))
-    .limit(1);
   const [{ soma }] = await db
     .select({ soma: somaComSinal })
     .from(caixaMovimento)
     .where(
-      and(
-        eq(caixaMovimento.userId, userId),
-        lt(caixaMovimento.data, inicio),
-        anterior ? gte(caixaMovimento.data, anterior.mes) : undefined,
-      ),
+      and(eq(caixaMovimento.userId, userId), lt(caixaMovimento.data, inicio)),
     );
-  return (anterior?.valor ?? 0) + Number(soma);
+  return Number(soma);
 }
 
 const somaComSinal = sql<string>`coalesce(sum(case when ${caixaMovimento.tipo} = 'entrada' then ${caixaMovimento.valorCentavos} else -${caixaMovimento.valorCentavos} end), 0)`;
 
-/**
- * Caixa do mês. Sem saldo inicial informado, ele vem do último mês informado
- * antes deste, somando as movimentações até o fim do mês anterior (ou de zero,
- * se nunca houve saldo informado).
- */
+/** Caixa do mês: saldo inicial (o final do mês anterior) e movimentações. */
 export async function caixaDoMes(
   userId: string,
   am: AnoMes,
@@ -51,16 +30,7 @@ export async function caixaDoMes(
   const { inicio, fim } = intervaloDoMes(am);
   const doUsuario = eq(caixaMovimento.userId, userId);
 
-  const [[informado], finalAnteriorCentavos, movimentos] = await Promise.all([
-    db
-      .select({ valor: caixaSaldoInicial.valorCentavos })
-      .from(caixaSaldoInicial)
-      .where(
-        and(
-          eq(caixaSaldoInicial.userId, userId),
-          eq(caixaSaldoInicial.mes, inicio),
-        ),
-      ),
+  const [saldoCentavos, movimentos] = await Promise.all([
     saldoFinalAntesDe(userId, inicio),
     db
       .select({
@@ -81,13 +51,9 @@ export async function caixaDoMes(
       .orderBy(asc(caixaMovimento.data), asc(caixaMovimento.id)),
   ]);
 
-  const saldoCentavos = informado?.valor ?? finalAnteriorCentavos;
-
   return {
     mes: chaveMes(am),
     saldoInicial: saldoCentavos / 100,
-    saldoInformado: informado !== undefined,
-    saldoFinalAnterior: finalAnteriorCentavos / 100,
     movimentos: movimentos.map(({ valorCentavos, ...m }) => ({
       ...m,
       valor: valorCentavos / 100,
@@ -126,7 +92,7 @@ export async function movimentosDoMes(
 
 /**
  * Resumo do caixa por mês no ano: entradas, saídas e saldo no fim do mês
- * (respeitando saldos iniciais informados). Meses futuros sem movimento ficam
+ * (acumulado desde a primeira movimentação). Meses futuros sem movimento ficam
  * sem saldo, para a linha parar no mês atual.
  */
 export async function fluxoCaixaDoAno(
@@ -137,21 +103,8 @@ export async function fluxoCaixaDoAno(
   const inicio = `${ano}-01-01`;
   const fim = `${ano + 1}-01-01`;
   const mes = sql<number>`month(${caixaMovimento.data})`;
-  const [base, informados, somas] = await Promise.all([
+  const [base, somas] = await Promise.all([
     saldoFinalAntesDe(userId, inicio),
-    db
-      .select({
-        mes: caixaSaldoInicial.mes,
-        valor: caixaSaldoInicial.valorCentavos,
-      })
-      .from(caixaSaldoInicial)
-      .where(
-        and(
-          eq(caixaSaldoInicial.userId, userId),
-          gte(caixaSaldoInicial.mes, inicio),
-          lt(caixaSaldoInicial.mes, fim),
-        ),
-      ),
     db
       .select({
         mes,
@@ -168,9 +121,6 @@ export async function fluxoCaixaDoAno(
       )
       .groupBy(mes, caixaMovimento.tipo),
   ]);
-  const informado = new Map(
-    informados.map((i) => [Number(i.mes.slice(5, 7)), i.valor]),
-  );
   const total = (m: number, tipo: "entrada" | "saida") =>
     Number(
       somas.find((s) => Number(s.mes) === m && s.tipo === tipo)?.total ?? 0,
@@ -180,10 +130,9 @@ export async function fluxoCaixaDoAno(
   return Array.from({ length: 12 }, (_, i) => {
     const m = i + 1;
     const [entradas, saidas] = [total(m, "entrada"), total(m, "saida")];
-    saldo = (informado.get(m) ?? saldo) + entradas - saidas;
+    saldo += entradas - saidas;
     const chave = chaveMes({ ano, mes: m });
-    const futuroVazio =
-      chave > mesAtual && !entradas && !saidas && !informado.has(m);
+    const futuroVazio = chave > mesAtual && !entradas && !saidas;
     return {
       mes: chave,
       entradas: entradas / 100,

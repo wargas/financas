@@ -273,7 +273,9 @@ export const mapeamentoDespezzas = mysqlTable(
 // Fluxo de caixa simples (uma conta só, independente dos lançamentos)
 // ---------------------------------------------------------------------------
 
-// Saldo inicial informado para um mês (sempre dia 01). Valores em centavos.
+// Saldo inicial que era informado à mão para um mês (sempre dia 01), em centavos.
+// Não é mais usado: o saldo inicial é sempre o saldo final do mês anterior. A
+// tabela fica só para guardar os valores antigos.
 export const caixaSaldoInicial = mysqlTable(
   "caixa_saldo_inicial",
   {
