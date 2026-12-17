@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   CalendarClock,
   ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   CircleSlash,
   Loader2,
   Plus,
@@ -29,6 +31,13 @@ import {
   rotuloOrigem,
 } from "@/components/lancamentos/acoes-lancamento";
 import { ConciliarDialog } from "@/components/lancamentos/conciliar-dialog";
+import { CabecalhoGrupo } from "@/components/lancamentos/cabecalho-grupo";
+import {
+  agruparLancamentos,
+  chaveGrupo,
+  type Agrupamento,
+  type GrupoLancamentos,
+} from "@/lib/lancamentos/agrupar";
 import { desfazerConciliacao as desfazerConciliacaoAction } from "@/lib/importacao/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -79,6 +88,11 @@ import { LancamentoSheet, type LancamentoEmEdicao } from "./lancamento-sheet";
 import { ListaCards } from "./lista-cards";
 import { UnificarDialog } from "./unificar-dialog";
 import { useAdicionarAoCaixa } from "./use-adicionar-caixa";
+
+/** Linha de cabeçalho de grupo na grade (ocupa a largura toda). */
+type LinhaGrupo = { id: string; grupo: GrupoLancamentos };
+const ehGrupo = (d: unknown): d is LinhaGrupo =>
+  typeof d === "object" && d !== null && "grupo" in d;
 
 function Segmentos<T extends string>({
   valor,
@@ -142,6 +156,14 @@ export function LancamentosView({
   const [tipo, setTipo] = useState<FiltroTipo>(filtros.tipo);
   const [status, setStatus] = useState<FiltroStatus>(filtros.status);
   const [origem, setOrigem] = useState<FiltroOrigem>(filtros.origem);
+  const [agrupar, setAgrupar] = useState<Agrupamento>(filtros.agrupar);
+  const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set());
+  const alternarGrupo = (chave: string) =>
+    setRecolhidos((atual) => {
+      const novo = new Set(atual);
+      if (!novo.delete(chave)) novo.add(chave);
+      return novo;
+    });
   const [categoriaId, setCategoriaId] = useState(filtros.categoriaId);
   const [busca, setBusca] = useState(filtros.busca);
   const [tagsFiltro, setTagsFiltro] = useState<string[]>(filtros.tags);
@@ -153,6 +175,7 @@ export function LancamentosView({
       tipo,
       status,
       origem,
+      agrupar,
       categoriaId,
       tags: tagsFiltro,
       busca: busca.trim(),
@@ -160,7 +183,7 @@ export function LancamentosView({
     const nova = `?${params.toString().replaceAll("%2C", ",")}`;
     if (decodeURIComponent(nova) !== decodeURIComponent(window.location.search))
       window.history.replaceState(null, "", nova);
-  }, [tipo, status, origem, categoriaId, tagsFiltro, busca]);
+  }, [tipo, status, origem, agrupar, categoriaId, tagsFiltro, busca]);
   const [, startTransition] = useTransition();
   const grid = useRef<AgGridReact<LancamentoLinha>>(null);
   const [selecionadosIds, setSelecionadosIds] = useState<number[]>([]);
@@ -240,6 +263,24 @@ export function LancamentosView({
       ),
     [daCategoria, tipo, status],
   );
+
+  const grupos = useMemo(
+    () => (agrupar === "nenhum" ? null : agruparLancamentos(linhas, agrupar)),
+    [linhas, agrupar],
+  );
+  const todosRecolhidos =
+    !!grupos?.length && grupos.every((g) => recolhidos.has(g.chave));
+  // Na grade, cada grupo vira uma linha de cabeçalho seguida dos seus lançamentos.
+  const linhasGrade = useMemo(
+    () =>
+      grupos
+        ? grupos.flatMap((g) => [
+            { id: `g:${g.chave}`, grupo: g } as LinhaGrupo,
+            ...(recolhidos.has(g.chave) ? [] : g.lancamentos),
+          ])
+        : linhas,
+    [grupos, linhas, recolhidos],
+  ) as LancamentoLinha[];
 
   const totais = useMemo(() => {
     const t = { receitas: 0, despesas: 0, pendente: 0 };
@@ -388,7 +429,7 @@ export function LancamentosView({
       field: "data",
       headerName: "Data",
       width: 170,
-      sort: "asc",
+      initialSort: "asc",
       valueFormatter: (p) => (p.value ? formatarData(p.value) : ""),
       cellRenderer: (p: ICellRendererParams<LancamentoLinha>) =>
         p.data && (
@@ -593,6 +634,32 @@ export function LancamentosView({
             ["manual", "Manuais"],
           ]}
         />
+        <Segmentos
+          rotulo="Agrupar"
+          valor={agrupar}
+          onChange={setAgrupar}
+          opcoes={[
+            ["nenhum", "Sem grupos"],
+            ["categoria", "Por categoria"],
+            ["data", "Por data"],
+          ]}
+        />
+        {grupos && grupos.length > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              setRecolhidos(
+                todosRecolhidos
+                  ? new Set()
+                  : new Set(grupos.map((g) => g.chave)),
+              )
+            }
+          >
+            {todosRecolhidos ? <ChevronsUpDown /> : <ChevronsDownUp />}
+            {todosRecolhidos ? "Expandir todos" : "Recolher todos"}
+          </Button>
+        )}
         <Select
           items={itensCategoria}
           value={categoriaId}
@@ -919,24 +986,57 @@ export function LancamentosView({
           tagsFiltro={tagsFiltro}
           onTag={alternarTagFiltro}
           mostrarCompetencia={varios}
+          grupos={grupos}
+          recolhidos={recolhidos}
+          onAlternarGrupo={alternarGrupo}
           vazio={busca.trim() ? "Nada encontrado na busca." : vazioPeriodo}
         />
       ) : (
         <DataGrid<LancamentoLinha>
           ref={grid}
           className="h-[calc(100svh-17rem)] min-h-80"
-          rowData={linhas}
+          rowData={linhasGrade}
           rowSelection={{
             mode: "multiRow",
             enableClickSelection: false,
             selectAll: "filtered",
+            isRowSelectable: (n) => !ehGrupo(n.data),
+          }}
+          isFullWidthRow={(p) => ehGrupo(p.rowNode.data)}
+          fullWidthCellRenderer={(p: ICellRendererParams) =>
+            ehGrupo(p.data) && (
+              <CabecalhoGrupo
+                grupo={p.data.grupo}
+                recolhido={recolhidos.has(p.data.grupo.chave)}
+                onAlternar={alternarGrupo}
+              />
+            )
+          }
+          // Agrupado: a ordenação das colunas vale dentro de cada grupo.
+          postSortRows={(p) => {
+            if (!grupos || agrupar === "nenhum") return;
+            const cabecalhos = new Map<string, (typeof p.nodes)[number]>();
+            const itens = new Map<string, typeof p.nodes>();
+            for (const n of p.nodes) {
+              if (ehGrupo(n.data)) cabecalhos.set(n.data.grupo.chave, n);
+              else if (n.data) {
+                const k = chaveGrupo(n.data, agrupar);
+                itens.set(k, [...(itens.get(k) ?? []), n]);
+              }
+            }
+            p.nodes.length = 0;
+            for (const g of grupos) {
+              const c = cabecalhos.get(g.chave);
+              if (c) p.nodes.push(c);
+              p.nodes.push(...(itens.get(g.chave) ?? []));
+            }
           }}
           onSelectionChanged={(e) =>
             setSelecionadosIds(e.api.getSelectedRows().map((l) => l.id))
           }
           columnDefs={colunas}
           getRowId={(p) => String(p.data.id)}
-          onRowDoubleClicked={(e) => setEditando(e.data)}
+          onRowDoubleClicked={(e) => !ehGrupo(e.data) && setEditando(e.data)}
           getRowStyle={(p) =>
             p.data?.semEfeito ? { opacity: 0.6 } : undefined
           }
