@@ -23,6 +23,7 @@ import {
   type Status,
 } from "@/lib/relatorio/tipos";
 import { cn } from "@/lib/utils";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { MetaChart } from "./meta-chart";
 import { LegendaStatus, STATUS, StatusIcone } from "./status";
 
@@ -33,18 +34,27 @@ const somarMeses = (cs: CategoriaRelatorio[], campo: "metas" | "realizado") =>
   MESES.map((_, i) => soma(cs.map((c) => c[campo][i])));
 const pct = (realizado: number, meta: number) => (meta > 0 ? Math.round((realizado / meta) * 100) : null);
 
+// Meses sem "R$" e só com o percentual (meta e valores na dica), para os 12 caberem.
+const numero = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 function Celula({
   tipo,
   meta,
   realizado,
   status,
   periodo,
+  compacta = false,
 }: {
   tipo: TipoCategoria;
   meta: number;
   realizado: number;
   status: Status | null;
   periodo: string;
+  /** Célula de mês: valor sem "R$" e só o percentual da meta. */
+  compacta?: boolean;
 }) {
   if (meta === 0 && realizado === 0) return <span className="text-muted-foreground">—</span>;
   const p = pct(realizado, meta);
@@ -60,10 +70,16 @@ function Celula({
     .join("\n");
   return (
     <div className="flex h-full flex-col items-end justify-center leading-tight" title={dica}>
-      <span className="tabular-nums">{formatarBRL(realizado)}</span>
+      <span className="tabular-nums">
+        {compacta ? numero.format(realizado) : formatarBRL(realizado)}
+      </span>
       <span className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
         {status && <StatusIcone status={status} />}
-        {p !== null ? `${p}% de ${formatarBRLCompacto(meta)}` : "sem meta"}
+        {p === null
+          ? "sem meta"
+          : compacta
+            ? `${p}%`
+            : `${p}% de ${formatarBRLCompacto(meta)}`}
       </span>
     </div>
   );
@@ -164,20 +180,28 @@ export function RelatorioView({ dados }: { dados: DadosRelatorio }) {
     setCategoriaId("todas");
   }
 
+  // No celular nada fica preso nas laterais: as colunas fixas já passariam da tela.
+  const celular = useIsMobile();
   const colunas: ColDef<Linha>[] = [
     {
       field: "nome",
       headerName: "Categoria",
-      pinned: "left",
-      width: 190,
+      pinned: celular ? null : "left",
+      width: 180,
       cellClass: (p) => (p.data?.total ? "font-semibold" : ""),
     },
     ...MESES.map<ColDef<Linha>>((nome, i) => ({
       colId: `m${i + 1}`,
       headerName: nome,
-      width: 132,
+      // Os meses dividem o espaço que sobrar; abaixo do mínimo, a grade rola.
+      flex: 1,
+      minWidth: 92,
       type: "rightAligned",
-      headerClass: situacaoDoMes(i + 1, mesAtual) === "aberto" ? "font-bold" : undefined,
+      cellClass: "!px-2",
+      headerClass: cn(
+        "ag-right-aligned-header !px-2",
+        situacaoDoMes(i + 1, mesAtual) === "aberto" && "font-bold",
+      ),
       headerTooltip: { fechado: "Mês fechado", aberto: "Mês em andamento", futuro: "Mês futuro" }[
         situacaoDoMes(i + 1, mesAtual)
       ],
@@ -190,6 +214,7 @@ export function RelatorioView({ dados }: { dados: DadosRelatorio }) {
             realizado={p.data.realizado[i]}
             status={avaliar(p.data.tipo, p.data.metas[i], p.data.realizado[i], situacaoDoMes(i + 1, mesAtual))}
             periodo={`${p.data.nome} · ${nome}/${dados.ano}`}
+            compacta
           />
         ),
     })),
@@ -197,8 +222,8 @@ export function RelatorioView({ dados }: { dados: DadosRelatorio }) {
       colId: "acumulado",
       headerName: `Acumulado`,
       headerTooltip: periodoAcumulado,
-      width: 150,
-      pinned: "right",
+      width: 182,
+      pinned: celular ? null : "right",
       type: "rightAligned",
       valueGetter: (p) => (p.data ? acumulado(p.data).realizado : 0),
       cellRenderer: (p: ICellRendererParams<Linha>) => {
@@ -218,8 +243,8 @@ export function RelatorioView({ dados }: { dados: DadosRelatorio }) {
     {
       colId: "metaAno",
       headerName: "Meta do ano",
-      width: 130,
-      pinned: "right",
+      width: 148,
+      pinned: celular ? null : "right",
       type: "rightAligned",
       valueGetter: (p) => (p.data ? soma(p.data.metas) : 0),
       valueFormatter: (p) => formatarBRL(p.value ?? 0),
@@ -302,7 +327,12 @@ export function RelatorioView({ dados }: { dados: DadosRelatorio }) {
       </Card>
 
       <div className="flex flex-col gap-2">
-        <LegendaStatus />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <LegendaStatus />
+          <span className="text-xs text-muted-foreground">
+            Meses em R$, com o % da meta; passe o mouse para ver os valores.
+          </span>
+        </div>
         <DataGrid<Linha>
           className="h-[calc(100svh-12rem)] min-h-96"
           rowData={doTipo}
