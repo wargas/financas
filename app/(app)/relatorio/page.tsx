@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
 import { PeriodoNav } from "@/components/periodo-nav";
-import { RelatorioView } from "@/components/relatorio/relatorio-view";
+import { RelatorioView, type AbaRelatorio } from "@/components/relatorio/relatorio-view";
 import { hojeISO } from "@/lib/datas";
 import { relatorioMetas } from "@/lib/relatorio/queries";
 import { requireUser } from "@/lib/session";
@@ -23,7 +23,9 @@ export default function RelatorioPage({ searchParams }: PageProps<"/relatorio">)
 
 async function Conteudo({ searchParams }: Pick<PageProps<"/relatorio">, "searchParams">) {
   const user = await requireUser();
-  const param = Number((await searchParams).ano);
+  const sp = await searchParams;
+  const param = Number(sp.ano);
+  const abaInicial: AbaRelatorio = sp.aba === "grafico" ? "grafico" : "tabela";
   const ano = Number.isInteger(param) && param >= 2000 && param <= 2100 ? param : Number(hojeISO().slice(0, 4));
   const dados = await relatorioMetas(user.id, ano);
 
@@ -37,7 +39,7 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/relatorio">, "searchP
         />
       </PageHeader>
       <main className="flex flex-1 flex-col p-4 md:p-6">
-        <RelatorioView key={ano} dados={dados} />
+        <RelatorioView key={ano} dados={dados} abaInicial={abaInicial} />
       </main>
     </>
   );
