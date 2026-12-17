@@ -32,6 +32,23 @@ export type ItemImportacao = {
   /** Alguma parcela desta compra já foi importada sozinha: à vista duplicaria o valor. */
   parcelaJaImportada: boolean;
   categoriaSugerida: number | null;
+  /** Lançamentos manuais que podem ser este item (mesmo tipo e valor, data próxima). */
+  conciliaveis: LancamentoConciliavel[];
+};
+
+/** Lançamento cadastrado à mão que pode ser conciliado com um item do Despezzas. */
+export type LancamentoConciliavel = {
+  id: number;
+  descricao: string;
+  categoriaNome: string;
+  data: string;
+  valor: number;
+  pago: boolean;
+  /** Chave do item a vincular: a do item ou, se bate com o total, a da compra parcelada. */
+  chave: string;
+  aVista: boolean;
+  /** Dias entre o item (ou a compra) e o lançamento (positivo = lançamento depois). */
+  dias: number;
 };
 
 /**

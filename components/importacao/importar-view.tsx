@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, useTransition } from "react";
-import { ArrowDownToLine, Download } from "lucide-react";
+import { ArrowDownToLine, Download, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import type { AgGridReact } from "ag-grid-react";
 import type {
@@ -12,6 +12,7 @@ import type {
   SuppressMouseEventHandlingParams,
 } from "ag-grid-community";
 import { DataGrid } from "@/components/data-grid";
+import { ConciliarItemDialog } from "@/components/importacao/conciliar-item-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
@@ -22,8 +23,11 @@ import { cn } from "@/lib/utils";
 import { importarDoDespezzas } from "@/lib/importacao/actions";
 import type { ConsultaImportacao, ItemImportacao } from "@/lib/importacao/tipos";
 
-/** `deslocamento`: competência em meses a partir do mês da data gravada (0 = mesmo mês). */
-type Linha = ItemImportacao & { categoriaId: number | null; aVista: boolean; deslocamento: number };
+/**
+ * `deslocamento`: competência em meses a partir do mês da data gravada (0 = mesmo mês).
+ * `conciliado`: vinculado agora a um lançamento manual (nesta tela).
+ */
+type Linha = ItemImportacao & { categoriaId: number | null; aVista: boolean; deslocamento: number; conciliado?: boolean };
 
 /** Data e valor que serão gravados: à vista usa a data e o total da compra. */
 const efetivo = (l: Linha) =>
@@ -94,6 +98,21 @@ export function ImportarView({
   const [chavesSelecionadas, setChavesSelecionadas] = useState<Set<string>>(new Set());
   const selecionados = chavesSelecionadas.size;
   const [pendente, startTransition] = useTransition();
+  const [conciliando, setConciliando] = useState<Linha | null>(null);
+  const temConciliaveis = linhas.some((l) => !l.jaImportado && l.conciliaveis.length > 0);
+
+  /** Depois de conciliar: a linha conta como importada e o lançamento sai das outras sugestões. */
+  function conciliado(item: ItemImportacao, lancamentoId: number) {
+    setLinhas((prev) =>
+      prev.map((l) =>
+        l.chave === item.chave
+          ? { ...l, jaImportado: true, conciliado: true, conciliaveis: [] }
+          : { ...l, conciliaveis: l.conciliaveis.filter((c) => c.id !== lancamentoId) },
+      ),
+    );
+    grid.current?.api.getRowNode(item.chave)?.setSelected(false);
+    setConciliando(null);
+  }
 
   const nomeCategoria = useMemo(() => new Map(categorias.map((c) => [c.id, c.nome])), [categorias]);
   const idsPorTipo = useMemo(
@@ -180,11 +199,44 @@ export function ImportarView({
             <span className="truncate">{p.data.titulo}</span>
             {p.data.parcela && <Badge variant="outline" className="font-normal">{p.data.parcela}</Badge>}
             {p.data.jaImportado && (
-              <Badge variant="secondary">{p.data.importadoAVista ? "Compra já importada à vista" : "Já importado"}</Badge>
+              <Badge variant="secondary">
+                {p.data.conciliado ? "Conciliado" : p.data.importadoAVista ? "Compra já importada à vista" : "Já importado"}
+              </Badge>
             )}
             {NATUREZA[p.data.natureza] && <Badge variant="outline">{NATUREZA[p.data.natureza]}</Badge>}
           </div>
         ),
+    },
+    {
+      colId: "conciliar",
+      headerName: "Já lançado?",
+      headerTooltip: "Lançamentos manuais com o mesmo valor e data próxima: concilie em vez de importar",
+      width: 130,
+      hide: !temConciliaveis,
+      sortable: false,
+      cellRendererParams: {
+        suppressMouseEventHandling: (p: SuppressMouseEventHandlingParams) =>
+          (p.event.target as HTMLElement).closest("button") != null,
+      },
+      cellRenderer: (p: ICellRendererParams<Linha>) =>
+        p.data && !p.data.jaImportado && p.data.conciliaveis.length > 0 ? (
+          <div className="flex h-full items-center">
+            <Button
+              size="xs"
+              variant="outline"
+              title={
+                p.data.conciliaveis.length === 1
+                  ? `Parece ser "${p.data.conciliaveis[0].descricao}", lançado à mão`
+                  : `${p.data.conciliaveis.length} lançamentos manuais parecidos`
+              }
+              aria-label={`Conciliar ${p.data.titulo}`}
+              onClick={() => setConciliando(p.data!)}
+            >
+              <Link2 /> Conciliar
+              {p.data.conciliaveis.length > 1 && ` (${p.data.conciliaveis.length})`}
+            </Button>
+          </div>
+        ) : null,
     },
     { field: "origem", headerName: "Conta / cartão", width: 160 },
     { field: "despezzasCategoria", headerName: "Categoria no Despezzas", width: 180 },
@@ -263,7 +315,9 @@ export function ImportarView({
 
   function preSelecionar(e: FirstDataRenderedEvent<Linha>) {
     e.api.forEachNode((n) => {
-      if (n.data && n.data.natureza === "normal" && !n.data.jaImportado) n.setSelected(true);
+      // Os que parecem já lançados à mão ficam de fora: conciliar evita o duplicado.
+      if (n.data && n.data.natureza === "normal" && !n.data.jaImportado && !n.data.conciliaveis.length)
+        n.setSelected(true);
     });
   }
 
@@ -289,6 +343,7 @@ export function ImportarView({
   const resumo = useMemo(() => {
     const novos = linhas.filter((l) => !l.jaImportado);
     return {
+      conciliaveis: novos.filter((l) => l.conciliaveis.length > 0).length,
       total: linhas.length,
       novos: novos.length,
       importados: linhas.length - novos.length,
@@ -304,6 +359,10 @@ export function ImportarView({
           {resumo.total} lançamento(s) {consulta.busca ? `com “${consulta.busca}”` : ""} no Despezzas ·{" "}
           {resumo.importados} já importado(s). Transferências
           e pagamentos de fatura vêm desmarcados.
+          {resumo.conciliaveis > 0 &&
+            (resumo.conciliaveis === 1
+              ? " 1 parece já lançado à mão e vem desmarcado: use “Conciliar” para vincular em vez de importar."
+              : ` ${resumo.conciliaveis} parecem já lançados à mão e vêm desmarcados: use “Conciliar” para vincular em vez de importar.`)}
           {temParcelas && " Parcelas são importadas como a compra inteira, na data da compra (desmarque “À vista” para importar só a parcela)."}
         </p>
         <Button className="ml-auto" disabled={pendente || selecionados === 0} onClick={importar}>
@@ -331,6 +390,10 @@ export function ImportarView({
           setLinhas((prev) => prev.map((l) => (l.chave === e.data.chave ? { ...e.data } : l)))
         }
         getRowStyle={(p) => (p.data?.jaImportado ? { opacity: 0.55 } : undefined)}
+        onRowDataUpdated={(e) =>
+          // Conciliado nesta tela: não pode continuar selecionado para importar.
+          e.api.forEachNode((n) => n.data?.jaImportado && n.isSelected() && n.setSelected(false))
+        }
         overlayNoRowsTemplate={
           consulta.busca || consulta.origem || consulta.tipoOrigem
             ? "Nenhum lançamento com esses filtros no Despezzas."
@@ -339,6 +402,7 @@ export function ImportarView({
               : "Nenhum lançamento neste período no Despezzas."
         }
       />
+      <ConciliarItemDialog item={conciliando} onClose={() => setConciliando(null)} onConciliado={conciliado} />
     </div>
   );
 }

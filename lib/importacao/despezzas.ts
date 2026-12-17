@@ -6,6 +6,7 @@ import type { OpcaoCategoria } from "@/lib/categorias/tipos";
 import { buscarTransacoes, type DespezzasTransacao } from "@/lib/despezzas";
 import { somarMesesISO } from "@/lib/datas";
 import { chavesJaImportadas } from "./chaves";
+import { lancamentosConciliaveis } from "./manuais";
 import { daOrigem, type CompraParcelada, type ConsultaImportacao, type ItemImportacao, type NaturezaItem } from "./tipos";
 
 const normalizar = (s: string) =>
@@ -19,7 +20,10 @@ export const chaveExterna = (t: DespezzasTransacao) =>
 const tituloDaCompra = (titulo: string) =>
   titulo.replace(/[\s-]*\(?(?:parc(?:ela)?\.?\s*)?\d{1,2}\s*\/\s*\d{1,2}\)?\s*$/i, "").trim() || titulo;
 
-type ItemBase = Omit<ItemImportacao, "jaImportado" | "importadoAVista" | "parcelaJaImportada" | "categoriaSugerida">;
+type ItemBase = Omit<
+  ItemImportacao,
+  "jaImportado" | "importadoAVista" | "parcelaJaImportada" | "categoriaSugerida" | "conciliaveis"
+>;
 
 const ehParcela = (t: DespezzasTransacao) =>
   t.type === "PARCELLED" && t.installments > 1 && !!t.installment_number;
@@ -163,7 +167,7 @@ export async function itensParaImportar(
   const porNome = new Map(categorias.map((c) => [`${c.tipo}:${normalizar(c.nome)}`, c.id]));
   const tipoDe = new Map(categorias.map((c) => [c.id, c.tipo]));
 
-  return itens.map((i) => {
+  const completos = itens.map((i) => {
     const lembrada = i.despezzasCategoriaId ? vinculo.get(i.despezzasCategoriaId) : undefined;
     const sugerida =
       (lembrada && tipoDe.get(lembrada) === i.tipo ? lembrada : undefined) ??
@@ -178,4 +182,7 @@ export async function itensParaImportar(
       categoriaSugerida: sugerida,
     };
   });
+  // Itens que podem já ter sido lançados à mão: oferece conciliar em vez de importar.
+  const conciliaveis = await lancamentosConciliaveis(userId, completos);
+  return completos.map((i) => ({ ...i, conciliaveis: conciliaveis.get(i.chave) ?? [] }));
 }
