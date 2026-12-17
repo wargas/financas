@@ -36,3 +36,12 @@ export async function conciliarLancamento(
     return r;
   });
 }
+
+/** Desfaz a conciliação do lançamento (volta a ser manual). */
+export async function desfazerConciliacao(lancamentoId: number) {
+  return executar(async () => {
+    const user = await requireUser();
+    await conciliacao.desfazerConciliacao(user.id, lancamentoId);
+    refresh();
+  });
+}

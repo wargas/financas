@@ -17,6 +17,8 @@ export type LancamentoLinha = {
   semEfeito: boolean; // registrado, mas fora de todos os totais
   /** Veio da importação do Despezzas (tem externo_id). */
   importado: boolean;
+  /** Cadastrado à mão e conciliado com um item do Despezzas (pode ser desfeito). */
+  conciliado: boolean;
   observacao: string | null;
   tags: string[];
 };

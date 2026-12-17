@@ -148,6 +148,9 @@ export const lancamento = mysqlTable(
     observacao: text("observacao"),
     // Origem externa (ex.: "despezzas:<id>:<data>"), evita importar o mesmo item duas vezes.
     externoId: varchar("externo_id", { length: 120 }),
+    // Cadastrado à mão e depois vinculado (externo_id) a um item do Despezzas;
+    // a conciliação pode ser desfeita, a importação não.
+    conciliado: boolean("conciliado").notNull().default(false),
     createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
   },
   (t) => [

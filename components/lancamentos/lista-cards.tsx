@@ -3,7 +3,10 @@
 import { CloudDownload, Repeat } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AcoesLancamento } from "@/components/lancamentos/acoes-lancamento";
+import {
+  AcoesLancamento,
+  rotuloOrigem,
+} from "@/components/lancamentos/acoes-lancamento";
 import { formatarCompetencia, formatarData } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import type { LancamentoLinha } from "@/lib/lancamentos/tipos";
@@ -18,6 +21,7 @@ export function ListaCards({
   onPago,
   onCaixa,
   onConciliar,
+  onDesfazerConciliacao,
   caixaDesabilitado,
   tagsFiltro,
   onTag,
@@ -31,6 +35,7 @@ export function ListaCards({
   onPago: (l: LancamentoLinha, pago: boolean) => void;
   onCaixa: (l: LancamentoLinha) => void;
   onConciliar: (l: LancamentoLinha) => void;
+  onDesfazerConciliacao: (l: LancamentoLinha) => void;
   caixaDesabilitado: boolean;
   tagsFiltro: string[];
   onTag: (tag: string) => void;
@@ -82,10 +87,10 @@ export function ListaCards({
                     {l.descricao}
                     {l.importado && (
                       <CloudDownload
-                        aria-label="Importado do Despezzas"
+                        aria-label={rotuloOrigem(l)}
                         className="ml-1.5 inline size-3.5 align-[-2px] text-muted-foreground"
                       >
-                        <title>Importado do Despezzas</title>
+                        <title>{rotuloOrigem(l)}</title>
                       </CloudDownload>
                     )}
                   </span>
@@ -166,6 +171,7 @@ export function ListaCards({
               onPago={onPago}
               onCaixa={onCaixa}
               onConciliar={onConciliar}
+              onDesfazerConciliacao={onDesfazerConciliacao}
               caixaDesabilitado={caixaDesabilitado}
             />
           </li>

@@ -126,7 +126,11 @@ export async function conciliarLancamento(
     );
   const [r] = await db
     .update(lancamento)
-    .set({ externoId: item.chave, ...(item.pago ? { pago: true } : {}) })
+    .set({
+      externoId: item.chave,
+      conciliado: true,
+      ...(item.pago ? { pago: true } : {}),
+    })
     .where(
       and(
         eq(lancamento.id, d.lancamentoId),
@@ -136,4 +140,28 @@ export async function conciliarLancamento(
     );
   if (!r.affectedRows) throw new ErroDeUsuario("Lançamento não encontrado");
   return item;
+}
+
+/**
+ * Desfaz a conciliação: o lançamento volta a ser manual e o item do Despezzas
+ * volta a aparecer na importação. Só vale para lançamentos conciliados (não para
+ * os importados). A marcação de pago fica como está.
+ */
+export async function desfazerConciliacao(
+  userId: string,
+  lancamentoId: number,
+) {
+  const id = z.number().int().positive().parse(lancamentoId);
+  const [r] = await db
+    .update(lancamento)
+    .set({ externoId: null, conciliado: false })
+    .where(
+      and(
+        eq(lancamento.id, id),
+        eq(lancamento.userId, userId),
+        eq(lancamento.conciliado, true),
+      ),
+    );
+  if (!r.affectedRows)
+    throw new ErroDeUsuario("Este lançamento não está conciliado.");
 }

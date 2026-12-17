@@ -24,8 +24,12 @@ import type {
 } from "ag-grid-community";
 import type { AgGridReact } from "ag-grid-react";
 import { DataGrid } from "@/components/data-grid";
-import { AcoesLancamento } from "@/components/lancamentos/acoes-lancamento";
+import {
+  AcoesLancamento,
+  rotuloOrigem,
+} from "@/components/lancamentos/acoes-lancamento";
 import { ConciliarDialog } from "@/components/lancamentos/conciliar-dialog";
+import { desfazerConciliacao as desfazerConciliacaoAction } from "@/lib/importacao/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -351,6 +355,20 @@ export function LancamentosView({
     });
   }
 
+  function desfazerConciliacao(l: LancamentoLinha) {
+    if (
+      !confirm(
+        `Desfazer a conciliação de "${l.descricao}"? Ele volta a ser um lançamento manual e a transação do Despezzas volta a aparecer na importação.`,
+      )
+    )
+      return;
+    startTransition(async () => {
+      const r = await desfazerConciliacaoAction(l.id);
+      if (!r.ok) return void toast.error(r.erro);
+      toast.success("Conciliação desfeita");
+    });
+  }
+
   function marcarPago(l: LancamentoLinha, pago: boolean) {
     startTransition(async () => {
       const r = await alternarPago(l.id, pago);
@@ -419,10 +437,10 @@ export function LancamentosView({
             </span>
             {p.data.importado && (
               <CloudDownload
-                aria-label="Importado do Despezzas"
+                aria-label={rotuloOrigem(p.data)}
                 className="size-3.5 shrink-0 text-muted-foreground"
               >
-                <title>Importado do Despezzas</title>
+                <title>{rotuloOrigem(p.data)}</title>
               </CloudDownload>
             )}
             {p.data.semEfeito && (
@@ -513,6 +531,7 @@ export function LancamentosView({
             onPago={marcarPago}
             onCaixa={(l) => adicionarAoCaixa([l.id])}
             onConciliar={setConciliando}
+            onDesfazerConciliacao={desfazerConciliacao}
             caixaDesabilitado={adicionandoCaixa}
           />
         ),
@@ -895,6 +914,7 @@ export function LancamentosView({
           onPago={marcarPago}
           onCaixa={(l) => adicionarAoCaixa([l.id])}
           onConciliar={setConciliando}
+          onDesfazerConciliacao={desfazerConciliacao}
           caixaDesabilitado={adicionandoCaixa}
           tagsFiltro={tagsFiltro}
           onTag={alternarTagFiltro}

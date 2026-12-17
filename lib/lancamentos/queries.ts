@@ -21,6 +21,7 @@ export const colunasLancamento = {
   pago: lancamento.pago,
   semEfeito: lancamento.semEfeito,
   externoId: lancamento.externoId,
+  conciliado: lancamento.conciliado,
   observacao: lancamento.observacao,
 };
 

@@ -6,6 +6,7 @@ import {
   EllipsisVertical,
   Landmark,
   Link2,
+  Unlink,
   Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,10 @@ import { cn } from "@/lib/utils";
 export const rotuloStatus = (l: LancamentoLinha) =>
   l.pago ? (l.tipo === "receita" ? "recebido" : "pago") : "pendente";
 
+/** Dica do ícone do Despezzas: importado ou cadastrado à mão e conciliado. */
+export const rotuloOrigem = (l: LancamentoLinha) =>
+  l.conciliado ? "Conciliado com o Despezzas" : "Importado do Despezzas";
+
 /** Status do lançamento e menu com as ações dele (editar, caixa, pago). */
 export function AcoesLancamento({
   lancamento: l,
@@ -30,6 +35,7 @@ export function AcoesLancamento({
   onPago,
   onCaixa,
   onConciliar,
+  onDesfazerConciliacao,
   caixaDesabilitado = false,
   className,
 }: {
@@ -39,6 +45,8 @@ export function AcoesLancamento({
   onCaixa?: (l: LancamentoLinha) => void;
   /** Só para lançamentos manuais (sem vínculo com o Despezzas). */
   onConciliar?: (l: LancamentoLinha) => void;
+  /** Só para lançamentos conciliados. */
+  onDesfazerConciliacao?: (l: LancamentoLinha) => void;
   caixaDesabilitado?: boolean;
   className?: string;
 }) {
@@ -100,6 +108,12 @@ export function AcoesLancamento({
             <DropdownMenuItem onClick={() => onConciliar(l)}>
               <Link2 />
               Conciliar com Despezzas
+            </DropdownMenuItem>
+          )}
+          {onDesfazerConciliacao && l.conciliado && (
+            <DropdownMenuItem onClick={() => onDesfazerConciliacao(l)}>
+              <Unlink />
+              Desfazer conciliação
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>
