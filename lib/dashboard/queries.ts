@@ -78,14 +78,17 @@ export async function totaisDoMes(userId: string, am: AnoMes) {
   return out;
 }
 
-/** Despesas do mês por categoria: meta x lançado. */
-export async function despesasPorCategoria(userId: string, am: AnoMes) {
+/**
+ * Categorias do mês (receitas e despesas): meta x lançado, por competência e sem
+ * os "sem efeito". Só as que têm lançamento ou meta; maiores primeiro.
+ */
+export async function metasPorCategoria(userId: string, am: AnoMes) {
   const { inicio, fim } = intervaloDoMes(am);
   const [cats, lancado, metas] = await Promise.all([
     db
-      .select({ id: categoria.id, nome: categoria.nome })
+      .select({ id: categoria.id, nome: categoria.nome, tipo: categoria.tipo })
       .from(categoria)
-      .where(and(eq(categoria.userId, userId), eq(categoria.tipo, "despesa"))),
+      .where(eq(categoria.userId, userId)),
     db
       .select({ categoriaId: lancamento.categoriaId, total: sql<string>`sum(${lancamento.valorCentavos})` })
       .from(lancamento)
@@ -110,6 +113,15 @@ export async function despesasPorCategoria(userId: string, am: AnoMes) {
     .map((c) => ({ ...c, lancado: gasto.get(c.id) ?? 0, meta: meta.get(c.id) ?? 0 }))
     .filter((c) => c.lancado > 0 || c.meta > 0)
     .sort((a, b) => b.lancado - a.lancado || b.meta - a.meta);
+}
+
+export type MetaCategoria = Awaited<ReturnType<typeof metasPorCategoria>>[number];
+
+/** Despesas do mês por categoria: meta x lançado (usado pela API). */
+export async function despesasPorCategoria(userId: string, am: AnoMes) {
+  return (await metasPorCategoria(userId, am))
+    .filter((c) => c.tipo === "despesa")
+    .map(({ id, nome, lancado, meta }) => ({ id, nome, lancado, meta }));
 }
 
 /** Lançamentos ainda não pagos/recebidos até o fim do mês (inclui atrasados). */
