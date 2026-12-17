@@ -46,7 +46,9 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -54,9 +56,7 @@ import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -168,7 +168,13 @@ export function LancamentosView({
       if (!novo.delete(chave)) novo.add(chave);
       return novo;
     });
-  const [categoriaId, setCategoriaId] = useState(filtros.categoriaId);
+  const [categoriasFiltro, setCategoriasFiltro] = useState<string[]>(
+    filtros.categoriaIds,
+  );
+  const alternarCategoriaFiltro = (id: string) =>
+    setCategoriasFiltro((atual) =>
+      atual.includes(id) ? atual.filter((x) => x !== id) : [...atual, id],
+    );
   const [busca, setBusca] = useState(filtros.busca);
   const [tagsFiltro, setTagsFiltro] = useState<string[]>(filtros.tags);
 
@@ -180,14 +186,14 @@ export function LancamentosView({
       status,
       origem,
       agrupar,
-      categoriaId,
+      categoriaIds: categoriasFiltro,
       tags: tagsFiltro,
       busca: busca.trim(),
     });
     const nova = `?${params.toString().replaceAll("%2C", ",")}`;
     if (decodeURIComponent(nova) !== decodeURIComponent(window.location.search))
       window.history.replaceState(null, "", nova);
-  }, [tipo, status, origem, agrupar, categoriaId, tagsFiltro, busca]);
+  }, [tipo, status, origem, agrupar, categoriasFiltro, tagsFiltro, busca]);
   const [, startTransition] = useTransition();
   const grid = useRef<AgGridReact<LancamentoLinha>>(null);
   const [selecionadosIds, setSelecionadosIds] = useState<number[]>([]);
@@ -207,19 +213,20 @@ export function LancamentosView({
     () => categorias.filter((c) => tipo === "todos" || c.tipo === tipo),
     [categorias, tipo],
   );
-  const itensCategoria = useMemo(
-    () => ({
-      todas: "Todas as categorias",
-      ...Object.fromEntries(categorias.map((c) => [String(c.id), c.nome])),
-    }),
+  const nomeCategoria = useMemo(
+    () => new Map(categorias.map((c) => [String(c.id), c.nome])),
     [categorias],
   );
 
   function trocarTipo(novo: FiltroTipo) {
     setTipo(novo);
-    const atual = categorias.find((c) => String(c.id) === categoriaId);
-    if (atual && novo !== "todos" && atual.tipo !== novo)
-      setCategoriaId("todas");
+    // Categorias marcadas do outro tipo saem do filtro.
+    if (novo !== "todos")
+      setCategoriasFiltro((atual) =>
+        atual.filter(
+          (id) => categorias.find((c) => String(c.id) === id)?.tipo === novo,
+        ),
+      );
   }
 
   // Tags presentes nos lançamentos do mês (as do filtro continuam visíveis).
@@ -244,7 +251,8 @@ export function LancamentosView({
     return lancamentos.filter(
       (l) =>
         (origem === "todos" || l.importado === (origem === "importado")) &&
-        (categoriaId === "todas" || String(l.categoriaId) === categoriaId) &&
+        (!categoriasFiltro.length ||
+          categoriasFiltro.includes(String(l.categoriaId))) &&
         (!tagsFiltro.length || l.tags.some((t) => tagsFiltro.includes(t))) &&
         (!termo ||
           chaveTag(
@@ -253,7 +261,7 @@ export function LancamentosView({
             ),
           ).includes(termo)),
     );
-  }, [lancamentos, origem, categoriaId, tagsFiltro, busca]);
+  }, [lancamentos, origem, categoriasFiltro, tagsFiltro, busca]);
 
   const linhas = useMemo(
     () =>
@@ -671,34 +679,69 @@ export function LancamentosView({
             {todosRecolhidos ? "Expandir todos" : "Recolher todos"}
           </Button>
         )}
-        <Select
-          items={itensCategoria}
-          value={categoriaId}
-          onValueChange={(v) => setCategoriaId(String(v ?? "todas"))}
-        >
-          <SelectTrigger size="sm" className="w-52" aria-label="Categoria">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="todas">Todas as categorias</SelectItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="Categorias"
+                className={cn(
+                  "max-w-56",
+                  categoriasFiltro.length && "border-primary",
+                )}
+              >
+                <span className="truncate">
+                  {categoriasFiltro.length === 0
+                    ? "Todas as categorias"
+                    : categoriasFiltro.length === 1
+                      ? (nomeCategoria.get(categoriasFiltro[0]) ?? "1 categoria")
+                      : `${categoriasFiltro.length} categorias`}
+                </span>
+                <ChevronDown className="opacity-60" />
+              </Button>
+            }
+          />
+          <DropdownMenuContent className="max-h-96 w-60">
             {(["receita", "despesa"] as const).map((t) => {
-              const grupo = opcoesCategoria.filter((c) => c.tipo === t);
+              // As marcadas continuam visíveis mesmo fora do tipo escolhido.
+              const grupo = categorias.filter(
+                (c) =>
+                  c.tipo === t &&
+                  (opcoesCategoria.includes(c) ||
+                    categoriasFiltro.includes(String(c.id))),
+              );
               if (!grupo.length) return null;
               return (
-                <SelectGroup key={t}>
-                  <SelectLabel>
+                <DropdownMenuGroup key={t}>
+                  <DropdownMenuLabel>
                     {t === "receita" ? "Receitas" : "Despesas"}
-                  </SelectLabel>
+                  </DropdownMenuLabel>
                   {grupo.map((c) => (
-                    <SelectItem key={c.id} value={String(c.id)}>
+                    <DropdownMenuCheckboxItem
+                      key={c.id}
+                      checked={categoriasFiltro.includes(String(c.id))}
+                      onCheckedChange={() =>
+                        alternarCategoriaFiltro(String(c.id))
+                      }
+                      closeOnClick={false}
+                    >
                       {c.nome}
-                    </SelectItem>
+                    </DropdownMenuCheckboxItem>
                   ))}
-                </SelectGroup>
+                </DropdownMenuGroup>
               );
             })}
-          </SelectContent>
-        </Select>
+            {categoriasFiltro.length > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setCategoriasFiltro([])}>
+                  <X /> Limpar filtro de categorias
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <DropdownMenu>
           <DropdownMenuTrigger
             render={

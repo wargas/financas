@@ -13,7 +13,8 @@ export type FiltrosLancamentos = {
   origem: FiltroOrigem;
   /** Não é filtro, mas também fica na URL: a lista agrupada por categoria ou data. */
   agrupar: Agrupamento;
-  categoriaId: string;
+  /** Ids das categorias marcadas; vazio = todas. */
+  categoriaIds: string[];
   tags: string[];
   busca: string;
 };
@@ -23,7 +24,7 @@ export const FILTROS_PADRAO: FiltrosLancamentos = {
   status: "todos",
   origem: "todos",
   agrupar: "nenhum",
-  categoriaId: "todas",
+  categoriaIds: [],
   tags: [],
   busca: "",
 };
@@ -50,13 +51,14 @@ export function lerFiltros(params: URLSearchParams): FiltrosLancamentos {
   const status = params.get("status") as FiltroStatus;
   const origem = params.get("origem") as FiltroOrigem;
   const agrupar = params.get("agrupar") as Agrupamento;
-  const cat = params.get("cat");
   return {
     tipo: TIPOS.includes(tipo) ? tipo : "todos",
     status: STATUS.includes(status) ? status : "todos",
     origem: ORIGENS.includes(origem) ? origem : "todos",
     agrupar: AGRUPAMENTOS.includes(agrupar) ? agrupar : "nenhum",
-    categoriaId: cat && /^\d+$/.test(cat) ? cat : "todas",
+    categoriaIds: [
+      ...new Set(params.getAll("cat").filter((c) => /^\d+$/.test(c))),
+    ],
     tags: [...new Set(params.getAll("tag").filter(Boolean))],
     busca: params.get("q") ?? "",
   };
@@ -69,7 +71,7 @@ export function gravarFiltros(params: URLSearchParams, f: FiltrosLancamentos) {
   if (f.status !== "todos") params.set("status", f.status);
   if (f.origem !== "todos") params.set("origem", f.origem);
   if (f.agrupar !== "nenhum") params.set("agrupar", f.agrupar);
-  if (f.categoriaId !== "todas") params.set("cat", f.categoriaId);
+  for (const c of f.categoriaIds) params.append("cat", c);
   for (const t of f.tags) params.append("tag", t);
   if (f.busca) params.set("q", f.busca);
 }
