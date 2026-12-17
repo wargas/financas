@@ -42,8 +42,8 @@ async function Planejamento({ searchParams }: Pick<PageProps<"/planejamento">, "
       <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">
-            Clique em uma célula para editar a meta. Passe o mouse sobre um mês e use » para repetir
-            o valor nos meses seguintes.
+            Valores em R$. Clique em uma célula para editar a meta. Passe o mouse sobre um mês e use
+            » para repetir o valor nos meses seguintes.
           </p>
           <div className="flex items-center gap-2">
             <form action={copiarAno.bind(null, ano - 1, ano)}>

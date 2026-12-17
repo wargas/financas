@@ -11,6 +11,7 @@ import type {
   ValueFormatterParams,
 } from "ag-grid-community";
 import { DataGrid } from "@/components/data-grid";
+import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { EditorMoeda } from "@/components/editor-moeda";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,13 @@ type Linha = LinhaPlano & { total?: boolean };
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const formatar = (p: ValueFormatterParams<Linha, number>) =>
   p.value == null ? "" : brl.format(p.value);
+// Meses sem "R$" (o cabeçalho avisa), para os 12 caberem na tela.
+const numero = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const formatarMes = (p: ValueFormatterParams<Linha, number>) =>
+  p.value == null ? "" : numero.format(p.value);
 const soma = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
 
 function somarMeses(linhas: LinhaPlano[]) {
@@ -120,7 +128,7 @@ export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: Linha
       colId: "nome",
       headerName: "Categoria",
       pinned: celular ? null : "left",
-      width: celular ? 150 : 200,
+      width: 180,
       editable: editavel,
       valueGetter: (p) => p.data?.nome,
       valueSetter: (p) => {
@@ -133,17 +141,22 @@ export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: Linha
     {
       colId: "tipo",
       headerName: "Tipo",
-      width: 100,
+      width: 84,
       hide: celular,
+      headerClass: "!px-2",
       valueGetter: (p) => (p.data?.total ? "" : p.data?.tipo === "receita" ? "Receita" : "Despesa"),
-      cellClass: (p) => (p.data?.tipo === "receita" ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"),
+      cellClass: (p) =>
+        cn("!px-2", p.data?.tipo === "receita" ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"),
     },
     ...MESES.map<ColDef<Linha>>((nome, i) => ({
       colId: `m${i + 1}`,
       headerName: nome,
+      headerTooltip: `${nome}/${ano}, em R$`,
+      // Mantém o alinhamento à direita do tipo "rightAligned" com menos espaço.
+      headerClass: "ag-right-aligned-header !px-2",
       // Os meses dividem o espaço que sobrar; abaixo do mínimo, a grade rola.
       flex: 1,
-      minWidth: 118,
+      minWidth: 92,
       type: "rightAligned",
       editable: editavel,
       cellEditor: EditorMoeda,
@@ -154,16 +167,16 @@ export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: Linha
         p.data.meses = p.data.meses.map((x, j) => (j === i ? v : x));
         return true;
       },
-      valueFormatter: formatar,
-      cellClass: classeValor,
+      valueFormatter: formatarMes,
+      cellClass: (p) => ["!px-2", classeValor(p)].join(" "),
       cellRenderer: (p: ICellRendererParams<Linha, number>) => (
-        <div className="group/mes flex h-full items-center justify-end gap-1">
+        <div className="group/mes relative flex h-full items-center justify-end">
           {p.data && !p.data.total && i < 11 && (
             <button
               type="button"
               data-repetir
               title={`Repetir este valor de ${MESES[i + 1]} a Dez`}
-              className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover/mes:opacity-100"
+              className="absolute left-0 rounded bg-background p-0.5 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover/mes:opacity-100"
               onClick={() => repetirParaProximos(p.data!, i)}
             >
               <ChevronsRight className="size-3.5" />
@@ -181,7 +194,7 @@ export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: Linha
     {
       colId: "total",
       headerName: "Total do ano",
-      width: 150,
+      width: 168,
       pinned: celular ? null : "right",
       type: "rightAligned",
       valueGetter: (p) => (p.data ? soma(p.data.meses) : 0),
