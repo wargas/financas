@@ -273,22 +273,6 @@ export const mapeamentoDespezzas = mysqlTable(
 // Fluxo de caixa simples (uma conta só, independente dos lançamentos)
 // ---------------------------------------------------------------------------
 
-// Saldo inicial que era informado à mão para um mês (sempre dia 01), em centavos.
-// Não é mais usado: o saldo inicial é sempre o saldo final do mês anterior. A
-// tabela fica só para guardar os valores antigos.
-export const caixaSaldoInicial = mysqlTable(
-  "caixa_saldo_inicial",
-  {
-    id: int("id").autoincrement().primaryKey(),
-    userId: varchar("user_id", { length: 36 })
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    mes: date("mes", { mode: "string" }).notNull(), // YYYY-MM-01
-    valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull(),
-  },
-  (t) => [uniqueIndex("caixa_saldo_user_mes_uq").on(t.userId, t.mes)],
-);
-
 // Entrada ou saída do caixa.
 export const caixaMovimento = mysqlTable(
   "caixa_movimento",
