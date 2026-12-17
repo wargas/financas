@@ -11,6 +11,7 @@ import type {
   ValueFormatterParams,
 } from "ag-grid-community";
 import { DataGrid } from "@/components/data-grid";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { EditorMoeda } from "@/components/editor-moeda";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -112,12 +113,14 @@ export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: Linha
     return "";
   };
 
+  // No celular nada fica preso nas laterais: as colunas fixas já passariam da tela.
+  const celular = useIsMobile();
   const colunas: ColDef<Linha>[] = [
     {
       colId: "nome",
       headerName: "Categoria",
-      pinned: "left",
-      width: 220,
+      pinned: celular ? null : "left",
+      width: celular ? 150 : 200,
       editable: editavel,
       valueGetter: (p) => p.data?.nome,
       valueSetter: (p) => {
@@ -131,13 +134,16 @@ export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: Linha
       colId: "tipo",
       headerName: "Tipo",
       width: 100,
+      hide: celular,
       valueGetter: (p) => (p.data?.total ? "" : p.data?.tipo === "receita" ? "Receita" : "Despesa"),
       cellClass: (p) => (p.data?.tipo === "receita" ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"),
     },
     ...MESES.map<ColDef<Linha>>((nome, i) => ({
       colId: `m${i + 1}`,
       headerName: nome,
-      width: 120,
+      // Os meses dividem o espaço que sobrar; abaixo do mínimo, a grade rola.
+      flex: 1,
+      minWidth: 118,
       type: "rightAligned",
       editable: editavel,
       cellEditor: EditorMoeda,
@@ -175,8 +181,8 @@ export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: Linha
     {
       colId: "total",
       headerName: "Total do ano",
-      width: 140,
-      pinned: "right",
+      width: 150,
+      pinned: celular ? null : "right",
       type: "rightAligned",
       valueGetter: (p) => (p.data ? soma(p.data.meses) : 0),
       valueFormatter: formatar,
@@ -186,7 +192,7 @@ export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: Linha
       colId: "acoes",
       headerName: "",
       width: 56,
-      pinned: "right",
+      pinned: celular ? null : "right",
       sortable: false,
       cellRenderer: (p: ICellRendererParams<Linha>) =>
         p.data && !p.data.total ? (
@@ -207,6 +213,8 @@ export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: Linha
   return (
     <div className="flex flex-col gap-2">
       <DataGrid<Linha>
+        // Ocupa a altura da tela abaixo do cabeçalho e das instruções.
+        className="h-[calc(100svh-15rem)] min-h-80 md:h-[calc(100svh-11rem)]"
         rowData={linhas}
         pinnedBottomRowData={totais}
         columnDefs={colunas}
