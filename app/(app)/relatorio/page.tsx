@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
-import { PeriodoNav } from "@/components/periodo-nav";
+import { NavegacaoAno } from "@/components/relatorio/navegacao-ano";
 import { RelatorioView, type AbaRelatorio } from "@/components/relatorio/relatorio-view";
 import { hojeISO } from "@/lib/datas";
 import { relatorioMetas } from "@/lib/relatorio/queries";
@@ -32,11 +32,7 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/relatorio">, "searchP
   return (
     <>
       <PageHeader titulo="Relatório de metas">
-        <PeriodoNav
-          rotulo={String(ano)}
-          anterior={`/relatorio?ano=${ano - 1}`}
-          proximo={`/relatorio?ano=${ano + 1}`}
-        />
+        <NavegacaoAno ano={ano} />
       </PageHeader>
       <main className="flex flex-1 flex-col p-4 md:p-6">
         <RelatorioView key={ano} dados={dados} abaInicial={abaInicial} />
