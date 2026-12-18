@@ -4,7 +4,14 @@ import { randomUUID } from "node:crypto";
 import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { categoria, lancamento, lancamentoExterno, lancamentoTag, tag } from "@/lib/db/schema";
+import {
+  categoria,
+  FORMAS_PAGAMENTO,
+  lancamento,
+  lancamentoExterno,
+  lancamentoTag,
+  tag,
+} from "@/lib/db/schema";
 import { categoriaDoUsuario } from "@/lib/categorias/guard";
 import {
   competenciaDe,
@@ -37,6 +44,7 @@ const schema = z
     observacao: z.string().trim().max(2000).optional(),
     aplicarNaSerie: z.boolean().optional(),
     semEfeito: z.boolean().optional(),
+    formaPagamento: z.enum(FORMAS_PAGAMENTO).optional(),
     tags: z
       .array(z.string())
       .max(50)
@@ -133,6 +141,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
           competencia,
           pago: d.pago,
           semEfeito: d.semEfeito ?? atual.semEfeito,
+          formaPagamento: d.formaPagamento ?? atual.formaPagamento,
           observacao,
         })
         .where(eq(lancamento.id, atual.id));
@@ -153,6 +162,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
             valorCentavos,
             observacao,
             semEfeito: d.semEfeito ?? atual.semEfeito,
+            formaPagamento: d.formaPagamento ?? atual.formaPagamento,
             competencia: sql`date_add(date_format(${lancamento.data}, '%Y-%m-01'), interval ${deslocamento} month)`,
           })
           .where(daSerie);
@@ -178,6 +188,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
           totalParcelas: total,
           pago: i === 0 ? d.pago : false, // "já pago" vale só para a primeira parcela
           semEfeito: d.semEfeito ?? false,
+          formaPagamento: d.formaPagamento ?? "a_vista",
           observacao,
         })),
       );
@@ -208,6 +219,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
           competencia,
           pago: d.pago,
           semEfeito: d.semEfeito ?? false,
+          formaPagamento: d.formaPagamento ?? "a_vista",
           observacao,
         })
         .$returningId();

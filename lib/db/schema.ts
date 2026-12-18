@@ -121,6 +121,9 @@ export type TipoCategoria = Categoria["tipo"];
 // Lançamentos (receitas e despesas efetivas)
 // ---------------------------------------------------------------------------
 
+export const FORMAS_PAGAMENTO = ["a_vista", "cartao"] as const;
+export type FormaPagamento = (typeof FORMAS_PAGAMENTO)[number];
+
 export const lancamento = mysqlTable(
   "lancamento",
   {
@@ -145,6 +148,10 @@ export const lancamento = mysqlTable(
     pago: boolean("pago").notNull().default(false),
     // Sem efeito: o lançamento fica registrado com o valor, mas não entra em nenhum total.
     semEfeito: boolean("sem_efeito").notNull().default(false),
+    // Como foi pago: à vista (conta, dinheiro, Pix…) ou no cartão de crédito.
+    formaPagamento: mysqlEnum("forma_pagamento", FORMAS_PAGAMENTO)
+      .notNull()
+      .default("a_vista"),
     observacao: text("observacao"),
     // Origem externa (ex.: "despezzas:<id>:<data>"), evita importar o mesmo item duas vezes.
     externoId: varchar("externo_id", { length: 120 }),

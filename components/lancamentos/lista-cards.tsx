@@ -9,6 +9,7 @@ import {
 } from "@/components/lancamentos/acoes-lancamento";
 import { formatarCompetencia, formatarData } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
+import { FORMAS_PAGAMENTO_ROTULO } from "@/lib/lancamentos/tipos";
 import type { GrupoLancamentos } from "@/lib/lancamentos/agrupar";
 import type { LancamentoLinha } from "@/lib/lancamentos/tipos";
 import { CabecalhoGrupo } from "./cabecalho-grupo";
@@ -113,7 +114,8 @@ export function ListaCards({
               </span>
             </span>
             <span className="text-xs text-muted-foreground">
-              {l.categoriaNome} · {formatarData(l.data)}
+              {l.categoriaNome} · {formatarData(l.data)} ·{" "}
+              {FORMAS_PAGAMENTO_ROTULO[l.formaPagamento]}
               {mostrarCompetencia &&
                 ` · comp. ${formatarCompetencia(l.competencia)}`}
             </span>

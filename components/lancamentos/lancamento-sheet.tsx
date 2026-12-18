@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { Landmark, Loader2, Repeat } from "lucide-react";
+import { Banknote, CreditCard, Landmark, Loader2, Repeat } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -29,9 +29,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { competenciaDe, deslocamentoCompetencia, formatarCompetencia } from "@/lib/datas";
 import type { OpcaoCategoria } from "@/lib/categorias/tipos";
-import type { TipoCategoria } from "@/lib/db/schema";
+import type { FormaPagamento, TipoCategoria } from "@/lib/db/schema";
 import { excluirLancamento, salvarLancamento } from "@/lib/lancamentos/actions";
-import type { LancamentoLinha } from "@/lib/lancamentos/tipos";
+import {
+  FORMAS_PAGAMENTO_ROTULO,
+  OPCOES_FORMA_PAGAMENTO,
+  type LancamentoLinha,
+} from "@/lib/lancamentos/tipos";
 import { useAdicionarAoCaixa } from "./use-adicionar-caixa";
 
 /** `undefined` = fechado; objeto sem id = novo lançamento (com padrões opcionais). */
@@ -104,6 +108,7 @@ function Formulario({
   const [meses, setMeses] = useState("12");
   const [pago, setPago] = useState(inicial.pago ?? false);
   const [semEfeito, setSemEfeito] = useState(inicial.semEfeito ?? false);
+  const [formaPagamento, setFormaPagamento] = useState<FormaPagamento>(inicial.formaPagamento ?? "a_vista");
   const [observacao, setObservacao] = useState(inicial.observacao ?? "");
   const [tags, setTags] = useState<string[]>(inicial.tags ?? []);
   const [aplicarNaSerie, setAplicarNaSerie] = useState(false);
@@ -149,6 +154,7 @@ function Formulario({
         meses: recorrente && !editando ? Number(meses) : undefined,
         pago,
         semEfeito,
+        formaPagamento,
         observacao,
         tags,
         aplicarNaSerie: daSerie && aplicarNaSerie,
@@ -294,6 +300,28 @@ function Formulario({
           )}
         </div>
 
+        <div className="grid gap-2">
+          <Label id="l-forma">{tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"}</Label>
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="radiogroup" aria-labelledby="l-forma">
+            {OPCOES_FORMA_PAGAMENTO.map((f) => (
+              <button
+                key={f}
+                type="button"
+                role="radio"
+                aria-checked={formaPagamento === f}
+                onClick={() => setFormaPagamento(f)}
+                className={cn(
+                  "flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm font-medium text-muted-foreground transition-colors",
+                  formaPagamento === f && "bg-background text-foreground shadow-sm",
+                )}
+              >
+                {f === "cartao" ? <CreditCard className="size-4" /> : <Banknote className="size-4" />}
+                {FORMAS_PAGAMENTO_ROTULO[f]}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="flex items-center justify-between rounded-lg border p-3">
           <div className="grid gap-0.5">
             <Label htmlFor="l-pago">{tipo === "receita" ? "Já foi recebido" : "Já foi pago"}</Label>
@@ -332,7 +360,7 @@ function Formulario({
           <label className="flex items-start gap-2 text-sm">
             <Checkbox checked={aplicarNaSerie} onCheckedChange={(v) => setAplicarNaSerie(v === true)} className="mt-0.5" />
             <span>
-              Aplicar descrição, categoria, valor, competência, observação, tags e “sem efeito” também às próximas parcelas
+              Aplicar descrição, categoria, valor, competência, forma de pagamento, observação, tags e “sem efeito” também às próximas parcelas
               <span className="block text-xs text-muted-foreground">
                 Datas e status de pagamento não mudam; a competência mantém a mesma distância da data.
               </span>

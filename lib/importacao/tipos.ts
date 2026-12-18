@@ -1,4 +1,4 @@
-import type { TipoCategoria } from "@/lib/db/schema";
+import type { FormaPagamento, TipoCategoria } from "@/lib/db/schema";
 
 export type NaturezaItem = "normal" | "transferencia" | "fatura" | "saldo_anterior";
 
@@ -20,6 +20,8 @@ export type ItemImportacao = {
   tipo: TipoCategoria;
   pago: boolean;
   origem: string | null; // conta ou cartão
+  /** Cartão de crédito ou à vista (conta), conforme a origem no Despezzas. */
+  formaPagamento: FormaPagamento;
   parcela: string | null; // "3/10"
   despezzasCategoriaId: string | null;
   despezzasCategoria: string | null;
@@ -85,6 +87,7 @@ export type CandidatoConciliacao = {
   data: string;
   valor: number;
   origem: string | null;
+  formaPagamento: FormaPagamento;
   pago: boolean;
   /** "3/10" quando é uma parcela. */
   parcela: string | null;

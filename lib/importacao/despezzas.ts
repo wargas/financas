@@ -127,6 +127,7 @@ function paraItem(t: DespezzasTransacao, compra: CompraParcelada | null): ItemBa
     // Compras no cartão são sempre pagas (quem tem ciclo de pagamento é a fatura).
     pago: t.paid || !!t.credit_card,
     origem: t.credit_card?.name ?? t.account?.name ?? null,
+    formaPagamento: t.credit_card ? "cartao" : "a_vista",
     parcela: t.installments > 1 && t.installment_number ? `${t.installment_number}/${t.installments}` : null,
     despezzasCategoriaId: t.category?.id ?? t.category_id,
     despezzasCategoria: t.category?.name ?? null,

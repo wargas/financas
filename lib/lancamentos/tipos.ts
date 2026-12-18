@@ -1,4 +1,4 @@
-import type { TipoCategoria } from "@/lib/db/schema";
+import type { FormaPagamento, TipoCategoria } from "@/lib/db/schema";
 
 export type LancamentoLinha = {
   id: number;
@@ -15,6 +15,7 @@ export type LancamentoLinha = {
   totalParcelas: number | null;
   pago: boolean;
   semEfeito: boolean; // registrado, mas fora de todos os totais
+  formaPagamento: FormaPagamento;
   /** Veio da importação do Despezzas (tem externo_id). */
   importado: boolean;
   /** Cadastrado à mão e conciliado com um item do Despezzas (pode ser desfeito). */
@@ -34,9 +35,16 @@ export type LancamentoInput = {
   meses?: number; // só na criação de recorrente: quantidade de parcelas mensais
   pago: boolean;
   semEfeito?: boolean; // ausente = mantém (na edição) / falso (na criação)
+  formaPagamento?: FormaPagamento; // ausente = mantém (na edição) / à vista (na criação)
   observacao?: string;
   aplicarNaSerie?: boolean; // edição: aplicar às próximas parcelas da série
   tags?: string[]; // ausente = mantém as tags atuais (na edição)
+};
+
+export const OPCOES_FORMA_PAGAMENTO: FormaPagamento[] = ["a_vista", "cartao"];
+export const FORMAS_PAGAMENTO_ROTULO: Record<FormaPagamento, string> = {
+  a_vista: "À vista",
+  cartao: "Cartão",
 };
 
 export const TAG_MAX_CARACTERES = 40;

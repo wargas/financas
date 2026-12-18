@@ -20,6 +20,7 @@ export const colunasLancamento = {
   totalParcelas: lancamento.totalParcelas,
   pago: lancamento.pago,
   semEfeito: lancamento.semEfeito,
+  formaPagamento: lancamento.formaPagamento,
   externoId: lancamento.externoId,
   conciliado: lancamento.conciliado,
   observacao: lancamento.observacao,
