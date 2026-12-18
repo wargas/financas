@@ -567,13 +567,18 @@ export function LancamentosView({
     {
       field: "valor",
       headerName: "Valor",
-      width: 140,
+      width: 180,
       type: "rightAligned",
       valueFormatter: (p) =>
         p.data
           ? `${p.data.tipo === "receita" ? "+" : "−"} ${formatarBRL(p.value ?? 0)}`
           : "",
-      cellClass: (p) => cn("tabular-nums", p.data?.semEfeito && "line-through"),
+      // cellClass próprio substitui a classe do type "rightAligned"; repete aqui.
+      cellClass: (p) =>
+        cn(
+          "ag-right-aligned-cell tabular-nums",
+          p.data?.semEfeito && "line-through",
+        ),
     },
     {
       colId: "acoes",
@@ -695,7 +700,8 @@ export function LancamentosView({
                   {categoriasFiltro.length === 0
                     ? "Todas as categorias"
                     : categoriasFiltro.length === 1
-                      ? (nomeCategoria.get(categoriasFiltro[0]) ?? "1 categoria")
+                      ? (nomeCategoria.get(categoriasFiltro[0]) ??
+                        "1 categoria")
                       : `${categoriasFiltro.length} categorias`}
                 </span>
                 <ChevronDown className="opacity-60" />
