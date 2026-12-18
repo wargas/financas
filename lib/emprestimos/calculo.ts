@@ -303,3 +303,41 @@ const pct = new Intl.NumberFormat("pt-BR", {
 
 /** 0.0199 → "1,99%". */
 export const formatarTaxa = (fracao: number) => `${pct.format(fracao * 100)}%`;
+
+/** "YYYY-MM" do mês em que o empréstimo começa a dever: a contratação ou, sem ela, um mês antes da 1ª parcela. */
+export function mesInicial(e: DadosEmprestimo) {
+  if (!e.primeiraParcela) return null;
+  return (e.contratacao ?? vencimento(e.primeiraParcela, -1)).slice(0, 7);
+}
+
+/**
+ * Saldo devedor no fim de cada mês do `ano` (jan…dez), pela tabela do contrato:
+ * o saldo depois das parcelas que vencem até o fim do mês (antes da 1ª, o valor
+ * contratado). null antes do empréstimo começar, depois do mês da quitação e
+ * sem a data da 1ª parcela.
+ */
+export function saldoPorMes(
+  e: DadosEmprestimo,
+  ano: number,
+): (number | null)[] {
+  const inicio = mesInicial(e);
+  if (!inicio) return Array(12).fill(null);
+  // As marcações não mudam o saldo da tabela; só o vencimento importa aqui.
+  const linhas = tabelaParcelas({ ...e, marcacoes: {} }, `${ano}-12-31`);
+  const fim = linhas.at(-1)!.vencimento!.slice(0, 7);
+  return Array.from({ length: 12 }, (_, i) => {
+    const mes = `${ano}-${String(i + 1).padStart(2, "0")}`;
+    if (mes < inicio || mes > fim) return null;
+    // "YYYY-MM-31" fica depois de qualquer dia do mês na comparação de texto.
+    const vencidas = linhas.filter((l) => l.vencimento! <= `${mes}-31`);
+    return vencidas.at(-1)?.saldo ?? e.valor;
+  });
+}
+
+/** Anos em que o empréstimo tem saldo devedor (do início ao mês da última parcela). */
+export function anosDoEmprestimo(e: DadosEmprestimo) {
+  const inicio = mesInicial(e);
+  if (!inicio) return null;
+  const ultima = vencimento(e.primeiraParcela!, e.prazo - 1);
+  return { de: Number(inicio.slice(0, 4)), ate: Number(ultima.slice(0, 4)) };
+}
