@@ -20,6 +20,10 @@ export type CartaoFatura = {
   diaVencimento: number;
   /** Primeiro mês (YYYY-MM) com dados: a primeira importação do banco ou a criação do cartão. */
   desde: string;
+  /** Limite total e disponível, em reais (null se o Despezzas não informar). Ausentes em dados guardados antes de existirem. */
+  limite?: number | null;
+  disponivel?: number | null;
+  ilimitado?: boolean;
 };
 
 export type StatusFatura = "OPEN" | "LATE" | "CLOSED" | "PAID" | "FUTURE";
@@ -48,6 +52,9 @@ async function consultarCartoes(
     closing_date: string;
     expiring_date: string;
     createdAt: string;
+    limit?: number | null;
+    available_limit?: number | null;
+    is_unlimited?: boolean;
     connection?: {
       bank_name?: string | null;
       import_date?: string | null;
@@ -68,6 +75,11 @@ async function consultarCartoes(
           diaFechamento: Number(c.closing_date),
           diaVencimento: Number(c.expiring_date),
           desde: (c.connection?.import_date ?? c.createdAt).slice(0, 7),
+          // O Despezzas manda os limites em centavos, como as faturas.
+          limite: c.limit != null ? c.limit / 100 : null,
+          disponivel:
+            c.available_limit != null ? c.available_limit / 100 : null,
+          ilimitado: c.is_unlimited ?? false,
         }))
         .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
     };
