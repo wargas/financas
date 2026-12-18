@@ -1,17 +1,20 @@
 import type { Agrupamento } from "./agrupar";
+import type { FormaPagamento } from "@/lib/db/schema";
 import type { VisaoMes } from "./tipos";
 
 export type FiltroTipo = "todos" | "receita" | "despesa";
 export type FiltroStatus = "todos" | "pendente" | "pago" | "sem_efeito";
 /** Importados do Despezzas (inclui os conciliados) ou cadastrados à mão. */
 export type FiltroOrigem = "todos" | "importado" | "manual";
+export type FiltroPagamento = "todos" | FormaPagamento;
 
 /** Filtros da lista de lançamentos; ficam na URL para valer ao trocar de mês ou de visão. */
 export type FiltrosLancamentos = {
   tipo: FiltroTipo;
   status: FiltroStatus;
   origem: FiltroOrigem;
-  /** Não é filtro, mas também fica na URL: a lista agrupada por categoria ou data. */
+  pagamento: FiltroPagamento;
+  /** Não é filtro, mas também fica na URL: a lista agrupada (categoria, data, tipo ou pagamento). */
   agrupar: Agrupamento;
   /** Ids das categorias marcadas; vazio = todas. */
   categoriaIds: string[];
@@ -23,6 +26,7 @@ export const FILTROS_PADRAO: FiltrosLancamentos = {
   tipo: "todos",
   status: "todos",
   origem: "todos",
+  pagamento: "todos",
   agrupar: "nenhum",
   categoriaIds: [],
   tags: [],
@@ -34,6 +38,7 @@ const PARAMS_FILTRO = [
   "tipo",
   "status",
   "origem",
+  "pagamento",
   "agrupar",
   "cat",
   "tag",
@@ -43,18 +48,21 @@ const PARAMS_FILTRO = [
 const TIPOS: FiltroTipo[] = ["receita", "despesa"];
 const STATUS: FiltroStatus[] = ["pendente", "pago", "sem_efeito"];
 const ORIGENS: FiltroOrigem[] = ["importado", "manual"];
-const AGRUPAMENTOS: Agrupamento[] = ["categoria", "data"];
+const PAGAMENTOS: FiltroPagamento[] = ["a_vista", "cartao"];
+const AGRUPAMENTOS: Agrupamento[] = ["categoria", "data", "tipo", "pagamento"];
 
 /** Lê os filtros da URL, ignorando valores inválidos. */
 export function lerFiltros(params: URLSearchParams): FiltrosLancamentos {
   const tipo = params.get("tipo") as FiltroTipo;
   const status = params.get("status") as FiltroStatus;
   const origem = params.get("origem") as FiltroOrigem;
+  const pagamento = params.get("pagamento") as FiltroPagamento;
   const agrupar = params.get("agrupar") as Agrupamento;
   return {
     tipo: TIPOS.includes(tipo) ? tipo : "todos",
     status: STATUS.includes(status) ? status : "todos",
     origem: ORIGENS.includes(origem) ? origem : "todos",
+    pagamento: PAGAMENTOS.includes(pagamento) ? pagamento : "todos",
     agrupar: AGRUPAMENTOS.includes(agrupar) ? agrupar : "nenhum",
     categoriaIds: [
       ...new Set(params.getAll("cat").filter((c) => /^\d+$/.test(c))),
@@ -70,6 +78,7 @@ export function gravarFiltros(params: URLSearchParams, f: FiltrosLancamentos) {
   if (f.tipo !== "todos") params.set("tipo", f.tipo);
   if (f.status !== "todos") params.set("status", f.status);
   if (f.origem !== "todos") params.set("origem", f.origem);
+  if (f.pagamento !== "todos") params.set("pagamento", f.pagamento);
   if (f.agrupar !== "nenhum") params.set("agrupar", f.agrupar);
   for (const c of f.categoriaIds) params.append("cat", c);
   for (const t of f.tags) params.append("tag", t);

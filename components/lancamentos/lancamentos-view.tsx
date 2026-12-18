@@ -7,6 +7,9 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   CircleSlash,
+  Banknote,
+  CreditCard,
+  Group,
   Loader2,
   Plus,
   CloudDownload,
@@ -34,6 +37,7 @@ import { ConciliarDialog } from "@/components/lancamentos/conciliar-dialog";
 import { CabecalhoGrupo } from "@/components/lancamentos/cabecalho-grupo";
 import type { MetaDoPeriodo } from "@/lib/planejamento/tipos";
 import {
+  AGRUPAMENTOS_ROTULO,
   agruparLancamentos,
   chaveGrupo,
   type Agrupamento,
@@ -72,6 +76,7 @@ import {
 } from "@/lib/lancamentos/actions";
 import {
   chaveTag,
+  FORMAS_PAGAMENTO_ROTULO,
   TAG_MAX_CARACTERES,
   type LancamentoLinha,
   type VisaoMes,
@@ -79,6 +84,7 @@ import {
 import {
   gravarFiltros,
   type FiltroOrigem,
+  type FiltroPagamento,
   type FiltroStatus,
   type FiltroTipo,
   type FiltrosLancamentos,
@@ -160,6 +166,9 @@ export function LancamentosView({
   const [tipo, setTipo] = useState<FiltroTipo>(filtros.tipo);
   const [status, setStatus] = useState<FiltroStatus>(filtros.status);
   const [origem, setOrigem] = useState<FiltroOrigem>(filtros.origem);
+  const [pagamento, setPagamento] = useState<FiltroPagamento>(
+    filtros.pagamento,
+  );
   const [agrupar, setAgrupar] = useState<Agrupamento>(filtros.agrupar);
   const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set());
   const alternarGrupo = (chave: string) =>
@@ -185,6 +194,7 @@ export function LancamentosView({
       tipo,
       status,
       origem,
+      pagamento,
       agrupar,
       categoriaIds: categoriasFiltro,
       tags: tagsFiltro,
@@ -193,7 +203,16 @@ export function LancamentosView({
     const nova = `?${params.toString().replaceAll("%2C", ",")}`;
     if (decodeURIComponent(nova) !== decodeURIComponent(window.location.search))
       window.history.replaceState(null, "", nova);
-  }, [tipo, status, origem, agrupar, categoriasFiltro, tagsFiltro, busca]);
+  }, [
+    tipo,
+    status,
+    origem,
+    pagamento,
+    agrupar,
+    categoriasFiltro,
+    tagsFiltro,
+    busca,
+  ]);
   const [, startTransition] = useTransition();
   const grid = useRef<AgGridReact<LancamentoLinha>>(null);
   const [selecionadosIds, setSelecionadosIds] = useState<number[]>([]);
@@ -243,7 +262,7 @@ export function LancamentosView({
       atual.includes(t) ? atual.filter((x) => x !== t) : [...atual, t],
     );
 
-  // Filtros de origem, categoria, tags e busca valem também para os totais; tipo/status só para a lista.
+  // Filtros de origem, pagamento, categoria, tags e busca valem também para os totais; tipo/status só para a lista.
   // Com várias tags, mostra o que tiver qualquer uma delas.
   const daCategoria = useMemo(() => {
     // Busca sem diferenciar maiúsculas nem acentos, em descrição, categoria, observação e tags.
@@ -251,6 +270,7 @@ export function LancamentosView({
     return lancamentos.filter(
       (l) =>
         (origem === "todos" || l.importado === (origem === "importado")) &&
+        (pagamento === "todos" || l.formaPagamento === pagamento) &&
         (!categoriasFiltro.length ||
           categoriasFiltro.includes(String(l.categoriaId))) &&
         (!tagsFiltro.length || l.tags.some((t) => tagsFiltro.includes(t))) &&
@@ -261,7 +281,7 @@ export function LancamentosView({
             ),
           ).includes(termo)),
     );
-  }, [lancamentos, origem, categoriasFiltro, tagsFiltro, busca]);
+  }, [lancamentos, origem, pagamento, categoriasFiltro, tagsFiltro, busca]);
 
   const linhas = useMemo(
     () =>
@@ -561,8 +581,30 @@ export function LancamentosView({
     {
       field: "tipo",
       headerName: "Tipo",
-      width: 95,
+      headerTooltip: "Tipo e forma de pagamento (cartão ou à vista)",
+      width: 120,
       valueFormatter: (p) => (p.value === "receita" ? "Receita" : "Despesa"),
+      // Ao lado do tipo, o ícone da forma de pagamento (uma coluna a mais não cabe na tela).
+      cellRenderer: (p: ICellRendererParams<LancamentoLinha>) => {
+        if (!p.data) return null;
+        const cartao = p.data.formaPagamento === "cartao";
+        const Icone = cartao ? CreditCard : Banknote;
+        const forma = FORMAS_PAGAMENTO_ROTULO[p.data.formaPagamento];
+        return (
+          <span className="inline-flex items-center gap-2">
+            {p.valueFormatted}
+            <span title={forma} className="inline-flex">
+              <Icone
+                className={cn(
+                  "size-4",
+                  cartao ? "text-foreground" : "text-muted-foreground",
+                )}
+                aria-label={forma}
+              />
+            </span>
+          </span>
+        );
+      },
     },
     {
       field: "valor",
@@ -659,15 +701,32 @@ export function LancamentosView({
           ]}
         />
         <Segmentos
-          rotulo="Agrupar"
-          valor={agrupar}
-          onChange={setAgrupar}
+          rotulo="Forma de pagamento"
+          valor={pagamento}
+          onChange={setPagamento}
           opcoes={[
-            ["nenhum", "Sem grupos"],
-            ["categoria", "Por categoria"],
-            ["data", "Por data"],
+            ["todos", "Todos"],
+            ["a_vista", "À vista"],
+            ["cartao", "Cartão"],
           ]}
         />
+        <Select
+          items={AGRUPAMENTOS_ROTULO}
+          value={agrupar}
+          onValueChange={(v) => v && setAgrupar(v as Agrupamento)}
+        >
+          <SelectTrigger size="sm" aria-label="Agrupar" className="gap-1.5">
+            <Group className="size-4 text-muted-foreground" />
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(AGRUPAMENTOS_ROTULO) as Agrupamento[]).map((a) => (
+              <SelectItem key={a} value={a}>
+                {AGRUPAMENTOS_ROTULO[a]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {grupos && grupos.length > 0 && (
           <Button
             variant="ghost"
