@@ -29,6 +29,8 @@ export type ItemImportacao = {
   /** Em parcelas: a compra inteira, para importar à vista na data da compra (competência). */
   compra: CompraParcelada | null;
   jaImportado: boolean;
+  /** Marcado "sem efeito": não é para importar e fica escondido na lista. */
+  semEfeito: boolean;
   /** A compra desta parcela já foi importada à vista. */
   importadoAVista: boolean;
   /** Alguma parcela desta compra já foi importada sozinha: à vista duplicaria o valor. */

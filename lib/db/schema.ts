@@ -245,6 +245,21 @@ export const duplicadoIgnorado = mysqlTable(
   ],
 );
 
+// Transações do Despezzas marcadas "sem efeito" na importação: ficam escondidas
+// nas próximas consultas (a chave é a mesma do externo_id do lançamento).
+export const despezzasSemEfeito = mysqlTable(
+  "despezzas_sem_efeito",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    chave: varchar("chave", { length: 120 }).notNull(),
+    createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("despezzas_sem_efeito_uq").on(t.userId, t.chave)],
+);
+
 // Respostas guardadas da API do Despezzas (ex.: faturas), atualizadas só quando o
 // usuário pede. As credenciais do Despezzas são globais, então o cache também é.
 export const despezzasCache = mysqlTable(

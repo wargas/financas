@@ -1,7 +1,7 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { mapeamentoDespezzas } from "@/lib/db/schema";
+import { despezzasSemEfeito, mapeamentoDespezzas } from "@/lib/db/schema";
 import type { OpcaoCategoria } from "@/lib/categorias/tipos";
 import { buscarTransacoes, type DespezzasTransacao } from "@/lib/despezzas";
 import { somarMesesISO } from "@/lib/datas";
@@ -22,7 +22,7 @@ const tituloDaCompra = (titulo: string) =>
 
 type ItemBase = Omit<
   ItemImportacao,
-  "jaImportado" | "importadoAVista" | "parcelaJaImportada" | "categoriaSugerida" | "conciliaveis"
+  "jaImportado" | "semEfeito" | "importadoAVista" | "parcelaJaImportada" | "categoriaSugerida" | "conciliaveis"
 >;
 
 const ehParcela = (t: DespezzasTransacao) =>
@@ -157,12 +157,17 @@ export async function itensParaImportar(
   const itens = await montarItens(userId, transacoes);
   if (!itens.length) return [];
 
-  const [jaImportados, mapeamentos] = await Promise.all([
+  const [jaImportados, mapeamentos, semEfeito] = await Promise.all([
     chavesJaImportadas(userId, itens.flatMap(chavesRelacionadas)),
     db
       .select({ de: mapeamentoDespezzas.despezzasCategoriaId, para: mapeamentoDespezzas.categoriaId })
       .from(mapeamentoDespezzas)
       .where(eq(mapeamentoDespezzas.userId, userId)),
+    db
+      .select({ chave: despezzasSemEfeito.chave })
+      .from(despezzasSemEfeito)
+      .where(and(eq(despezzasSemEfeito.userId, userId), inArray(despezzasSemEfeito.chave, itens.map((i) => i.chave))))
+      .then((r) => new Set(r.map((x) => x.chave))),
   ]);
   const vinculo = new Map(mapeamentos.map((m) => [m.de, m.para]));
   const porNome = new Map(categorias.map((c) => [`${c.tipo}:${normalizar(c.nome)}`, c.id]));
@@ -178,6 +183,7 @@ export async function itensParaImportar(
     return {
       ...i,
       jaImportado: jaImportados.has(i.chave) || importadoAVista,
+      semEfeito: semEfeito.has(i.chave),
       importadoAVista,
       parcelaJaImportada: !!i.compra?.chavesParcelas.some((c) => jaImportados.has(c)),
       categoriaSugerida: sugerida,

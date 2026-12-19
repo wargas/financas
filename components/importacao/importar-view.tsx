@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDownToLine, Download, Eye, EyeOff, Link2 } from "lucide-react";
+import { ArrowDownToLine, Ban, Download, Eye, EyeOff, Link2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import type { AgGridReact } from "ag-grid-react";
 import type {
@@ -21,7 +21,7 @@ import type { OpcaoCategoria } from "@/lib/categorias/tipos";
 import { competenciaDe, formatarCompetencia, formatarData } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { importarDoDespezzas } from "@/lib/importacao/actions";
+import { importarDoDespezzas, marcarSemEfeito } from "@/lib/importacao/actions";
 import type { ConsultaImportacao, ItemImportacao } from "@/lib/importacao/tipos";
 
 /**
@@ -115,6 +115,12 @@ function useNoCaixa() {
   return [valor, definir] as const;
 }
 
+/** Já importada ou marcada sem efeito: não entra na importação nem se edita. */
+const inativa = (l: Linha) => l.jaImportado || l.semEfeito;
+
+/** Parcela a partir da 2ª ("3/10"): a compra entra pela 1ª, então essas não aparecem. */
+const parcelaSeguinte = (i: ItemImportacao) => Number(i.parcela?.split("/")[0]) > 1;
+
 export function ImportarView({
   consulta,
   itens,
@@ -125,9 +131,10 @@ export function ImportarView({
   categorias: OpcaoCategoria[];
 }) {
   const grid = useRef<AgGridReact<Linha>>(null);
+  const parcelasOcultas = useMemo(() => itens.filter(parcelaSeguinte).length, [itens]);
   const [linhas, setLinhas] = useState<Linha[]>(() =>
     // Parcelas vêm marcadas "à vista" (controle por competência); dá para desmarcar por linha.
-    itens.map((i) => ({ ...i, categoriaId: i.categoriaSugerida, aVista: !!i.compra && !i.parcelaJaImportada, deslocamento: 0, noCaixa: null })),
+    itens.filter((i) => !parcelaSeguinte(i)).map((i) => ({ ...i, categoriaId: i.categoriaSugerida, aVista: !!i.compra && !i.parcelaJaImportada, deslocamento: 0, noCaixa: null })),
   );
   const [chavesSelecionadas, setChavesSelecionadas] = useState<Set<string>>(new Set());
   const selecionados = chavesSelecionadas.size;
@@ -153,11 +160,37 @@ export function ImportarView({
   const [conciliando, setConciliando] = useState<Linha | null>(null);
   // Já importados (e conciliados) ficam escondidos; o botão no topo mostra de novo.
   const [mostrarImportados, setMostrarImportados] = useState(false);
+  // Marcados "sem efeito" também: não aparecem até pedir.
+  const [mostrarSemEfeito, setMostrarSemEfeito] = useState(false);
   const visiveis = useMemo(
-    () => (mostrarImportados ? linhas : linhas.filter((l) => !l.jaImportado)),
-    [linhas, mostrarImportados],
+    () =>
+      linhas.filter(
+        (l) => (mostrarImportados || !l.jaImportado) && (mostrarSemEfeito || !l.semEfeito),
+      ),
+    [linhas, mostrarImportados, mostrarSemEfeito],
   );
-  const temConciliaveis = linhas.some((l) => !l.jaImportado && l.conciliaveis.length > 0);
+  const qtdSemEfeito = linhas.filter((l) => l.semEfeito).length;
+
+  /** Marca ou desmarca "sem efeito" no Despezzas: guardado para as próximas consultas. */
+  function definirSemEfeito(chaves: string[], semEfeito: boolean) {
+    startTransition(async () => {
+      const r = await marcarSemEfeito(chaves, semEfeito);
+      if (!r.ok) return void toast.error(r.erro);
+      const alvo = new Set(chaves);
+      setLinhas((prev) => prev.map((l) => (alvo.has(l.chave) ? { ...l, semEfeito } : l)));
+      const n = chaves.length;
+      if (semEfeito)
+        toast.success(
+          n === 1 ? "1 lançamento marcado sem efeito" : `${n} lançamentos marcados sem efeito`,
+          {
+            description: "Fica escondido nas próximas consultas.",
+            action: { label: "Desfazer", onClick: () => definirSemEfeito(chaves, false) },
+          },
+        );
+      else toast.success(n === 1 ? "1 lançamento voltou para a lista" : `${n} lançamentos voltaram para a lista`);
+    });
+  }
+  const temConciliaveis = linhas.some((l) => !inativa(l) && l.conciliaveis.length > 0);
 
   /** Depois de conciliar: a linha conta como importada e o lançamento sai das outras sugestões. */
   function conciliado(item: ItemImportacao, lancamentoId: number) {
@@ -181,7 +214,7 @@ export function ImportarView({
     [categorias],
   );
 
-  const temParcelas = linhas.some((l) => l.compra && !l.jaImportado);
+  const temParcelas = linhas.some((l) => l.compra && !inativa(l));
   const mostrarData = consulta.de !== consulta.ate || temParcelas;
 
   function alternarAVista(chave: string, aVista: boolean) {
@@ -200,7 +233,7 @@ export function ImportarView({
       const l = n.data;
       if (!l) return;
       if (l.chave === origem.chave) return void (abaixo = true);
-      if (!abaixo || l.jaImportado) return;
+      if (!abaixo || inativa(l)) return;
       if (campo === "categoriaId" && l.tipo !== origem.tipo) return void outroTipo++;
       alvo.add(l.chave);
     });
@@ -216,7 +249,7 @@ export function ImportarView({
     cellRenderer: (p: ICellRendererParams<Linha>) => (
       <div className="group/rep flex h-full items-center justify-between gap-1">
         <span className="truncate">{p.valueFormatted ?? p.value}</span>
-        {p.data && !p.data.jaImportado && p.data[campo] != null && (
+        {p.data && !inativa(p.data) && p.data[campo] != null && (
           <button
             type="button"
             data-repetir
@@ -251,17 +284,48 @@ export function ImportarView({
       headerName: "Lançamento no Despezzas",
       flex: 1,
       minWidth: 220,
+      cellRendererParams: {
+        suppressMouseEventHandling: (p: SuppressMouseEventHandlingParams) =>
+          (p.event.target as HTMLElement).closest("button") != null,
+      },
       cellRenderer: (p: ICellRendererParams<Linha>) =>
         p.data && (
           <div className="flex h-full items-center gap-2">
-            <span className="truncate">{p.data.titulo}</span>
-            {p.data.parcela && <Badge variant="outline" className="font-normal">{p.data.parcela}</Badge>}
+            <span className="min-w-16 truncate" title={p.data.titulo}>
+              {p.data.titulo}
+            </span>
+            {p.data.semEfeito && (
+              <>
+                <Badge variant="secondary" className="shrink-0">
+                  Sem efeito
+                </Badge>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  className="shrink-0"
+                  title="Voltar para a lista (desfaz o sem efeito)"
+                  aria-label={`Voltar ${p.data.titulo} para a lista`}
+                  onClick={() => definirSemEfeito([p.data!.chave], false)}
+                >
+                  <Undo2 />
+                </Button>
+              </>
+            )}
+            {p.data.parcela && (
+              <Badge variant="outline" className="shrink-0 font-normal">
+                {p.data.parcela}
+              </Badge>
+            )}
             {p.data.jaImportado && (
-              <Badge variant="secondary">
+              <Badge variant="secondary" className="shrink-0">
                 {p.data.conciliado ? "Conciliado" : p.data.importadoAVista ? "Compra já importada à vista" : "Já importado"}
               </Badge>
             )}
-            {NATUREZA[p.data.natureza] && <Badge variant="outline">{NATUREZA[p.data.natureza]}</Badge>}
+            {NATUREZA[p.data.natureza] && (
+              <Badge variant="outline" className="shrink-0">
+                {NATUREZA[p.data.natureza]}
+              </Badge>
+            )}
           </div>
         ),
     },
@@ -277,7 +341,7 @@ export function ImportarView({
           (p.event.target as HTMLElement).closest("button") != null,
       },
       cellRenderer: (p: ICellRendererParams<Linha>) =>
-        p.data && !p.data.jaImportado && p.data.conciliaveis.length > 0 ? (
+        p.data && !inativa(p.data) && p.data.conciliaveis.length > 0 ? (
           <div className="flex h-full items-center">
             <Button
               size="xs"
@@ -320,7 +384,7 @@ export function ImportarView({
           (p.event.target as HTMLElement).closest("[role=checkbox]") != null,
       },
       cellRenderer: (p: ICellRendererParams<Linha>) =>
-        p.data && !p.data.jaImportado ? (
+        p.data && !inativa(p.data) ? (
           <div className="flex h-full items-center justify-center">
             <Checkbox
               checked={vaiParaCaixa(p.data)}
@@ -341,7 +405,7 @@ export function ImportarView({
           (p.event.target as HTMLElement).closest("[role=checkbox]") != null,
       },
       cellRenderer: (p: ICellRendererParams<Linha>) =>
-        p.data?.compra && !p.data.jaImportado ? (
+        p.data?.compra && !inativa(p.data) ? (
           <div
             className="flex h-full items-center justify-center"
             title={
@@ -370,7 +434,7 @@ export function ImportarView({
       headerName: "Competência",
       headerTooltip: "Mês em que conta no planejamento (ex.: salário pago no fim do mês anterior)",
       width: 130,
-      editable: (p) => !p.data?.jaImportado,
+      editable: (p) => !!p.data && !inativa(p.data),
       singleClickEdit: true,
       cellEditor: "agSelectCellEditor",
       cellEditorParams: { values: [-2, -1, 0, 1, 2] },
@@ -383,7 +447,7 @@ export function ImportarView({
       field: "categoriaId",
       headerName: "Categoria no app",
       width: 200,
-      editable: (p) => !p.data?.jaImportado,
+      editable: (p) => !!p.data && !inativa(p.data),
       singleClickEdit: true,
       cellEditor: "agSelectCellEditor",
       cellEditorParams: (p: { data: Linha }) => ({ values: idsPorTipo[p.data.tipo] }),
@@ -396,7 +460,7 @@ export function ImportarView({
   function preSelecionar(e: FirstDataRenderedEvent<Linha>) {
     e.api.forEachNode((n) => {
       // Os que parecem já lançados à mão ficam de fora: conciliar evita o duplicado.
-      if (n.data && n.data.natureza === "normal" && !n.data.jaImportado && !n.data.conciliaveis.length)
+      if (n.data && n.data.natureza === "normal" && !inativa(n.data) && !n.data.conciliaveis.length)
         n.setSelected(true);
     });
   }
@@ -459,8 +523,11 @@ export function ImportarView({
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-muted-foreground">
           {resumo.total} lançamento(s) {consulta.busca ? `com “${consulta.busca}”` : ""} no Despezzas ·{" "}
-          {resumo.importados} já importado(s){resumo.importados > 0 && !mostrarImportados ? " (ocultos)" : ""}. Transferências
+          {resumo.importados} já importado(s){resumo.importados > 0 && !mostrarImportados ? " (ocultos)" : ""}
+          {qtdSemEfeito > 0 && ` · ${qtdSemEfeito} sem efeito${mostrarSemEfeito ? "" : " (ocultos)"}`}. Transferências
           e pagamentos de fatura vêm desmarcados.
+          {parcelasOcultas > 0 &&
+            ` ${parcelasOcultas === 1 ? "1 parcela a partir da 2ª não aparece" : `${parcelasOcultas} parcelas a partir da 2ª não aparecem`}: a compra parcelada é importada pela 1ª parcela.`}
           {resumo.conciliaveis > 0 &&
             (resumo.conciliaveis === 1
               ? " 1 parece já lançado à mão e vem desmarcado: use “Conciliar” para vincular em vez de importar."
@@ -479,7 +546,24 @@ export function ImportarView({
             {mostrarImportados ? "Ocultar já importados" : `Mostrar já importados (${resumo.importados})`}
           </Button>
         )}
-        <label className={cn("flex cursor-pointer items-center gap-2 text-sm", !resumo.importados && "ml-auto")}>
+        {qtdSemEfeito > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(!resumo.importados && "ml-auto")}
+            aria-pressed={mostrarSemEfeito}
+            onClick={() => setMostrarSemEfeito((v) => !v)}
+          >
+            {mostrarSemEfeito ? <EyeOff /> : <Eye />}
+            {mostrarSemEfeito ? "Ocultar sem efeito" : `Mostrar sem efeito (${qtdSemEfeito})`}
+          </Button>
+        )}
+        <label
+          className={cn(
+            "flex cursor-pointer items-center gap-2 text-sm",
+            !resumo.importados && !qtdSemEfeito && "ml-auto",
+          )}
+        >
           <Checkbox
             checked={estadoCaixa.checked}
             indeterminate={estadoCaixa.indeterminate}
@@ -492,6 +576,14 @@ export function ImportarView({
             </span>
           )}
         </label>
+        <Button
+          variant="outline"
+          disabled={pendente || selecionados === 0}
+          title="Não importar e esconder nas próximas consultas"
+          onClick={() => definirSemEfeito([...chavesSelecionadas], true)}
+        >
+          <Ban /> Sem efeito
+        </Button>
         <Button disabled={pendente || selecionados === 0} onClick={importar}>
           <Download /> Importar {selecionados > 0 ? `${selecionados} selecionado(s)` : ""}
         </Button>
@@ -508,7 +600,7 @@ export function ImportarView({
         getRowId={(p) => p.data.chave}
         rowSelection={{
           mode: "multiRow",
-          isRowSelectable: (n) => !n.data?.jaImportado,
+          isRowSelectable: (n) => !!n.data && !inativa(n.data),
           enableClickSelection: false,
         }}
         onFirstDataRendered={preSelecionar}
@@ -516,10 +608,10 @@ export function ImportarView({
         onCellValueChanged={(e) =>
           setLinhas((prev) => prev.map((l) => (l.chave === e.data.chave ? { ...e.data } : l)))
         }
-        getRowStyle={(p) => (p.data?.jaImportado ? { opacity: 0.55 } : undefined)}
+        getRowStyle={(p) => (p.data && inativa(p.data) ? { opacity: 0.55 } : undefined)}
         onRowDataUpdated={(e) =>
           // Conciliado nesta tela: não pode continuar selecionado para importar.
-          e.api.forEachNode((n) => n.data?.jaImportado && n.isSelected() && n.setSelected(false))
+          e.api.forEachNode((n) => n.data && inativa(n.data) && n.isSelected() && n.setSelected(false))
         }
         overlayNoRowsTemplate={
           resumo.total > 0

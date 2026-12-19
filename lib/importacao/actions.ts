@@ -17,6 +17,14 @@ export async function importarDoDespezzas(input: z.input<typeof servico.entradaI
   });
 }
 
+/** Marca ou desmarca transações do Despezzas como "sem efeito" (ver `servico.marcarSemEfeito`). */
+export async function marcarSemEfeito(chaves: string[], semEfeito: boolean) {
+  return executar(async () => {
+    const user = await requireUser();
+    return servico.marcarSemEfeito(user.id, chaves, semEfeito);
+  });
+}
+
 /** Itens do Despezzas que podem ser o mesmo lançamento manual (ver `conciliacao`). */
 export async function candidatosConciliacao(lancamentoId: number) {
   return executar(async () => {

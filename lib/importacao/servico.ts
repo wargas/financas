@@ -3,7 +3,11 @@ import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { lancamento, mapeamentoDespezzas } from "@/lib/db/schema";
+import {
+  despezzasSemEfeito,
+  lancamento,
+  mapeamentoDespezzas,
+} from "@/lib/db/schema";
 import { adicionarLancamentosAoCaixa } from "@/lib/caixa/servico";
 import { listarCategorias } from "@/lib/categorias/queries";
 import { buscarTransacoes, mensagemErroDespezzas } from "@/lib/despezzas";
@@ -41,6 +45,42 @@ export const entradaImportacao = z.object({
     .min(1, "Selecione ao menos um lançamento")
     .max(500),
 });
+
+/**
+ * Marca (ou desmarca) transações do Despezzas como "sem efeito": não serão
+ * importadas e ficam escondidas nas próximas consultas.
+ */
+export async function marcarSemEfeito(
+  userId: string,
+  chaves: string[],
+  semEfeito: boolean,
+) {
+  const lista = [
+    ...new Set(
+      z
+        .array(z.string().min(1).max(120))
+        .min(1, "Selecione ao menos um lançamento")
+        .max(1000)
+        .parse(chaves),
+    ),
+  ];
+  if (semEfeito) {
+    await db
+      .insert(despezzasSemEfeito)
+      .values(lista.map((chave) => ({ userId, chave })))
+      .onDuplicateKeyUpdate({ set: { chave: sql`chave` } });
+  } else {
+    await db
+      .delete(despezzasSemEfeito)
+      .where(
+        and(
+          eq(despezzasSemEfeito.userId, userId),
+          inArray(despezzasSemEfeito.chave, lista),
+        ),
+      );
+  }
+  return { alterados: lista.length };
+}
 
 /**
  * Importa os itens escolhidos da consulta. Os dados são buscados de novo no Despezzas
