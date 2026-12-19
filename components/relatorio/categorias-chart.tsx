@@ -30,6 +30,7 @@ import { formatarBRL, formatarBRLCompacto } from "@/lib/format";
 import { MESES } from "@/lib/planejamento/tipos";
 import type { CategoriaRelatorio } from "@/lib/relatorio/tipos";
 import { cn } from "@/lib/utils";
+import { EvolucaoCategoria } from "./evolucao-categoria";
 
 // Paleta categórica validada, em ordem fixa. A cor segue a categoria (pela posição
 // no total do ano), então não muda ao trocar o mês.
@@ -104,8 +105,11 @@ export function CategoriasChart({
     .filter((f) => f.valor > 0)
     .sort((a, b) => b.valor - a.valor);
   const total = fatias.reduce((s, f) => s + f.valor, 0);
-  // O foco segue a categoria ao trocar o período; some se ela não tiver valor nele.
+  // O foco segue a categoria ao trocar o período; a fatia some se ela não tiver
+  // valor no mês, mas a evolução mensal continua à vista.
   const focada = fatias.find((f) => f.chave === foco) ?? null;
+  const iFoco = foco ? Number(foco.slice(1)) : -1;
+  const categoriaFoco = porAno[iFoco] ?? null;
 
   useEffect(() => {
     if (!foco) return;
@@ -114,14 +118,10 @@ export function CategoriasChart({
     return () => window.removeEventListener("keydown", sair);
   }, [foco]);
 
+  const corDe = (i: number) =>
+    PALETA[i] ?? NEUTROS[(i - PALETA.length) % NEUTROS.length];
   const config: ChartConfig = Object.fromEntries(
-    porAno.map((c, i) => [
-      `c${i}`,
-      {
-        label: c.nome,
-        theme: PALETA[i] ?? NEUTROS[(i - PALETA.length) % NEUTROS.length],
-      },
-    ]),
+    porAno.map((c, i) => [`c${i}`, { label: c.nome, theme: corDe(i) }]),
   );
 
   const rotulo = tipo === "despesa" ? "Gastos" : "Receitas";
@@ -323,7 +323,7 @@ export function CategoriasChart({
                 </span>
               </li>
               <li className="flex h-7 items-center px-1.5 text-xs text-muted-foreground">
-                {focada ? (
+                {categoriaFoco ? (
                   <Button
                     variant="ghost"
                     size="xs"
@@ -339,6 +339,20 @@ export function CategoriasChart({
               </li>
             </ul>
           </div>
+        )}
+        {categoriaFoco && (
+          <EvolucaoCategoria
+            nome={categoriaFoco.nome}
+            cor={corDe(iFoco)}
+            tipo={tipo}
+            ano={ano}
+            realizado={categoriaFoco.realizado}
+            metas={categoriaFoco.metas}
+            mesSelecionado={periodo === ANO ? null : Number(periodo)}
+            onMes={(m) =>
+              setPeriodo((atual) => (atual === String(m) ? ANO : String(m)))
+            }
+          />
         )}
       </CardContent>
     </Card>
