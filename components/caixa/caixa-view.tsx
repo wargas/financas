@@ -47,6 +47,7 @@ import {
   corEntrada,
   corSaida,
   MovimentoSheet,
+  MovimentosLoteSheet,
   type RascunhoMovimento,
 } from "./movimento-sheet";
 const corSaldo = (v: number) => (v < 0 ? corSaida : "");
@@ -183,6 +184,8 @@ export function CaixaView({
   // Seleção para excluir em lote. Só contam as visíveis (o filtro da descrição
   // esconde as outras), para nunca excluir o que não está na tela.
   const [marcados, setMarcados] = useState<Set<number>>(new Set());
+  // Ids em edição em lote no drawer (null = fechado).
+  const [editandoLote, setEditandoLote] = useState<number[] | null>(null);
   const selecionadas = filtradas.filter((l) => marcados.has(l.id));
   const marcar = (ids: number[], valor: boolean) =>
     setMarcados((atual) => {
@@ -476,7 +479,7 @@ export function CaixaView({
           >
             {somaSelecao >= 0 ? "+" : "−"} {formatarBRL(Math.abs(somaSelecao))}
           </span>
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
             {/* No celular o cabeçalho com a caixa "todas" fica escondido. */}
             {selecionadas.length < todasVisiveis.length && (
               <Button
@@ -493,6 +496,13 @@ export function CaixaView({
               onClick={() => setMarcados(new Set())}
             >
               <X /> Limpar
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setEditandoLote(selecionadas.map((l) => l.id))}
+            >
+              <Pencil /> Editar
             </Button>
             <Button
               variant="destructive"
@@ -675,6 +685,11 @@ export function CaixaView({
         </table>
       </div>
       <MovimentoSheet movimento={aberto} onClose={() => setAberto(null)} />
+      <MovimentosLoteSheet
+        ids={editandoLote}
+        onClose={() => setEditandoLote(null)}
+        onAplicado={() => setMarcados(new Set())}
+      />
     </div>
   );
 }

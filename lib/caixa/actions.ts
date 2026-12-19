@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { executar } from "@/lib/resultado";
 import { requireUser } from "@/lib/session";
 import * as servico from "./servico";
-import type { MovimentoInput } from "./tipos";
+import type { AlteracaoMovimentosLote, MovimentoInput } from "./tipos";
 
 export async function salvarMovimento(input: MovimentoInput) {
   return executar(async () => {
@@ -26,6 +26,18 @@ export async function excluirMovimentos(ids: number[]) {
   return executar(async () => {
     const user = await requireUser();
     const r = await servico.excluirMovimentos(user.id, ids);
+    refresh();
+    return r;
+  });
+}
+
+export async function alterarMovimentosEmLote(
+  ids: number[],
+  alteracao: AlteracaoMovimentosLote,
+) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.alterarMovimentosEmLote(user.id, ids, alteracao);
     refresh();
     return r;
   });

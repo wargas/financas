@@ -33,3 +33,11 @@ export type ResumoMesCaixa = {
   saidas: number;
   saldo: number | null; // saldo no fim do mês; null em meses futuros sem movimento
 };
+
+/** Campos a mudar em várias movimentações de uma vez; ausente = manter. */
+export type AlteracaoMovimentosLote = {
+  tipo?: TipoMovimento;
+  data?: string;
+  descricao?: string;
+  valor?: number;
+};

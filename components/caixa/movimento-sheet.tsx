@@ -15,8 +15,12 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { excluirMovimento, salvarMovimento } from "@/lib/caixa/actions";
-import type { TipoMovimento } from "@/lib/caixa/tipos";
+import {
+  alterarMovimentosEmLote,
+  excluirMovimento,
+  salvarMovimento,
+} from "@/lib/caixa/actions";
+import type { AlteracaoMovimentosLote, TipoMovimento } from "@/lib/caixa/tipos";
 import { formatarBRL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -202,6 +206,175 @@ function Formulario({
             Excluir
           </Button>
         )}
+      </SheetFooter>
+    </form>
+  );
+}
+
+/**
+ * Drawer para editar várias movimentações de uma vez (null = fechado). Cada campo
+ * começa em "manter": só o que for preenchido muda em todas.
+ */
+export function MovimentosLoteSheet({
+  ids,
+  onClose,
+  onAplicado,
+}: {
+  ids: number[] | null;
+  onClose: () => void;
+  onAplicado: () => void;
+}) {
+  return (
+    <Sheet open={ids !== null} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent
+        side="right"
+        className="overflow-y-auto max-sm:data-[side=right]:w-full"
+      >
+        {ids && (
+          <FormularioLote ids={ids} onClose={onClose} onAplicado={onAplicado} />
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function FormularioLote({
+  ids,
+  onClose,
+  onAplicado,
+}: {
+  ids: number[];
+  onClose: () => void;
+  onAplicado: () => void;
+}) {
+  const [tipo, setTipo] = useState<TipoMovimento | null>(null);
+  const [data, setData] = useState("");
+  const [descricao, setDescricao] = useState("");
+  const [valor, setValor] = useState<number | null>(null);
+  const [pendente, startTransition] = useTransition();
+  const n = ids.length;
+  const alteracao: AlteracaoMovimentosLote = {
+    ...(tipo && { tipo }),
+    ...(data && { data }),
+    ...(descricao.trim() && { descricao: descricao.trim() }),
+    ...(valor && { valor }),
+  };
+  const algo = Object.keys(alteracao).length > 0;
+
+  function aplicar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!algo) return void toast.error("Preencha o que quer alterar");
+    startTransition(async () => {
+      const r = await alterarMovimentosEmLote(ids, alteracao);
+      if (!r.ok) return void toast.error(r.erro);
+      const k = r.dados.alteradas;
+      toast.success(
+        k === 1 ? "1 movimentação alterada" : `${k} movimentações alteradas`,
+      );
+      onAplicado();
+      onClose();
+    });
+  }
+
+  return (
+    <form onSubmit={aplicar} className="flex min-h-full flex-col">
+      <SheetHeader>
+        <SheetTitle>
+          Editar {n === 1 ? "1 movimentação" : `${n} movimentações`}
+        </SheetTitle>
+        <SheetDescription>
+          Só os campos preenchidos mudam; os vazios ficam como estão em cada
+          movimentação.
+        </SheetDescription>
+      </SheetHeader>
+
+      <div className="flex flex-col gap-4 px-4">
+        <div className="grid gap-2">
+          <Label id="lote-tipo">Tipo</Label>
+          <div
+            className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1"
+            role="radiogroup"
+            aria-labelledby="lote-tipo"
+          >
+            {(
+              [
+                [null, "Manter", null],
+                ["entrada", "Entrada", ArrowDownLeft],
+                ["saida", "Saída", ArrowUpRight],
+              ] as const
+            ).map(([t, nome, Icone]) => (
+              <button
+                key={nome}
+                type="button"
+                role="radio"
+                aria-checked={tipo === t}
+                onClick={() => setTipo(t)}
+                className={cn(
+                  "flex items-center justify-center gap-1 rounded-md py-1.5 text-sm font-medium text-muted-foreground transition-colors",
+                  tipo === t && "bg-background text-foreground shadow-sm",
+                  tipo === t && t && (t === "entrada" ? corEntrada : corSaida),
+                )}
+              >
+                {Icone && <Icone className="size-4" />} {nome}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-2">
+          <Label htmlFor="lote-desc">Descrição</Label>
+          <Input
+            id="lote-desc"
+            placeholder="Manter as descrições"
+            value={descricao}
+            onChange={(e) => setDescricao(e.target.value)}
+            maxLength={200}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-2">
+            <Label htmlFor="lote-data">Data</Label>
+            <Input
+              id="lote-data"
+              type="date"
+              value={data}
+              onChange={(e) => setData(e.target.value)}
+            />
+            <span className="text-xs text-muted-foreground">
+              {data ? (
+                <button
+                  type="button"
+                  className="underline underline-offset-2"
+                  onClick={() => setData("")}
+                >
+                  Manter as datas
+                </button>
+              ) : (
+                "Vazio: mantém as datas"
+              )}
+            </span>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="lote-valor">Valor</Label>
+            <InputMoeda
+              id="lote-valor"
+              value={valor}
+              onValueChange={setValor}
+              placeholder="Manter"
+            />
+            <span className="text-xs text-muted-foreground">
+              Vazio: mantém os valores
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <SheetFooter>
+        <Button type="submit" disabled={pendente || !algo}>
+          {pendente && <Loader2 className="animate-spin" />}
+          {n === 1 ? "Aplicar" : `Aplicar às ${n}`}
+        </Button>
       </SheetFooter>
     </form>
   );

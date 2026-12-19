@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, count, eq, gte, inArray, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { caixaMovimento, categoria, lancamento } from "@/lib/db/schema";
@@ -12,7 +12,7 @@ import {
   somarMesesISO,
 } from "@/lib/datas";
 import { ErroDeUsuario } from "@/lib/resultado";
-import type { MovimentoInput } from "./tipos";
+import type { AlteracaoMovimentosLote, MovimentoInput } from "./tipos";
 
 const centavos = (v: number) => Math.round(v * 100);
 
@@ -75,6 +75,60 @@ export async function excluirMovimentos(userId: string, ids: number[]) {
     );
   if (!r.affectedRows) throw new ErroDeUsuario("Movimentações não encontradas");
   return { excluidas: r.affectedRows };
+}
+
+const schemaAlteracaoLote = z
+  .object({
+    tipo: z.enum(["entrada", "saida"]).optional(),
+    data: z
+      .string()
+      .refine((d) => diaValido(d) !== null, "Data inválida")
+      .optional(),
+    descricao: z.string().trim().min(1, "Informe a descrição").max(200).optional(),
+    valor: z
+      .number()
+      .finite()
+      .positive("O valor deve ser maior que zero")
+      .max(100_000_000)
+      .optional(),
+  })
+  .refine((a) => Object.values(a).some((v) => v !== undefined), "Escolha o que alterar");
+
+/**
+ * Altera várias movimentações de uma vez: só os campos informados mudam, os
+ * outros ficam como estão em cada uma. Devolve quantas foram alteradas.
+ */
+export async function alterarMovimentosEmLote(
+  userId: string,
+  ids: number[],
+  alteracao: AlteracaoMovimentosLote,
+) {
+  const lista = z
+    .array(z.number().int().positive())
+    .min(1, "Selecione ao menos uma movimentação")
+    .max(5000)
+    .parse(ids);
+  const a = schemaAlteracaoLote.parse(alteracao);
+  const doUsuario = and(
+    inArray(caixaMovimento.id, lista),
+    eq(caixaMovimento.userId, userId),
+  );
+  // No MySQL o UPDATE conta só as linhas que mudaram: a contagem vem antes.
+  const [{ n }] = await db
+    .select({ n: count() })
+    .from(caixaMovimento)
+    .where(doUsuario);
+  if (!n) throw new ErroDeUsuario("Movimentações não encontradas");
+  await db
+    .update(caixaMovimento)
+    .set({
+      ...(a.tipo && { tipo: a.tipo }),
+      ...(a.data && { data: a.data }),
+      ...(a.descricao && { descricao: a.descricao }),
+      ...(a.valor && { valorCentavos: centavos(a.valor) }),
+    })
+    .where(doUsuario);
+  return { alteradas: n };
 }
 
 /**
