@@ -40,6 +40,7 @@ import { formatarData } from "@/lib/datas";
 import { formatarBRL, formatarBRLCompacto } from "@/lib/format";
 import { MESES } from "@/lib/planejamento/tipos";
 import type { LancamentoCartao } from "@/lib/relatorio/tipos";
+import { cn } from "@/lib/utils";
 
 // Uma grandeza só (valor no cartão): um matiz, o primeiro da paleta categórica.
 const config = {
@@ -95,6 +96,8 @@ export function CartaoRelatorio({
     mesAtual === 0 ? 0 : mesAtual === 13 ? 11 : mesAtual - 1,
   );
   const [busca, setBusca] = useState("");
+  // Categoria clicada na lista "Por categoria": filtra os lançamentos abaixo.
+  const [categoria, setCategoria] = useState<string | null>(null);
   const celular = useIsMobile();
   const idCores = `cartao-${useId().replace(/:/g, "")}`;
 
@@ -138,13 +141,14 @@ export function CartaoRelatorio({
   const maxCategoria = Math.max(0, ...categorias.map((c) => c.valor));
 
   const termo = normalizar(busca.trim());
-  const visiveis = termo
-    ? doMes.filter(
-        (l) =>
-          normalizar(l.descricao).includes(termo) ||
-          normalizar(l.categoria).includes(termo),
-      )
-    : doMes;
+  const filtrando = Boolean(termo || categoria);
+  const visiveis = doMes.filter(
+    (l) =>
+      (!categoria || l.categoria === categoria) &&
+      (!termo ||
+        normalizar(l.descricao).includes(termo) ||
+        normalizar(l.categoria).includes(termo)),
+  );
 
   const nomeMes = `${MESES[mes]}/${ano}`;
   const itensMes = Object.fromEntries(
@@ -247,7 +251,8 @@ export function CartaoRelatorio({
           <CardHeader>
             <CardTitle>Por categoria · {nomeMes}</CardTitle>
             <CardDescription>
-              Quanto de cada categoria foi no cartão.
+              Quanto de cada categoria foi no cartão. Clique numa para filtrar
+              os lançamentos.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -257,34 +262,49 @@ export function CartaoRelatorio({
               </p>
             ) : (
               <ul
-                className="grid gap-3 text-sm"
+                className="grid gap-1 text-sm"
                 aria-label="Categorias no cartão"
               >
                 {categorias.map((c) => (
-                  <li key={c.nome} className="grid gap-1">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <span className="truncate" title={c.nome}>
-                        {c.nome}
-                        <span className="ml-1.5 text-xs text-muted-foreground">
-                          {c.qtd} {c.qtd === 1 ? "lançamento" : "lançamentos"}
+                  <li key={c.nome}>
+                    <button
+                      type="button"
+                      aria-pressed={categoria === c.nome}
+                      onClick={() =>
+                        setCategoria((atual) =>
+                          atual === c.nome ? null : c.nome,
+                        )
+                      }
+                      className={cn(
+                        "grid w-full gap-1 rounded-md px-2 py-1.5 text-left transition-opacity outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
+                        categoria === c.nome && "bg-muted font-medium",
+                        categoria && categoria !== c.nome && "opacity-45",
+                      )}
+                    >
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="truncate" title={c.nome}>
+                          {c.nome}
+                          <span className="ml-1.5 text-xs text-muted-foreground">
+                            {c.qtd} {c.qtd === 1 ? "lançamento" : "lançamentos"}
+                          </span>
                         </span>
-                      </span>
-                      <span className="shrink-0 tabular-nums">
-                        {formatarBRL(c.valor)}
-                        <span className="ml-2 inline-block w-12 text-right text-xs text-muted-foreground">
-                          {pct.format(total > 0 ? c.valor / total : 0)}
+                        <span className="shrink-0 tabular-nums">
+                          {formatarBRL(c.valor)}
+                          <span className="ml-2 inline-block w-12 text-right text-xs text-muted-foreground">
+                            {pct.format(total > 0 ? c.valor / total : 0)}
+                          </span>
                         </span>
-                      </span>
-                    </div>
-                    <div className="h-2 rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${maxCategoria > 0 ? Math.max(1, (c.valor / maxCategoria) * 100) : 0}%`,
-                          background: "var(--color-cartao)",
-                        }}
-                      />
-                    </div>
+                      </div>
+                      <div className="h-2 rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${maxCategoria > 0 ? Math.max(1, (c.valor / maxCategoria) * 100) : 0}%`,
+                            background: "var(--color-cartao)",
+                          }}
+                        />
+                      </div>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -386,39 +406,55 @@ export function CartaoRelatorio({
           <div className="grid gap-1">
             <CardTitle>Lançamentos no cartão · {nomeMes}</CardTitle>
             <CardDescription>
-              {termo
+              {filtrando
                 ? `${visiveis.length} de ${doMes.length} lançamentos`
                 : `${doMes.length} ${doMes.length === 1 ? "lançamento" : "lançamentos"}`}
             </CardDescription>
           </div>
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              onKeyDown={(e) => e.key === "Escape" && setBusca("")}
-              placeholder="Filtrar descrição ou categoria"
-              aria-label="Filtrar lançamentos"
-              className="h-8 pr-8 pl-8"
-            />
-            {busca && (
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            {categoria && (
               <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Limpar filtro"
-                className="absolute top-1/2 right-1 -translate-y-1/2"
-                onClick={() => setBusca("")}
+                variant="secondary"
+                size="sm"
+                className="max-w-full"
+                aria-label={`Remover filtro da categoria ${categoria}`}
+                onClick={() => setCategoria(null)}
               >
+                <span className="truncate">{categoria}</span>
                 <X />
               </Button>
             )}
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && setBusca("")}
+                placeholder="Filtrar descrição ou categoria"
+                aria-label="Filtrar lançamentos"
+                className="h-8 pr-8 pl-8"
+              />
+              {busca && (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Limpar filtro"
+                  className="absolute top-1/2 right-1 -translate-y-1/2"
+                  onClick={() => setBusca("")}
+                >
+                  <X />
+                </Button>
+              )}
+            </div>
           </div>
         </CardHeader>
         <CardContent>
           {!visiveis.length ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
               {doMes.length
-                ? "Nenhum lançamento corresponde ao filtro."
+                ? categoria && !doMes.some((l) => l.categoria === categoria)
+                  ? `Nenhum lançamento de ${categoria} em ${nomeMes}.`
+                  : "Nenhum lançamento corresponde ao filtro."
                 : `Nenhum gasto no cartão em ${nomeMes}.`}
             </p>
           ) : (
@@ -474,10 +510,10 @@ export function CartaoRelatorio({
               <TableFooter>
                 <TableRow>
                   <TableCell colSpan={2} className="md:hidden">
-                    Total{termo && " filtrado"}
+                    Total{filtrando && " filtrado"}
                   </TableCell>
                   <TableCell colSpan={3} className="hidden md:table-cell">
-                    Total{termo && " filtrado"}
+                    Total{filtrando && " filtrado"}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {formatarBRL(soma(visiveis))}
