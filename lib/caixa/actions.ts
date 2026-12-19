@@ -22,6 +22,15 @@ export async function excluirMovimento(id: number) {
   });
 }
 
+export async function excluirMovimentos(ids: number[]) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.excluirMovimentos(user.id, ids);
+    refresh();
+    return r;
+  });
+}
+
 export async function copiarMovimentos(
   origem: string,
   destino: string,

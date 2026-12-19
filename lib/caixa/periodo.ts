@@ -125,6 +125,10 @@ export function atalhosPeriodo(hoje = hojeISO()) {
     },
     { rotulo: "Mês atual", periodo: periodoDoMes(hoje.slice(0, 7)) },
     {
+      rotulo: "Mês passado",
+      periodo: periodoDoMes(chaveMes(deslocarMes(mesAtual, -1))),
+    },
+    {
       rotulo: "Últimos 6 meses",
       periodo: {
         de: `${chaveMes(deslocarMes(mesAtual, -5))}-01`,

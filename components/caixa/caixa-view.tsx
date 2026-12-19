@@ -27,8 +27,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { excluirMovimento } from "@/lib/caixa/actions";
+import { excluirMovimento, excluirMovimentos } from "@/lib/caixa/actions";
 import type { CaixaDoPeriodo, MovimentoCaixa } from "@/lib/caixa/tipos";
 import {
   deslocarMes,
@@ -179,6 +180,50 @@ export function CaixaView({
       if (!novo.delete(data)) novo.add(data);
       return novo;
     });
+  // Seleção para excluir em lote. Só contam as visíveis (o filtro da descrição
+  // esconde as outras), para nunca excluir o que não está na tela.
+  const [marcados, setMarcados] = useState<Set<number>>(new Set());
+  const selecionadas = filtradas.filter((l) => marcados.has(l.id));
+  const marcar = (ids: number[], valor: boolean) =>
+    setMarcados((atual) => {
+      const novo = new Set(atual);
+      for (const id of ids) {
+        if (valor) novo.add(id);
+        else novo.delete(id);
+      }
+      return novo;
+    });
+  const estadoSelecao = (ids: number[]) => {
+    const n = ids.filter((id) => marcados.has(id)).length;
+    return {
+      checked: n > 0 && n === ids.length,
+      indeterminate: n > 0 && n < ids.length,
+    };
+  };
+  const todasVisiveis = filtradas.map((l) => l.id);
+  const somaSelecao = selecionadas.reduce((t, l) => t + sinal(l), 0);
+
+  function excluirSelecionadas() {
+    const n = selecionadas.length;
+    if (
+      !confirm(
+        `Excluir ${n === 1 ? "a movimentação selecionada" : `as ${n} movimentações selecionadas`}? Isso não pode ser desfeito.`,
+      )
+    )
+      return;
+    const ids = selecionadas.map((l) => l.id);
+    startAcao(async () => {
+      const r = await excluirMovimentos(ids);
+      if (!r.ok) return void toast.error(r.erro);
+      const k = r.dados.excluidas;
+      toast.success(
+        k === 1 ? "1 movimentação excluída" : `${k} movimentações excluídas`,
+      );
+      marcar(ids, false);
+      if (aberto?.id && ids.includes(aberto.id)) setAberto(null);
+    });
+  }
+
   const todosRecolhidos =
     dias.length > 0 && dias.every((d) => recolhidos.has(d.data));
 
@@ -206,9 +251,16 @@ export function CaixaView({
       key={m.id}
       className={cn(
         "group transition-colors hover:bg-muted/40",
-        aberto?.id === m.id && "bg-primary/5",
+        (aberto?.id === m.id || marcados.has(m.id)) && "bg-primary/5",
       )}
     >
+      <td className="w-px py-2 pr-0 pl-3">
+        <Checkbox
+          checked={marcados.has(m.id)}
+          onCheckedChange={(v) => marcar([m.id], v)}
+          aria-label={`Selecionar ${m.descricao}`}
+        />
+      </td>
       <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
         {formatarData(m.data)}
       </td>
@@ -405,10 +457,67 @@ export function CaixaView({
         </div>
       </div>
 
+      {selecionadas.length > 0 && (
+        <div
+          className="sticky top-16 z-[5] -mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-primary/50 bg-background px-3 py-2 text-sm shadow-sm max-md:top-28"
+          role="region"
+          aria-label="Movimentações selecionadas"
+        >
+          <span className="font-medium">
+            {selecionadas.length === 1
+              ? "1 selecionada"
+              : `${selecionadas.length} selecionadas`}
+          </span>
+          <span
+            className={cn(
+              "tabular-nums",
+              somaSelecao >= 0 ? corEntrada : corSaida,
+            )}
+          >
+            {somaSelecao >= 0 ? "+" : "−"} {formatarBRL(Math.abs(somaSelecao))}
+          </span>
+          <div className="ml-auto flex gap-2">
+            {/* No celular o cabeçalho com a caixa "todas" fica escondido. */}
+            {selecionadas.length < todasVisiveis.length && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => marcar(todasVisiveis, true)}
+              >
+                Todas ({todasVisiveis.length})
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setMarcados(new Set())}
+            >
+              <X /> Limpar
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={excluirSelecionadas}
+            >
+              <Trash2 /> Excluir
+            </Button>
+          </div>
+        </div>
+      )}
+
       <div className="-mt-2 overflow-hidden rounded-2xl border">
         <table className="w-full text-sm">
           <thead className="bg-muted/50 text-xs text-muted-foreground max-md:sr-only">
             <tr>
+              <th className="w-px py-2 pr-0 pl-3">
+                {todasVisiveis.length > 0 && (
+                  <Checkbox
+                    {...estadoSelecao(todasVisiveis)}
+                    onCheckedChange={(v) => marcar(todasVisiveis, v)}
+                    aria-label="Selecionar todas"
+                  />
+                )}
+              </th>
               <th className="px-3 py-2 text-left font-medium">Data</th>
               <th className="px-3 py-2 text-left font-medium">Descrição</th>
               <th className="px-3 py-2 text-right font-medium">Entrada</th>
@@ -421,6 +530,7 @@ export function CaixaView({
           </thead>
           <tbody className="divide-y">
             <tr className="bg-muted/30 text-muted-foreground">
+              <td />
               <td className="px-3 py-2 tabular-nums max-md:hidden">
                 {formatarData(caixa.de)}
               </td>
@@ -447,6 +557,13 @@ export function CaixaView({
                         dia={d}
                         recolhido={recolhido}
                         onAlternar={alternarDia}
+                        selecao={estadoSelecao(d.movimentos.map((m) => m.id))}
+                        onSelecionar={(v) =>
+                          marcar(
+                            d.movimentos.map((m) => m.id),
+                            v,
+                          )
+                        }
                       />
                       {!recolhido && d.movimentos.map(linhaMovimento)}
                     </Fragment>
@@ -456,7 +573,7 @@ export function CaixaView({
             {linhas.length > 0 && !filtradas.length && (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="px-3 py-8 text-center text-muted-foreground"
                 >
                   Nenhuma movimentação com “{busca.trim()}” na descrição.
@@ -466,7 +583,7 @@ export function CaixaView({
             {!linhas.length && (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="px-3 py-8 text-center text-muted-foreground"
                 >
                   Nenhuma entrada ou saída neste período. Use “Nova
@@ -478,6 +595,7 @@ export function CaixaView({
           {termo && filtradas.length > 0 && (
             <tfoot className="border-t bg-muted/50 font-semibold">
               <tr>
+                <td />
                 <td className="px-3 py-2 max-md:hidden" />
                 <td className="px-3 py-2">
                   Total filtrado
@@ -523,6 +641,7 @@ export function CaixaView({
           {!termo && linhas.length > 0 && (
             <tfoot className="border-t bg-muted/50 font-semibold">
               <tr>
+                <td />
                 <td className="px-3 py-2 max-md:hidden" />
                 <td className="px-3 py-2">Saldo final</td>
                 <td
@@ -622,10 +741,14 @@ function CabecalhoDia({
   dia: d,
   recolhido,
   onAlternar,
+  selecao,
+  onSelecionar,
 }: {
   dia: Dia;
   recolhido: boolean;
   onAlternar: (data: string) => void;
+  selecao: { checked: boolean; indeterminate: boolean };
+  onSelecionar: (marcar: boolean) => void;
 }) {
   const n = d.movimentos.length;
   const quantidade = `${n} ${n === 1 ? "movimentação" : "movimentações"}`;
@@ -642,6 +765,14 @@ function CabecalhoDia({
       className="cursor-pointer bg-muted/60 font-medium hover:bg-muted"
       onClick={() => onAlternar(d.data)}
     >
+      {/* A caixa marca o dia inteiro; o clique não recolhe o dia. */}
+      <td className="w-px py-2 pr-0 pl-3" onClick={(e) => e.stopPropagation()}>
+        <Checkbox
+          {...selecao}
+          onCheckedChange={onSelecionar}
+          aria-label={`Selecionar as movimentações de ${formatarData(d.data)}`}
+        />
+      </td>
       <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
         <span className="flex items-center gap-2">
           {seta}

@@ -61,6 +61,22 @@ export async function excluirMovimento(userId: string, id: number) {
   if (!r.affectedRows) throw new ErroDeUsuario("Movimentação não encontrada");
 }
 
+/** Exclui várias movimentações de uma vez; devolve quantas foram excluídas. */
+export async function excluirMovimentos(userId: string, ids: number[]) {
+  const lista = z
+    .array(z.number().int().positive())
+    .min(1, "Selecione ao menos uma movimentação")
+    .max(5000)
+    .parse(ids);
+  const [r] = await db
+    .delete(caixaMovimento)
+    .where(
+      and(inArray(caixaMovimento.id, lista), eq(caixaMovimento.userId, userId)),
+    );
+  if (!r.affectedRows) throw new ErroDeUsuario("Movimentações não encontradas");
+  return { excluidas: r.affectedRows };
+}
+
 /**
  * Copia movimentações de um mês para outro, no mesmo dia (ajustado ao fim do mês
  * quando o mês de destino é mais curto). Só copia as que são do mês de origem.
