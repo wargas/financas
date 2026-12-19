@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Search } from "lucide-react";
+import { SeletorPeriodo } from "@/components/seletor-periodo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import type { OrigemDespezzas } from "@/lib/despezzas";
 import type { ConsultaImportacao, TipoOrigem } from "@/lib/importacao/tipos";
+import type { Periodo } from "@/lib/periodo";
 import { cn } from "@/lib/utils";
 
 const TODAS = "todas";
@@ -28,8 +30,8 @@ const TIPOS: [Tipo, string][] = [
 ];
 
 /**
- * Filtros da importação, sempre por período: os campos só preenchem o formulário;
- * a busca acontece no botão Buscar. `children` são os resultados da consulta atual.
+ * Filtros da importação, sempre por período. O período e o tipo de origem buscam
+ * na hora; a descrição e a conta/cartão só preenchem o formulário, até o Buscar. `children` são os resultados da consulta atual.
  */
 export function FiltrosImportacao({
   consulta,
@@ -44,15 +46,14 @@ export function FiltrosImportacao({
   const [navegando, startTransition] = useTransition();
   const [origem, setOrigem] = useState(consulta.origem ?? TODAS);
   const [busca, setBusca] = useState(consulta.busca ?? "");
-  const [de, setDe] = useState(consulta.de);
-  const [ate, setAte] = useState(consulta.ate);
+  const periodo: Periodo = { de: consulta.de, ate: consulta.ate };
   const [tipo, setTipo] = useState<Tipo>(consulta.tipoOrigem ?? GERAL);
 
-  function buscarPeriodo(t = tipo, o = origem) {
+  function buscarPeriodo(t = tipo, o = origem, p = periodo) {
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries({
-      de,
-      ate,
+      de: p.de,
+      ate: p.ate,
       busca: busca.trim(),
       tipo: t === GERAL ? null : t,
       origem: o === TODAS ? null : o,
@@ -156,26 +157,15 @@ export function FiltrosImportacao({
             ))}
           </div>
         </div>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          De
-          <Input
-            type="date"
-            value={de}
-            onChange={(e) => setDe(e.target.value)}
-            className="h-8 w-36"
-            required
+        <div className="flex flex-col gap-1 text-xs text-muted-foreground max-md:w-full">
+          <span>Período</span>
+          <SeletorPeriodo
+            periodo={periodo}
+            carregando={navegando}
+            alinhar="start"
+            onChange={(p) => buscarPeriodo(tipo, origem, p)}
           />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Até
-          <Input
-            type="date"
-            value={ate}
-            onChange={(e) => setAte(e.target.value)}
-            className="h-8 w-36"
-            required
-          />
-        </label>
+        </div>
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           Trecho da descrição (opcional)
           <Input
