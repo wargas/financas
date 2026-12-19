@@ -25,7 +25,8 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/relatorio">, "searchP
   const user = await requireUser();
   const sp = await searchParams;
   const param = Number(sp.ano);
-  const abaInicial: AbaRelatorio = sp.aba === "grafico" ? "grafico" : "tabela";
+  const abaInicial: AbaRelatorio =
+    sp.aba === "grafico" || sp.aba === "categorias" ? sp.aba : "tabela";
   const ano = Number.isInteger(param) && param >= 2000 && param <= 2100 ? param : Number(hojeISO().slice(0, 4));
   const dados = await relatorioMetas(user.id, ano);
 

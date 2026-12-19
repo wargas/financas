@@ -35,13 +35,14 @@ import {
 } from "@/lib/relatorio/tipos";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { CategoriasChart } from "./categorias-chart";
 import { MetaChart } from "./meta-chart";
 import { LegendaStatus, STATUS, StatusIcone } from "./status";
 
 type Linha = CategoriaRelatorio & { total?: boolean };
 
-/** Abas do relatório; a escolhida fica na URL (?aba=grafico). */
-export type AbaRelatorio = "tabela" | "grafico";
+/** Abas do relatório; a escolhida fica na URL (?aba=grafico, ?aba=categorias). */
+export type AbaRelatorio = "tabela" | "grafico" | "categorias";
 
 const soma = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
 const somarMeses = (cs: CategoriaRelatorio[], campo: "metas" | "realizado") =>
@@ -453,6 +454,7 @@ export function RelatorioView({
         <TabsList>
           <TabsTrigger value="tabela">Tabela</TabsTrigger>
           <TabsTrigger value="grafico">Gráfico</TabsTrigger>
+          <TabsTrigger value="categorias">Por categoria</TabsTrigger>
         </TabsList>
         <TabsContent value="tabela" className="mt-2">
           <div className="flex flex-col gap-2">
@@ -507,6 +509,9 @@ export function RelatorioView({
               />
             </CardContent>
           </Card>
+        </TabsContent>
+        <TabsContent value="categorias" className="mt-2">
+          <CategoriasChart categorias={doTipo} tipo={tipo} ano={dados.ano} />
         </TabsContent>
       </Tabs>
     </div>
