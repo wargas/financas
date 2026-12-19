@@ -8,6 +8,20 @@ export type CategoriaRelatorio = {
   realizado: number[]; // 12 meses (por competência), em reais
 };
 
+/** Despesa paga no cartão de crédito (forma de pagamento "cartão"). */
+export type LancamentoCartao = {
+  id: number;
+  data: string; // YYYY-MM-DD (data da compra)
+  /** Mês da competência: 0..11 no ano do relatório; -1 = dezembro do ano anterior. */
+  mes: number;
+  descricao: string;
+  valor: number; // em reais
+  categoria: string;
+  parcela: number | null;
+  totalParcelas: number | null;
+  pago: boolean;
+};
+
 export type DadosRelatorio = {
   ano: number;
   /** Mês corrente dentro do ano (1..12); 0 se o ano ainda não começou, 13 se já terminou. */

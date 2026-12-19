@@ -36,7 +36,7 @@ const itens = [
   { href: "/contas", titulo: "Contas", icone: Building2 },
   { href: "/faturas", titulo: "Cartões", icone: CreditCard },
   { href: "/planejamento", titulo: "Planejamento", icone: CalendarRange },
-  { href: "/relatorio", titulo: "Relatório", icone: ChartColumn },
+  { href: "/relatorio", titulo: "Relatórios", icone: ChartColumn },
   { href: "/categorias", titulo: "Categorias", icone: Tags },
   { href: "/emprestimos", titulo: "Empréstimos", icone: HandCoins },
   { href: "/estoque", titulo: "Estoque", icone: ShoppingBasket },

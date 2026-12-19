@@ -31,18 +31,20 @@ import {
   situacaoDoMes,
   type CategoriaRelatorio,
   type DadosRelatorio,
+  type LancamentoCartao,
   type Status,
 } from "@/lib/relatorio/tipos";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { CartaoRelatorio } from "./cartao-relatorio";
 import { CategoriasChart } from "./categorias-chart";
 import { MetaChart } from "./meta-chart";
 import { LegendaStatus, STATUS, StatusIcone } from "./status";
 
 type Linha = CategoriaRelatorio & { total?: boolean };
 
-/** Abas do relatório; a escolhida fica na URL (?aba=grafico, ?aba=categorias). */
-export type AbaRelatorio = "tabela" | "grafico" | "categorias";
+/** Abas do relatório; a escolhida fica na URL (?aba=grafico, ?aba=cartao…). */
+export type AbaRelatorio = "tabela" | "grafico" | "categorias" | "cartao";
 
 const soma = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
 const somarMeses = (cs: CategoriaRelatorio[], campo: "metas" | "realizado") =>
@@ -146,9 +148,12 @@ function Segmentos<T extends string>({
 
 export function RelatorioView({
   dados,
+  cartao,
   abaInicial = "tabela",
 }: {
   dados: DadosRelatorio;
+  /** Despesas no cartão de crédito do ano (aba "Cartão"). */
+  cartao: LancamentoCartao[];
   abaInicial?: AbaRelatorio;
 }) {
   const [aba, setAba] = useState<AbaRelatorio>(abaInicial);
@@ -374,146 +379,184 @@ export function RelatorioView({
 
   const rotuloReal = tipo === "despesa" ? "Gasto" : "Recebido";
 
+  const despesasPorMes = useMemo(
+    () =>
+      somarMeses(
+        dados.categorias.filter((c) => c.tipo === "despesa"),
+        "realizado",
+      ),
+    [dados],
+  );
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Segmentos
-          rotulo="Tipo"
-          valor={tipo}
-          onChange={trocarTipo}
-          opcoes={[
-            ["despesa", "Despesas"],
-            ["receita", "Receitas"],
-          ]}
-        />
-        <Select
-          items={itensCategoria}
-          value={categoriaId}
-          onValueChange={(v) => setCategoriaId(String(v ?? "todas"))}
-        >
-          <SelectTrigger size="sm" className="w-56" aria-label="Categoria">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {Object.entries(itensCategoria).map(([id, nome]) => (
-              <SelectItem key={id} value={id}>
-                {nome}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <span className="text-xs text-muted-foreground">
-          Clique numa linha da tabela para focar a categoria.
-        </span>
-      </div>
-
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          ["Meta acumulada", formatarBRL(indicadores.meta), periodoAcumulado],
-          [
-            `${rotuloReal} acumulado`,
-            formatarBRL(indicadores.realizado),
-            periodoAcumulado,
-          ],
-          [
-            "Cumprimento",
-            indicadores.cumprimento === null
-              ? "—"
-              : `${indicadores.cumprimento}%`,
-            tipo === "despesa"
-              ? "do orçamento usado (até 100% é dentro)"
-              : "da meta recebida (100% ou mais é dentro)",
-          ],
-          selecionada
-            ? [
-                "Meses dentro da meta",
-                `${indicadores.mesesDentro} de ${indicadores.mesesComMeta}`,
-                tipo === "receita"
-                  ? "meses fechados"
-                  : "inclui o mês em andamento",
-              ]
-            : [
-                "Categorias fora da meta",
-                `${indicadores.categoriasFora} de ${doTipo.length}`,
-                `no acumulado ${periodoAcumulado}`,
-              ],
-        ].map(([titulo, valor, detalhe]) => (
-          <Card key={titulo} size="sm">
-            <CardHeader>
-              <CardDescription>{titulo}</CardDescription>
-              <CardTitle className="text-2xl tabular-nums">{valor}</CardTitle>
-            </CardHeader>
-            <CardContent className="text-xs text-muted-foreground">
-              {detalhe}
-            </CardContent>
-          </Card>
-        ))}
-      </section>
-
-      <Tabs value={aba} onValueChange={(v) => trocarAba(v as AbaRelatorio)}>
-        <TabsList>
-          <TabsTrigger value="tabela">Tabela</TabsTrigger>
-          <TabsTrigger value="grafico">Gráfico</TabsTrigger>
-          <TabsTrigger value="categorias">Por categoria</TabsTrigger>
-        </TabsList>
-        <TabsContent value="tabela" className="mt-2">
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-              <LegendaStatus />
-              <span className="text-xs text-muted-foreground">
-                Valores em R$. Passe o mouse para ver a diferença e a situação.
-              </span>
-            </div>
-            <DataGrid<Linha>
-              className="h-[calc(100svh-12rem)] min-h-96"
-              rowData={doTipo}
-              pinnedBottomRowData={[total]}
-              columnDefs={colunas}
-              defaultColDef={{ sortable: false, suppressMovable: true }}
-              getRowId={(p) => String(p.data.id)}
-              getRowStyle={(p) =>
-                p.data?.total ? { fontWeight: 600 } : undefined
-              }
-              rowClass="cursor-pointer"
-              getRowClass={(p) =>
-                p.data && String(p.data.id) === categoriaId
-                  ? "ag-row-selected"
-                  : undefined
-              }
-              onRowClicked={(e) => {
-                if (!e.data || e.data.total) return setCategoriaId("todas");
-                setCategoriaId((atual) =>
-                  atual === String(e.data!.id) ? "todas" : String(e.data!.id),
-                );
-              }}
-              overlayNoRowsTemplate="Nenhuma categoria deste tipo."
+    // As abas ficam no topo: filtros e indicadores abaixo delas são das metas e
+    // não aparecem na aba do cartão.
+    <Tabs
+      value={aba}
+      onValueChange={(v) => trocarAba(v as AbaRelatorio)}
+      className="gap-4"
+    >
+      <TabsList>
+        <TabsTrigger value="tabela">Tabela</TabsTrigger>
+        <TabsTrigger value="grafico">Gráfico</TabsTrigger>
+        <TabsTrigger value="categorias">Por categoria</TabsTrigger>
+        <TabsTrigger value="cartao">Cartão</TabsTrigger>
+      </TabsList>
+      {aba !== "cartao" && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmentos
+              rotulo="Tipo"
+              valor={tipo}
+              onChange={trocarTipo}
+              opcoes={[
+                ["despesa", "Despesas"],
+                ["receita", "Receitas"],
+              ]}
             />
+            <Select
+              items={itensCategoria}
+              value={categoriaId}
+              onValueChange={(v) => setCategoriaId(String(v ?? "todas"))}
+            >
+              <SelectTrigger size="sm" className="w-56" aria-label="Categoria">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(itensCategoria).map(([id, nome]) => (
+                  <SelectItem key={id} value={id}>
+                    {nome}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-xs text-muted-foreground">
+              Clique numa linha da tabela para focar a categoria.
+            </span>
           </div>
-        </TabsContent>
-        <TabsContent value="grafico" className="mt-2">
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                {foco.nome} · meta × {rotuloReal.toLowerCase()} por competência
-              </CardTitle>
-              <CardDescription>
-                {rotuloReal} = lançamentos com competência no mês (pagos ou
-                não). Meta = planejamento de {dados.ano}.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <MetaChart
-                tipo={tipo}
-                metas={foco.metas}
-                realizado={foco.realizado}
-              />
-            </CardContent>
-          </Card>
-        </TabsContent>
-        <TabsContent value="categorias" className="mt-2">
-          <CategoriasChart categorias={doTipo} tipo={tipo} ano={dados.ano} />
-        </TabsContent>
-      </Tabs>
-    </div>
+
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              [
+                "Meta acumulada",
+                formatarBRL(indicadores.meta),
+                periodoAcumulado,
+              ],
+              [
+                `${rotuloReal} acumulado`,
+                formatarBRL(indicadores.realizado),
+                periodoAcumulado,
+              ],
+              [
+                "Cumprimento",
+                indicadores.cumprimento === null
+                  ? "—"
+                  : `${indicadores.cumprimento}%`,
+                tipo === "despesa"
+                  ? "do orçamento usado (até 100% é dentro)"
+                  : "da meta recebida (100% ou mais é dentro)",
+              ],
+              selecionada
+                ? [
+                    "Meses dentro da meta",
+                    `${indicadores.mesesDentro} de ${indicadores.mesesComMeta}`,
+                    tipo === "receita"
+                      ? "meses fechados"
+                      : "inclui o mês em andamento",
+                  ]
+                : [
+                    "Categorias fora da meta",
+                    `${indicadores.categoriasFora} de ${doTipo.length}`,
+                    `no acumulado ${periodoAcumulado}`,
+                  ],
+            ].map(([titulo, valor, detalhe]) => (
+              <Card key={titulo} size="sm">
+                <CardHeader>
+                  <CardDescription>{titulo}</CardDescription>
+                  <CardTitle className="text-2xl tabular-nums">
+                    {valor}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="text-xs text-muted-foreground">
+                  {detalhe}
+                </CardContent>
+              </Card>
+            ))}
+          </section>
+        </>
+      )}
+
+      <TabsContent value="tabela">
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <LegendaStatus />
+            <span className="text-xs text-muted-foreground">
+              Valores em R$. Passe o mouse para ver a diferença e a situação.
+            </span>
+          </div>
+          <DataGrid<Linha>
+            className="h-[calc(100svh-12rem)] min-h-96"
+            rowData={doTipo}
+            pinnedBottomRowData={[total]}
+            columnDefs={colunas}
+            defaultColDef={{ sortable: false, suppressMovable: true }}
+            getRowId={(p) => String(p.data.id)}
+            getRowStyle={(p) =>
+              p.data?.total ? { fontWeight: 600 } : undefined
+            }
+            rowClass="cursor-pointer"
+            getRowClass={(p) =>
+              p.data && String(p.data.id) === categoriaId
+                ? "ag-row-selected"
+                : undefined
+            }
+            onRowClicked={(e) => {
+              if (!e.data || e.data.total) return setCategoriaId("todas");
+              setCategoriaId((atual) =>
+                atual === String(e.data!.id) ? "todas" : String(e.data!.id),
+              );
+            }}
+            overlayNoRowsTemplate="Nenhuma categoria deste tipo."
+          />
+        </div>
+      </TabsContent>
+      <TabsContent value="grafico">
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              {foco.nome} · meta × {rotuloReal.toLowerCase()} por competência
+            </CardTitle>
+            <CardDescription>
+              {rotuloReal} = lançamentos com competência no mês (pagos ou não).
+              Meta = planejamento de {dados.ano}.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <MetaChart
+              tipo={tipo}
+              metas={foco.metas}
+              realizado={foco.realizado}
+            />
+          </CardContent>
+        </Card>
+      </TabsContent>
+      <TabsContent value="categorias">
+        <CategoriasChart
+          // Foco e período recomeçam ao trocar de tipo ou de ano.
+          key={`${tipo}-${dados.ano}`}
+          categorias={doTipo}
+          tipo={tipo}
+          ano={dados.ano}
+        />
+      </TabsContent>
+      <TabsContent value="cartao">
+        <CartaoRelatorio
+          lancamentos={cartao}
+          ano={dados.ano}
+          mesAtual={mesAtual}
+          despesasPorMes={despesasPorMes}
+        />
+      </TabsContent>
+    </Tabs>
   );
 }

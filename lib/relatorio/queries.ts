@@ -3,7 +3,7 @@ import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { categoria, lancamento, metaMensal } from "@/lib/db/schema";
 import { hojeISO } from "@/lib/datas";
-import type { CategoriaRelatorio, DadosRelatorio } from "./tipos";
+import type { CategoriaRelatorio, DadosRelatorio, LancamentoCartao } from "./tipos";
 
 /** Metas e realizado (por competência) de cada categoria, mês a mês, no ano. */
 export async function relatorioMetas(userId: string, ano: number): Promise<DadosRelatorio> {
@@ -48,4 +48,41 @@ export async function relatorioMetas(userId: string, ano: number): Promise<Dados
   const [anoHoje, mesHoje] = hojeISO().split("-").map(Number);
   const mesAtual = ano < anoHoje ? 13 : ano > anoHoje ? 0 : mesHoje;
   return { ano, mesAtual, categorias: [...porId.values()] };
+}
+
+/**
+ * Despesas no cartão de crédito com competência no ano (e em dezembro do ano
+ * anterior, para comparar janeiro). Sem efeito não entra.
+ */
+export async function lancamentosCartao(userId: string, ano: number): Promise<LancamentoCartao[]> {
+  const linhas = await db
+    .select({
+      id: lancamento.id,
+      data: lancamento.data,
+      competencia: lancamento.competencia,
+      descricao: lancamento.descricao,
+      valor: lancamento.valorCentavos,
+      categoria: categoria.nome,
+      parcela: lancamento.parcela,
+      totalParcelas: lancamento.totalParcelas,
+      pago: lancamento.pago,
+    })
+    .from(lancamento)
+    .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
+    .where(
+      and(
+        eq(lancamento.userId, userId),
+        eq(lancamento.formaPagamento, "cartao"),
+        eq(lancamento.semEfeito, false),
+        eq(categoria.tipo, "despesa"),
+        gte(lancamento.competencia, `${ano - 1}-12-01`),
+        lt(lancamento.competencia, `${ano + 1}-01-01`),
+      ),
+    )
+    .orderBy(asc(lancamento.data), asc(lancamento.id));
+
+  return linhas.map(({ competencia, valor, ...l }) => {
+    const [a, m] = competencia.split("-").map(Number);
+    return { ...l, mes: a < ano ? -1 : m - 1, valor: valor / 100 };
+  });
 }
