@@ -3,21 +3,18 @@
 import {
   Fragment,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
   useTransition,
 } from "react";
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  Check,
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
   EllipsisVertical,
-  Loader2,
   Pencil,
+  Plus,
+  Search,
   Trash2,
   X,
 } from "lucide-react";
@@ -31,13 +28,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { InputMoeda } from "@/components/ui/input-moeda";
-import { excluirMovimento, salvarMovimento } from "@/lib/caixa/actions";
-import type {
-  CaixaDoMes,
-  MovimentoCaixa,
-  TipoMovimento,
-} from "@/lib/caixa/tipos";
+import { excluirMovimento } from "@/lib/caixa/actions";
+import type { CaixaDoPeriodo, MovimentoCaixa } from "@/lib/caixa/tipos";
 import {
   deslocarMes,
   chaveMes,
@@ -45,14 +37,24 @@ import {
   formatarData,
   lerMes,
   nomeDia,
+  somarDiasISO,
 } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { CopiarDoMesAnterior } from "./copiar-anterior";
-
-const corEntrada = "text-emerald-700 dark:text-emerald-400";
-const corSaida = "text-red-600 dark:text-red-400";
+import {
+  corEntrada,
+  corSaida,
+  MovimentoSheet,
+  type RascunhoMovimento,
+} from "./movimento-sheet";
 const corSaldo = (v: number) => (v < 0 ? corSaida : "");
+/** Para a busca: sem acento nem maiúsculas. */
+const normalizar = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
 const sinal = (m: MovimentoCaixa) =>
   m.tipo === "entrada" ? m.valor : -m.valor;
 
@@ -85,7 +87,7 @@ function useVisao() {
 
 type LinhaCaixa = MovimentoCaixa & { saldo: number };
 
-/** Um dia do mês com movimentação: as movimentações, totais e saldo ao fim do dia. */
+/** Um dia do período com movimentação: as movimentações, totais e saldo ao fim do dia. */
 type Dia = {
   data: string;
   movimentos: LinhaCaixa[];
@@ -94,39 +96,21 @@ type Dia = {
   saldo: number;
 };
 
-type Rascunho = {
-  id?: number;
-  tipo: TipoMovimento;
-  data: string;
-  descricao: string;
-  valor: number | null;
-};
-
 export function CaixaView({
   caixa,
   anteriores,
   dataPadrao,
 }: {
-  caixa: CaixaDoMes;
-  /** Movimentações do mês anterior, para copiar. */
+  caixa: CaixaDoPeriodo;
+  /** Movimentações do mês anterior, para copiar (só vendo um mês inteiro). */
   anteriores: MovimentoCaixa[];
   dataPadrao: string;
 }) {
-  const vazio = (
-    tipo: TipoMovimento = "saida",
-    data = dataPadrao,
-  ): Rascunho => ({
-    tipo,
-    data,
-    descricao: "",
-    valor: null,
-  });
-  const [form, setForm] = useState<Rascunho>(() => vazio());
-  const [salvando, startSalvar] = useTransition();
+  // Movimentação aberta no drawer (null = fechado).
+  const [aberto, setAberto] = useState<RascunhoMovimento | null>(null);
   const [, startAcao] = useTransition();
-  const descricaoRef = useRef<HTMLInputElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
-  const editando = form.id !== undefined;
+  const novo = () =>
+    setAberto({ tipo: "saida", data: dataPadrao, descricao: "", valor: null });
 
   // Saldo após cada movimentação, a partir do saldo inicial.
   const { linhas, entradas, saidas, saldoFinal } = useMemo(() => {
@@ -143,10 +127,37 @@ export function CaixaView({
     return { linhas, entradas, saidas, saldoFinal: saldo };
   }, [caixa]);
 
+  // Filtro pela descrição, só na tela (sem ir ao banco). O saldo de cada linha
+  // continua o real, calculado com todas as movimentações do período.
+  const [busca, setBusca] = useState("");
+  const termo = normalizar(busca.trim());
+  const filtradas = useMemo(
+    () =>
+      termo
+        ? linhas.filter((l) => normalizar(l.descricao).includes(termo))
+        : linhas,
+    [linhas, termo],
+  );
+  const totaisFiltrados = useMemo(
+    () => ({
+      entradas: filtradas.reduce(
+        (t, l) => t + (l.tipo === "entrada" ? l.valor : 0),
+        0,
+      ),
+      saidas: filtradas.reduce(
+        (t, l) => t + (l.tipo === "saida" ? l.valor : 0),
+        0,
+      ),
+    }),
+    [filtradas],
+  );
+
   // Movimentos vêm ordenados por data: agrupa os vizinhos de mesma data.
   const dias = useMemo(() => {
+    // Saldo ao fim de cada dia, com todas as movimentações (mesmo filtrando).
+    const saldoDoDia = new Map(linhas.map((l) => [l.data, l.saldo]));
     const dias: Dia[] = [];
-    for (const m of linhas) {
+    for (const m of filtradas) {
       let d = dias.at(-1);
       if (d?.data !== m.data) {
         d = { data: m.data, movimentos: [], entradas: 0, saidas: 0, saldo: 0 };
@@ -155,10 +166,10 @@ export function CaixaView({
       d.movimentos.push(m);
       if (m.tipo === "entrada") d.entradas += m.valor;
       else d.saidas += m.valor;
-      d.saldo = m.saldo;
+      d.saldo = saldoDoDia.get(m.data)!;
     }
     return dias;
-  }, [linhas]);
+  }, [linhas, filtradas]);
   const [visao, setVisao] = useVisao();
   // Dias recolhidos no agrupamento por data.
   const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set());
@@ -171,36 +182,14 @@ export function CaixaView({
   const todosRecolhidos =
     dias.length > 0 && dias.every((d) => recolhidos.has(d.data));
 
-  function salvar(e: React.FormEvent) {
-    e.preventDefault();
-    if (!form.descricao.trim()) return void toast.error("Informe a descrição");
-    if (!form.valor) return void toast.error("Informe o valor");
-    startSalvar(async () => {
-      const r = await salvarMovimento({ ...form, valor: form.valor! });
-      if (!r.ok) return void toast.error(r.erro);
-      toast.success(
-        editando
-          ? "Movimentação atualizada"
-          : form.tipo === "entrada"
-            ? "Entrada registrada"
-            : "Saída registrada",
-      );
-      // Mantém tipo e data para lançar a próxima em sequência.
-      setForm(vazio(form.tipo, editando ? dataPadrao : form.data));
-      descricaoRef.current?.focus();
-    });
-  }
-
   function editar(m: MovimentoCaixa) {
-    setForm({
+    setAberto({
       id: m.id,
       tipo: m.tipo,
       data: m.data,
       descricao: m.descricao,
       valor: m.valor,
     });
-    formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-    descricaoRef.current?.focus();
   }
 
   function excluir(m: MovimentoCaixa) {
@@ -209,7 +198,6 @@ export function CaixaView({
       const r = await excluirMovimento(m.id);
       if (!r.ok) return void toast.error(r.erro);
       toast.success("Movimentação excluída");
-      if (form.id === m.id) setForm(vazio());
     });
   }
 
@@ -218,7 +206,7 @@ export function CaixaView({
       key={m.id}
       className={cn(
         "group transition-colors hover:bg-muted/40",
-        form.id === m.id && "bg-primary/5",
+        aberto?.id === m.id && "bg-primary/5",
       )}
     >
       <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
@@ -324,94 +312,6 @@ export function CaixaView({
         />
       </dl>
 
-      <form
-        ref={formRef}
-        onSubmit={salvar}
-        className={cn(
-          "flex flex-col gap-2 rounded-2xl border bg-card p-3 md:flex-row md:items-end",
-          editando && "border-primary",
-        )}
-        aria-label={editando ? "Editar movimentação" : "Nova movimentação"}
-      >
-        <div
-          className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 md:w-52"
-          role="radiogroup"
-          aria-label="Tipo"
-        >
-          {(
-            [
-              ["entrada", "Entrada", ArrowDownLeft],
-              ["saida", "Saída", ArrowUpRight],
-            ] as const
-          ).map(([t, nome, Icone]) => (
-            <button
-              key={t}
-              type="button"
-              role="radio"
-              aria-checked={form.tipo === t}
-              onClick={() => setForm((f) => ({ ...f, tipo: t }))}
-              className={cn(
-                "flex items-center justify-center gap-1 rounded-lg py-1 text-sm font-medium text-muted-foreground transition-colors",
-                form.tipo === t && "bg-background shadow-sm",
-                form.tipo === t && (t === "entrada" ? corEntrada : corSaida),
-              )}
-            >
-              <Icone className="size-4" /> {nome}
-            </button>
-          ))}
-        </div>
-        <div className="grid grid-cols-[auto_1fr] gap-2 md:contents">
-          <Input
-            type="date"
-            aria-label="Data"
-            value={form.data}
-            onChange={(e) => setForm((f) => ({ ...f, data: e.target.value }))}
-            className="md:w-40"
-            required
-          />
-          <InputMoeda
-            aria-label="Valor"
-            value={form.valor}
-            onValueChange={(valor) => setForm((f) => ({ ...f, valor }))}
-            className="md:order-last md:w-40"
-          />
-        </div>
-        <Input
-          ref={descricaoRef}
-          aria-label="Descrição"
-          placeholder={
-            form.tipo === "entrada"
-              ? "Ex.: venda, pix recebido…"
-              : "Ex.: mercado, conta de luz…"
-          }
-          value={form.descricao}
-          onChange={(e) =>
-            setForm((f) => ({ ...f, descricao: e.target.value }))
-          }
-          maxLength={200}
-          className="md:flex-1"
-        />
-        <div className="flex gap-2 md:order-last">
-          <Button
-            type="submit"
-            disabled={salvando}
-            className="flex-1 md:flex-none"
-          >
-            {salvando ? <Loader2 className="animate-spin" /> : <Check />}
-            {editando ? "Salvar" : "Adicionar"}
-          </Button>
-          {editando && (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setForm(vazio())}
-            >
-              <X /> Cancelar
-            </Button>
-          )}
-        </div>
-      </form>
-
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <h2 className="text-sm font-medium text-muted-foreground max-sm:sr-only">
@@ -465,11 +365,44 @@ export function CaixaView({
             </Button>
           )}
         </div>
-        <CopiarDoMesAnterior
-          mes={caixa.mes}
-          anteriores={anteriores}
-          atuais={caixa.movimentos}
-        />
+        {linhas.length > 0 && (
+          <div className="relative max-md:order-last max-md:w-full md:ml-auto md:w-64">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              aria-label="Filtrar pela descrição"
+              placeholder="Filtrar pela descrição…"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && setBusca("")}
+              className="h-8 pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden"
+            />
+            {busca && (
+              <button
+                type="button"
+                onClick={() => setBusca("")}
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm text-muted-foreground hover:text-foreground"
+                aria-label="Limpar filtro"
+              >
+                <X className="size-4" />
+              </button>
+            )}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {caixa.mes && (
+            <CopiarDoMesAnterior
+              mes={caixa.mes}
+              anteriores={anteriores}
+              atuais={caixa.movimentos}
+            />
+          )}
+          <Button size="sm" onClick={novo} aria-label="Nova movimentação">
+            <Plus />
+            <span className="sm:hidden">Nova</span>
+            <span className="max-sm:hidden">Nova movimentação</span>
+          </Button>
+        </div>
       </div>
 
       <div className="-mt-2 overflow-hidden rounded-2xl border">
@@ -489,7 +422,7 @@ export function CaixaView({
           <tbody className="divide-y">
             <tr className="bg-muted/30 text-muted-foreground">
               <td className="px-3 py-2 tabular-nums max-md:hidden">
-                {formatarData(`${caixa.mes}-01`)}
+                {formatarData(caixa.de)}
               </td>
               <td className="px-3 py-2 italic" colSpan={1}>
                 Saldo inicial
@@ -519,20 +452,75 @@ export function CaixaView({
                     </Fragment>
                   );
                 })
-              : linhas.map(linhaMovimento)}
+              : filtradas.map(linhaMovimento)}
+            {linhas.length > 0 && !filtradas.length && (
+              <tr>
+                <td
+                  colSpan={6}
+                  className="px-3 py-8 text-center text-muted-foreground"
+                >
+                  Nenhuma movimentação com “{busca.trim()}” na descrição.
+                </td>
+              </tr>
+            )}
             {!linhas.length && (
               <tr>
                 <td
                   colSpan={6}
                   className="px-3 py-8 text-center text-muted-foreground"
                 >
-                  Nenhuma entrada ou saída neste mês. Use o formulário acima
-                  para registrar.
+                  Nenhuma entrada ou saída neste período. Use “Nova
+                  movimentação” para registrar.
                 </td>
               </tr>
             )}
           </tbody>
-          {linhas.length > 0 && (
+          {termo && filtradas.length > 0 && (
+            <tfoot className="border-t bg-muted/50 font-semibold">
+              <tr>
+                <td className="px-3 py-2 max-md:hidden" />
+                <td className="px-3 py-2">
+                  Total filtrado
+                  <span className="ml-1 font-normal text-muted-foreground">
+                    ({filtradas.length}{" "}
+                    {filtradas.length === 1 ? "movimentação" : "movimentações"})
+                  </span>
+                  {/* No celular as colunas de entrada e saída somem: o total vem aqui. */}
+                  <span className="block text-xs font-normal tabular-nums md:hidden">
+                    {totaisFiltrados.entradas > 0 && (
+                      <span className={corEntrada}>
+                        + {formatarBRL(totaisFiltrados.entradas)}{" "}
+                      </span>
+                    )}
+                    {totaisFiltrados.saidas > 0 && (
+                      <span className={corSaida}>
+                        − {formatarBRL(totaisFiltrados.saidas)}
+                      </span>
+                    )}
+                  </span>
+                </td>
+                <td
+                  className={cn(
+                    "px-3 py-2 text-right tabular-nums max-md:hidden",
+                    corEntrada,
+                  )}
+                >
+                  {formatarBRL(totaisFiltrados.entradas)}
+                </td>
+                <td
+                  className={cn(
+                    "px-3 py-2 text-right tabular-nums max-md:hidden",
+                    corSaida,
+                  )}
+                >
+                  {formatarBRL(totaisFiltrados.saidas)}
+                </td>
+                <td className="px-3 py-2" />
+                <td />
+              </tr>
+            </tfoot>
+          )}
+          {!termo && linhas.length > 0 && (
             <tfoot className="border-t bg-muted/50 font-semibold">
               <tr>
                 <td className="px-3 py-2 max-md:hidden" />
@@ -567,6 +555,7 @@ export function CaixaView({
           )}
         </table>
       </div>
+      <MovimentoSheet movimento={aberto} onClose={() => setAberto(null)} />
     </div>
   );
 }
@@ -605,12 +594,11 @@ function Quadro({
   );
 }
 
-/** Quadro do saldo inicial: mostra se é informado ou calculado e permite editar. */
-/** Saldo inicial do mês: sempre o saldo final do mês anterior. */
-function SaldoInicial({ caixa }: { caixa: CaixaDoMes }) {
-  const mesAnterior = formatarCompetencia(
-    chaveMes(deslocarMes(lerMes(caixa.mes), -1)),
-  );
+/** Saldo inicial do período: sempre o saldo final da véspera. */
+function SaldoInicial({ caixa }: { caixa: CaixaDoPeriodo }) {
+  const origem = caixa.mes
+    ? formatarCompetencia(chaveMes(deslocarMes(lerMes(caixa.mes), -1)))
+    : formatarData(somarDiasISO(caixa.de, -1));
   return (
     <div className="rounded-xl border p-3">
       <dt className="text-xs text-muted-foreground">Saldo inicial</dt>
@@ -623,7 +611,7 @@ function SaldoInicial({ caixa }: { caixa: CaixaDoMes }) {
         {formatarBRL(caixa.saldoInicial)}
       </dd>
       <dd className="text-[11px] text-muted-foreground">
-        saldo final de {mesAnterior}
+        saldo final de {origem}
       </dd>
     </div>
   );

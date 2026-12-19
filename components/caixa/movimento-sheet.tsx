@@ -1,0 +1,208 @@
+"use client";
+
+import { useRef, useState, useTransition } from "react";
+import { ArrowDownLeft, ArrowUpRight, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { InputMoeda } from "@/components/ui/input-moeda";
+import { Label } from "@/components/ui/label";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { excluirMovimento, salvarMovimento } from "@/lib/caixa/actions";
+import type { TipoMovimento } from "@/lib/caixa/tipos";
+import { formatarBRL } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+export const corEntrada = "text-emerald-700 dark:text-emerald-400";
+export const corSaida = "text-red-600 dark:text-red-400";
+
+export type RascunhoMovimento = {
+  id?: number;
+  tipo: TipoMovimento;
+  data: string;
+  descricao: string;
+  valor: number | null;
+};
+
+/** Drawer para registrar ou editar uma movimentação do caixa (null = fechado). */
+export function MovimentoSheet({
+  movimento,
+  onClose,
+}: {
+  movimento: RascunhoMovimento | null;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet open={movimento !== null} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent
+        side="right"
+        className="overflow-y-auto max-sm:data-[side=right]:w-full"
+      >
+        {movimento && (
+          <Formulario
+            key={movimento.id ?? "novo"}
+            inicial={movimento}
+            onClose={onClose}
+          />
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function Formulario({
+  inicial,
+  onClose,
+}: {
+  inicial: RascunhoMovimento;
+  onClose: () => void;
+}) {
+  const [form, setForm] = useState(inicial);
+  const [pendente, startTransition] = useTransition();
+  const descricaoRef = useRef<HTMLInputElement>(null);
+  const editando = inicial.id !== undefined;
+
+  function salvar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.descricao.trim()) return void toast.error("Informe a descrição");
+    if (!form.valor) return void toast.error("Informe o valor");
+    startTransition(async () => {
+      const r = await salvarMovimento({ ...form, valor: form.valor! });
+      if (!r.ok) return void toast.error(r.erro);
+      if (editando) {
+        toast.success("Movimentação atualizada");
+        return onClose();
+      }
+      toast.success(
+        form.tipo === "entrada" ? "Entrada registrada" : "Saída registrada",
+      );
+      // Continua aberto, com o tipo e a data, para lançar a próxima em sequência.
+      setForm((f) => ({ ...f, descricao: "", valor: null }));
+      descricaoRef.current?.focus();
+    });
+  }
+
+  function excluir() {
+    if (
+      !confirm(
+        `Excluir "${inicial.descricao}" (${formatarBRL(inicial.valor ?? 0)})?`,
+      )
+    )
+      return;
+    startTransition(async () => {
+      const r = await excluirMovimento(inicial.id!);
+      if (!r.ok) return void toast.error(r.erro);
+      toast.success("Movimentação excluída");
+      onClose();
+    });
+  }
+
+  return (
+    <form onSubmit={salvar} className="flex min-h-full flex-col">
+      <SheetHeader>
+        <SheetTitle>
+          {editando ? "Editar movimentação" : "Nova movimentação"}
+        </SheetTitle>
+        <SheetDescription>
+          {editando
+            ? "Altere a entrada ou saída do caixa."
+            : "Registre uma entrada ou saída do caixa. O drawer continua aberto para a próxima."}
+        </SheetDescription>
+      </SheetHeader>
+
+      <div className="flex flex-col gap-4 px-4">
+        <div
+          className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+          role="radiogroup"
+          aria-label="Tipo"
+        >
+          {(
+            [
+              ["entrada", "Entrada", ArrowDownLeft],
+              ["saida", "Saída", ArrowUpRight],
+            ] as const
+          ).map(([t, nome, Icone]) => (
+            <button
+              key={t}
+              type="button"
+              role="radio"
+              aria-checked={form.tipo === t}
+              onClick={() => setForm((f) => ({ ...f, tipo: t }))}
+              className={cn(
+                "flex items-center justify-center gap-1 rounded-md py-1.5 text-sm font-medium text-muted-foreground transition-colors",
+                form.tipo === t && "bg-background shadow-sm",
+                form.tipo === t && (t === "entrada" ? corEntrada : corSaida),
+              )}
+            >
+              <Icone className="size-4" /> {nome}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid gap-2">
+          <Label htmlFor="m-desc">Descrição</Label>
+          <Input
+            id="m-desc"
+            ref={descricaoRef}
+            autoFocus
+            placeholder={
+              form.tipo === "entrada"
+                ? "Ex.: venda, pix recebido…"
+                : "Ex.: mercado, conta de luz…"
+            }
+            value={form.descricao}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, descricao: e.target.value }))
+            }
+            maxLength={200}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-2">
+            <Label htmlFor="m-data">Data</Label>
+            <Input
+              id="m-data"
+              type="date"
+              value={form.data}
+              onChange={(e) => setForm((f) => ({ ...f, data: e.target.value }))}
+              required
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="m-valor">Valor</Label>
+            <InputMoeda
+              id="m-valor"
+              value={form.valor}
+              onValueChange={(valor) => setForm((f) => ({ ...f, valor }))}
+            />
+          </div>
+        </div>
+      </div>
+
+      <SheetFooter>
+        <Button type="submit" disabled={pendente}>
+          {pendente && <Loader2 className="animate-spin" />}
+          {editando ? "Salvar" : "Adicionar"}
+        </Button>
+        {editando && (
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={pendente}
+            onClick={excluir}
+          >
+            Excluir
+          </Button>
+        )}
+      </SheetFooter>
+    </form>
+  );
+}

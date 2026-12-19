@@ -8,9 +8,12 @@ export type MovimentoCaixa = {
   valor: number; // reais, sempre positivo
 };
 
-export type CaixaDoMes = {
-  mes: string; // YYYY-MM
-  /** Sempre o saldo final do mês anterior. */
+export type CaixaDoPeriodo = {
+  de: string; // YYYY-MM-DD, inclusivo
+  ate: string; // YYYY-MM-DD, inclusivo
+  /** "YYYY-MM" quando o período é um mês inteiro; senão null. */
+  mes: string | null;
+  /** Sempre o saldo ao fim do dia anterior a `de`. */
   saldoInicial: number;
   movimentos: MovimentoCaixa[];
 };

@@ -1,16 +1,10 @@
 import { Suspense } from "react";
 import { CaixaView } from "@/components/caixa/caixa-view";
+import { FiltroPeriodo } from "@/components/caixa/filtro-periodo";
 import { PageHeader } from "@/components/page-header";
-import { PeriodoNav } from "@/components/periodo-nav";
-import { caixaDoMes, movimentosDoMes } from "@/lib/caixa/queries";
-import {
-  chaveMes,
-  deslocarMes,
-  formatarCompetencia,
-  hojeISO,
-  lerMes,
-  nomeMes,
-} from "@/lib/datas";
+import { lerPeriodo } from "@/lib/caixa/periodo";
+import { caixaDoPeriodo, movimentosDoMes } from "@/lib/caixa/queries";
+import { deslocarMes, hojeISO, lerMes } from "@/lib/datas";
 import { requireUser } from "@/lib/session";
 
 export default function CaixaPage({ searchParams }: PageProps<"/caixa">) {
@@ -32,30 +26,26 @@ async function Conteudo({
   searchParams,
 }: Pick<PageProps<"/caixa">, "searchParams">) {
   const user = await requireUser();
-  const am = lerMes((await searchParams).mes);
-  const [caixa, anteriores] = await Promise.all([
-    caixaDoMes(user.id, am),
-    movimentosDoMes(user.id, deslocarMes(am, -1)),
-  ]);
-  // Nova movimentação: hoje se estiver vendo o mês atual, senão o dia 1º do mês exibido.
+  const periodo = lerPeriodo(await searchParams);
+  const caixa = await caixaDoPeriodo(user.id, periodo);
+  // Copiar do mês anterior só faz sentido vendo um mês inteiro.
+  const anteriores = caixa.mes
+    ? await movimentosDoMes(user.id, deslocarMes(lerMes(caixa.mes), -1))
+    : [];
+  // Nova movimentação: hoje se estiver no período, senão o primeiro dia dele.
   const hoje = hojeISO();
-  const dataPadrao = hoje.startsWith(caixa.mes) ? hoje : `${caixa.mes}-01`;
-  const url = (n: number) => `/caixa?mes=${chaveMes(deslocarMes(am, n))}`;
+  const dataPadrao =
+    hoje >= periodo.de && hoje <= periodo.ate ? hoje : periodo.de;
 
   return (
     <>
       <PageHeader titulo="Fluxo de caixa">
-        <PeriodoNav
-          rotulo={nomeMes(am)}
-          rotuloCurto={formatarCompetencia(caixa.mes)}
-          anterior={url(-1)}
-          proximo={url(1)}
-        />
+        <FiltroPeriodo periodo={periodo} />
       </PageHeader>
       <main className="flex flex-1 flex-col p-4 md:p-6">
-        {/* Recomeça o formulário a cada mês. */}
+        {/* Recomeça o formulário a cada período. */}
         <CaixaView
-          key={caixa.mes}
+          key={`${caixa.de}_${caixa.ate}`}
           caixa={caixa}
           anteriores={anteriores}
           dataPadrao={dataPadrao}

@@ -1,14 +1,15 @@
 import "server-only";
-import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { caixaMovimento } from "@/lib/db/schema";
 import { chaveMes, intervaloDoMes, type AnoMes } from "@/lib/datas";
-import type { CaixaDoMes, MovimentoCaixa, ResumoMesCaixa } from "./tipos";
+import { mesInteiro, type Periodo } from "./periodo";
+import type { CaixaDoPeriodo, MovimentoCaixa, ResumoMesCaixa } from "./tipos";
 
 /**
- * Saldo (em centavos) ao fim do dia anterior a `inicio` (YYYY-MM-01): a soma de
- * todas as movimentações antes dessa data. O saldo inicial de um mês é sempre o
- * saldo final do mês anterior.
+ * Saldo (em centavos) ao fim do dia anterior a `inicio` (YYYY-MM-DD): a soma de
+ * todas as movimentações antes dessa data. O saldo inicial de um período é sempre
+ * o saldo final da véspera.
  */
 async function saldoFinalAntesDe(userId: string, inicio: string) {
   const [{ soma }] = await db
@@ -22,16 +23,16 @@ async function saldoFinalAntesDe(userId: string, inicio: string) {
 
 const somaComSinal = sql<string>`coalesce(sum(case when ${caixaMovimento.tipo} = 'entrada' then ${caixaMovimento.valorCentavos} else -${caixaMovimento.valorCentavos} end), 0)`;
 
-/** Caixa do mês: saldo inicial (o final do mês anterior) e movimentações. */
-export async function caixaDoMes(
+/** Caixa do período: saldo inicial (o final da véspera de `de`) e movimentações. */
+export async function caixaDoPeriodo(
   userId: string,
-  am: AnoMes,
-): Promise<CaixaDoMes> {
-  const { inicio, fim } = intervaloDoMes(am);
+  periodo: Periodo,
+): Promise<CaixaDoPeriodo> {
+  const { de, ate } = periodo;
   const doUsuario = eq(caixaMovimento.userId, userId);
 
   const [saldoCentavos, movimentos] = await Promise.all([
-    saldoFinalAntesDe(userId, inicio),
+    saldoFinalAntesDe(userId, de),
     db
       .select({
         id: caixaMovimento.id,
@@ -44,15 +45,17 @@ export async function caixaDoMes(
       .where(
         and(
           doUsuario,
-          gte(caixaMovimento.data, inicio),
-          lt(caixaMovimento.data, fim),
+          gte(caixaMovimento.data, de),
+          lte(caixaMovimento.data, ate),
         ),
       )
       .orderBy(asc(caixaMovimento.data), asc(caixaMovimento.id)),
   ]);
 
   return {
-    mes: chaveMes(am),
+    de,
+    ate,
+    mes: mesInteiro(periodo),
     saldoInicial: saldoCentavos / 100,
     movimentos: movimentos.map(({ valorCentavos, ...m }) => ({
       ...m,
