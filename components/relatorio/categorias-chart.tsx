@@ -1,7 +1,10 @@
 "use client";
 
-import { useId, useState } from "react";
-import { Cell, Label, Pie, PieChart } from "recharts";
+import { X } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { Label, Pie, PieChart, Sector } from "recharts";
+import type { PieSectorShapeProps } from "recharts";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -26,6 +29,7 @@ import type { TipoCategoria } from "@/lib/db/schema";
 import { formatarBRL, formatarBRLCompacto } from "@/lib/format";
 import { MESES } from "@/lib/planejamento/tipos";
 import type { CategoriaRelatorio } from "@/lib/relatorio/tipos";
+import { cn } from "@/lib/utils";
 
 // Paleta categórica validada, em ordem fixa. A cor segue a categoria (pela posição
 // no total do ano), então não muda ao trocar o mês.
@@ -37,9 +41,14 @@ const PALETA = [
   { light: "#ee7fac", dark: "#e24d8b" },
   { light: "#008a17", dark: "#0aac23" },
   { light: "#6a4ce2", dark: "#9887ef" },
+  { light: "#ec4647", dark: "#eb6263" },
 ];
-// Demais categorias juntas: tinta neutra, para não competir com as cores.
-const OUTRAS = { light: "#8a8a8a", dark: "#8f8f8f" };
+// Da 9ª em diante: tons neutros alternados (não se inventa um 9º matiz). Cada uma
+// segue com fatia própria, identificada pela legenda, pela dica e pelo foco.
+const NEUTROS = [
+  { light: "#8a8a8a", dark: "#8f8f8f" },
+  { light: "#b3b3b3", dark: "#5e5e5e" },
+];
 
 const ANO = "ano";
 const pct = new Intl.NumberFormat("pt-BR", {
@@ -47,16 +56,18 @@ const pct = new Intl.NumberFormat("pt-BR", {
   maximumFractionDigits: 1,
 });
 
+const encurtar = (texto: string, max: number) =>
+  texto.length > max ? `${texto.slice(0, max - 1)}…` : texto;
+
 type Fatia = {
   chave: string;
   nome: string;
   valor: number;
-  categorias?: number;
 };
 
 /**
  * Rosca com a divisão do realizado entre as categorias do tipo, no ano ou num
- * mês. As 7 maiores do ano têm cor própria; o resto vira "Outras".
+ * mês. Cada categoria tem sua fatia; as 8 maiores do ano têm cor própria.
  */
 export function CategoriasChart({
   categorias,
@@ -68,6 +79,10 @@ export function CategoriasChart({
   ano: number;
 }) {
   const [periodo, setPeriodo] = useState<string>(ANO);
+  // Categoria em foco (clique na fatia ou na legenda); as demais ficam apagadas.
+  const [foco, setFoco] = useState<string | null>(null);
+  const alternarFoco = (chave: string) =>
+    setFoco((atual) => (atual === chave ? null : chave));
   // As cores (--color-*) valem para o gráfico e para a lista ao lado.
   const idCores = `categorias-${useId().replace(/:/g, "")}`;
   const valorNo = (c: CategoriaRelatorio) =>
@@ -75,37 +90,39 @@ export function CategoriasChart({
       ? c.realizado.reduce((a, b) => a + b, 0)
       : c.realizado[Number(periodo)];
 
-  // Posição fixa pelo total do ano: define a cor e quem fica em "Outras".
+  // Posição fixa pelo total do ano: define a cor de cada categoria.
   const totalAno = (c: CategoriaRelatorio) =>
     c.realizado.reduce((a, b) => a + b, 0);
   const porAno = categorias
     .filter((c) => totalAno(c) > 0)
     .sort((a, b) => totalAno(b) - totalAno(a));
-  const destaque = porAno.slice(0, PALETA.length);
-  const resto = porAno.slice(PALETA.length);
+  const semCor = porAno.length > PALETA.length;
 
   // Estornos podem deixar um mês negativo: fatia só com valor positivo.
-  const fatias: Fatia[] = destaque
+  const fatias: Fatia[] = porAno
     .map((c, i) => ({ chave: `c${i}`, nome: c.nome, valor: valorNo(c) }))
-    .filter((f) => f.valor > 0);
-  const outras = resto.map(valorNo).filter((v) => v > 0);
-  if (outras.length)
-    fatias.push({
-      chave: "outras",
-      nome:
-        outras.length === 1
-          ? "Outra categoria"
-          : `Outras ${outras.length} categorias`,
-      valor: outras.reduce((a, b) => a + b, 0),
-      categorias: outras.length,
-    });
-  fatias.sort((a, b) => b.valor - a.valor);
+    .filter((f) => f.valor > 0)
+    .sort((a, b) => b.valor - a.valor);
   const total = fatias.reduce((s, f) => s + f.valor, 0);
+  // O foco segue a categoria ao trocar o período; some se ela não tiver valor nele.
+  const focada = fatias.find((f) => f.chave === foco) ?? null;
 
-  const config: ChartConfig = Object.fromEntries([
-    ...destaque.map((c, i) => [`c${i}`, { label: c.nome, theme: PALETA[i] }]),
-    ["outras", { label: "Outras", theme: OUTRAS }],
-  ]);
+  useEffect(() => {
+    if (!foco) return;
+    const sair = (e: KeyboardEvent) => e.key === "Escape" && setFoco(null);
+    window.addEventListener("keydown", sair);
+    return () => window.removeEventListener("keydown", sair);
+  }, [foco]);
+
+  const config: ChartConfig = Object.fromEntries(
+    porAno.map((c, i) => [
+      `c${i}`,
+      {
+        label: c.nome,
+        theme: PALETA[i] ?? NEUTROS[(i - PALETA.length) % NEUTROS.length],
+      },
+    ]),
+  );
 
   const rotulo = tipo === "despesa" ? "Gastos" : "Receitas";
   const nomePeriodo =
@@ -124,8 +141,8 @@ export function CategoriasChart({
           </CardTitle>
           <CardDescription>
             Lançamentos com competência no período (pagos ou não).
-            {resto.length > 0 &&
-              ` As ${PALETA.length} maiores do ano têm cor própria; as demais estão em “Outras”.`}
+            {semCor &&
+              ` As ${PALETA.length} maiores do ano têm cor própria; as demais, tons de cinza.`}
           </CardDescription>
         </div>
         <Select
@@ -188,17 +205,40 @@ export function CategoriasChart({
                   data={fatias}
                   dataKey="valor"
                   nameKey="nome"
-                  innerRadius="58%"
-                  outerRadius="100%"
+                  innerRadius="55%"
+                  // Folga para a fatia em foco crescer sem sair do quadro.
+                  outerRadius="94%"
                   // Fresta da cor do fundo entre as fatias.
                   stroke="var(--background)"
                   strokeWidth={2}
                   cornerRadius={4}
                   isAnimationActive={false}
+                  className="cursor-pointer"
+                  // O setor traz a própria fatia (payload): o índice pode apontar
+                  // para os dados anteriores logo depois de trocar o período.
+                  onClick={(setor) => {
+                    const f = setor.payload as Fatia | undefined;
+                    if (f) alternarFoco(f.chave);
+                  }}
+                  shape={(props: PieSectorShapeProps) => {
+                    const f = props.payload as Fatia | undefined;
+                    if (!f) return <g />;
+                    const emFoco = focada?.chave === f.chave;
+                    return (
+                      <Sector
+                        {...props}
+                        fill={`var(--color-${f.chave})`}
+                        outerRadius={
+                          emFoco
+                            ? Number(props.outerRadius) * 1.06
+                            : props.outerRadius
+                        }
+                        opacity={focada && !emFoco ? 0.25 : 1}
+                        className="transition-opacity outline-none"
+                      />
+                    );
+                  }}
                 >
-                  {fatias.map((f) => (
-                    <Cell key={f.chave} fill={`var(--color-${f.chave})`} />
-                  ))}
                   <Label
                     content={({ viewBox }) => {
                       if (!viewBox || !("cx" in viewBox)) return null;
@@ -212,18 +252,27 @@ export function CategoriasChart({
                         >
                           <tspan
                             x={cx}
-                            y={cy - 8}
+                            y={cy - (focada ? 16 : 8)}
                             className="fill-muted-foreground text-xs"
                           >
-                            Total
+                            {focada ? encurtar(focada.nome, 18) : "Total"}
                           </tspan>
                           <tspan
                             x={cx}
-                            y={cy + 12}
+                            y={cy + (focada ? 4 : 12)}
                             className="fill-foreground text-base font-semibold"
                           >
-                            {formatarBRLCompacto(total)}
+                            {formatarBRLCompacto(focada?.valor ?? total)}
                           </tspan>
+                          {focada && (
+                            <tspan
+                              x={cx}
+                              y={cy + 22}
+                              className="fill-muted-foreground text-xs"
+                            >
+                              {pct.format(focada.valor / total)} do total
+                            </tspan>
+                          )}
                         </text>
                       );
                     }}
@@ -232,33 +281,61 @@ export function CategoriasChart({
               </PieChart>
             </ChartContainer>
             {/* Legenda com valores: a cor nunca é a única pista da categoria. */}
-            <ul className="grid gap-1.5 text-sm" aria-label="Categorias">
-              {fatias.map((f) => (
-                <li
-                  key={f.chave}
-                  className="grid grid-cols-[auto_minmax(0,1fr)_auto_3.5rem] items-center gap-2"
-                >
-                  <span
-                    className="size-2.5 rounded-[2px]"
-                    style={{ background: `var(--color-${f.chave})` }}
-                    aria-hidden
-                  />
-                  <span className="truncate" title={f.nome}>
-                    {f.nome}
-                  </span>
-                  <span className="tabular-nums">{formatarBRL(f.valor)}</span>
-                  <span className="text-right text-muted-foreground tabular-nums">
-                    {pct.format(f.valor / total)}
-                  </span>
-                </li>
-              ))}
-              <li className="mt-1 grid grid-cols-[auto_minmax(0,1fr)_auto_3.5rem] items-center gap-2 border-t pt-2 font-medium">
+            <ul className="grid gap-0.5 text-sm" aria-label="Categorias">
+              {fatias.map((f) => {
+                const emFoco = focada?.chave === f.chave;
+                return (
+                  <li key={f.chave}>
+                    <button
+                      type="button"
+                      aria-pressed={emFoco}
+                      onClick={() => alternarFoco(f.chave)}
+                      className={cn(
+                        "grid w-full grid-cols-[auto_minmax(0,1fr)_auto_3.5rem] items-center gap-2 rounded-md px-1.5 py-0.5 text-left transition-opacity outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
+                        emFoco && "bg-muted font-medium",
+                        focada && !emFoco && "opacity-45",
+                      )}
+                    >
+                      <span
+                        className="size-2.5 rounded-[2px]"
+                        style={{ background: `var(--color-${f.chave})` }}
+                        aria-hidden
+                      />
+                      <span className="truncate" title={f.nome}>
+                        {f.nome}
+                      </span>
+                      <span className="tabular-nums">
+                        {formatarBRL(f.valor)}
+                      </span>
+                      <span className="text-right text-muted-foreground tabular-nums">
+                        {pct.format(f.valor / total)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+              <li className="mt-1 grid grid-cols-[auto_minmax(0,1fr)_auto_3.5rem] items-center gap-2 border-t px-1.5 pt-2 font-medium">
                 <span className="size-2.5" aria-hidden />
                 <span>Total</span>
                 <span className="tabular-nums">{formatarBRL(total)}</span>
                 <span className="text-right text-muted-foreground tabular-nums">
                   100%
                 </span>
+              </li>
+              <li className="flex h-7 items-center px-1.5 text-xs text-muted-foreground">
+                {focada ? (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="-ml-2"
+                    onClick={() => setFoco(null)}
+                  >
+                    <X />
+                    Ver todas
+                  </Button>
+                ) : (
+                  "Clique numa fatia ou categoria para focar."
+                )}
               </li>
             </ul>
           </div>
