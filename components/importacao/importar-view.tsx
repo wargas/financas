@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
-import { ArrowDownToLine, Download, Link2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowDownToLine, Download, Eye, EyeOff, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import type { AgGridReact } from "ag-grid-react";
 import type {
@@ -27,7 +28,14 @@ import type { ConsultaImportacao, ItemImportacao } from "@/lib/importacao/tipos"
  * `deslocamento`: competência em meses a partir do mês da data gravada (0 = mesmo mês).
  * `conciliado`: vinculado agora a um lançamento manual (nesta tela).
  */
-type Linha = ItemImportacao & { categoriaId: number | null; aVista: boolean; deslocamento: number; conciliado?: boolean };
+type Linha = ItemImportacao & {
+  categoriaId: number | null;
+  aVista: boolean;
+  deslocamento: number;
+  conciliado?: boolean;
+  /** Também no fluxo de caixa; null = segue a opção geral do topo. */
+  noCaixa: boolean | null;
+};
 
 /** Data e valor que serão gravados: à vista usa a data e o total da compra. */
 const efetivo = (l: Linha) =>
@@ -81,6 +89,32 @@ function QuadroSoma({ titulo, soma, destaque }: { titulo: string; soma: Soma; de
   );
 }
 
+/** "Adicionar também ao fluxo de caixa": a escolha fica guardada no navegador. */
+const CHAVE_NO_CAIXA = "importar-no-caixa";
+const EVENTO_NO_CAIXA = "importar-no-caixa-mudou";
+
+function assinarNoCaixa(avisar: () => void) {
+  window.addEventListener("storage", avisar);
+  window.addEventListener(EVENTO_NO_CAIXA, avisar);
+  return () => {
+    window.removeEventListener("storage", avisar);
+    window.removeEventListener(EVENTO_NO_CAIXA, avisar);
+  };
+}
+
+function useNoCaixa() {
+  const valor = useSyncExternalStore(
+    assinarNoCaixa,
+    () => localStorage.getItem(CHAVE_NO_CAIXA) === "1",
+    () => false,
+  );
+  const definir = (v: boolean) => {
+    localStorage.setItem(CHAVE_NO_CAIXA, v ? "1" : "0");
+    window.dispatchEvent(new Event(EVENTO_NO_CAIXA));
+  };
+  return [valor, definir] as const;
+}
+
 export function ImportarView({
   consulta,
   itens,
@@ -93,12 +127,36 @@ export function ImportarView({
   const grid = useRef<AgGridReact<Linha>>(null);
   const [linhas, setLinhas] = useState<Linha[]>(() =>
     // Parcelas vêm marcadas "à vista" (controle por competência); dá para desmarcar por linha.
-    itens.map((i) => ({ ...i, categoriaId: i.categoriaSugerida, aVista: !!i.compra && !i.parcelaJaImportada, deslocamento: 0 })),
+    itens.map((i) => ({ ...i, categoriaId: i.categoriaSugerida, aVista: !!i.compra && !i.parcelaJaImportada, deslocamento: 0, noCaixa: null })),
   );
   const [chavesSelecionadas, setChavesSelecionadas] = useState<Set<string>>(new Set());
   const selecionados = chavesSelecionadas.size;
   const [pendente, startTransition] = useTransition();
+  // Opção geral (guardada no navegador); cada linha pode marcar ou desmarcar a sua.
+  const [noCaixaPadrao, setNoCaixaPadrao] = useNoCaixa();
+  const vaiParaCaixa = (l: Linha) => l.noCaixa ?? noCaixaPadrao;
+  function alternarNoCaixa(chave: string, valor: boolean) {
+    setLinhas((prev) => prev.map((l) => (l.chave === chave ? { ...l, noCaixa: valor } : l)));
+  }
+  // A coluna "Caixa" depende da opção geral, que não está nos dados da linha:
+  // a grade não percebe a mudança sozinha.
+  useEffect(() => {
+    grid.current?.api?.refreshCells({ columns: ["noCaixa"], force: true });
+  }, [noCaixaPadrao, linhas]);
+  /** A opção do topo vale para todas as linhas de novo. */
+  function definirNoCaixaGeral(valor: boolean) {
+    setNoCaixaPadrao(valor);
+    // Objetos novos em todas: a grade só redesenha as linhas que mudaram.
+    setLinhas((prev) => prev.map((l) => ({ ...l, noCaixa: null })));
+  }
+  const router = useRouter();
   const [conciliando, setConciliando] = useState<Linha | null>(null);
+  // Já importados (e conciliados) ficam escondidos; o botão no topo mostra de novo.
+  const [mostrarImportados, setMostrarImportados] = useState(false);
+  const visiveis = useMemo(
+    () => (mostrarImportados ? linhas : linhas.filter((l) => !l.jaImportado)),
+    [linhas, mostrarImportados],
+  );
   const temConciliaveis = linhas.some((l) => !l.jaImportado && l.conciliaveis.length > 0);
 
   /** Depois de conciliar: a linha conta como importada e o lançamento sai das outras sugestões. */
@@ -251,6 +309,28 @@ export function ImportarView({
         p.data ? `${p.data.tipo === "receita" ? "+" : "−"} ${formatarBRL(p.value ?? 0)}` : "",
     },
     {
+      colId: "noCaixa",
+      headerName: "Caixa",
+      headerTooltip: "Adicionar também ao fluxo de caixa",
+      width: 80,
+      // O valor faz a grade redesenhar a célula quando a opção geral muda.
+      valueGetter: (p) => (p.data ? vaiParaCaixa(p.data) : null),
+      cellRendererParams: {
+        suppressMouseEventHandling: (p: SuppressMouseEventHandlingParams) =>
+          (p.event.target as HTMLElement).closest("[role=checkbox]") != null,
+      },
+      cellRenderer: (p: ICellRendererParams<Linha>) =>
+        p.data && !p.data.jaImportado ? (
+          <div className="flex h-full items-center justify-center">
+            <Checkbox
+              checked={vaiParaCaixa(p.data)}
+              aria-label={`Adicionar ${p.data.titulo} ao fluxo de caixa`}
+              onCheckedChange={(v) => alternarNoCaixa(p.data!.chave, v === true)}
+            />
+          </div>
+        ) : null,
+    },
+    {
       colId: "aVista",
       headerName: "À vista",
       headerTooltip: "Importar a compra parcelada inteira, na data da compra (competência)",
@@ -333,10 +413,19 @@ export function ImportarView({
         consulta,
         itens: escolhidos.map((l) => ({ chave: l.chave, categoriaId: l.categoriaId!, aVista: l.aVista,
           competencia: competenciaDe(efetivo(l).data, l.deslocamento),
+          noCaixa: vaiParaCaixa(l),
         })),
       });
       if (!r.ok) return void toast.error(r.erro);
-      toast.success(`${r.dados.importados} lançamento(s) importado(s).`);
+      const { importados, caixa } = r.dados;
+      if (!caixa) return void toast.success(`${importados} lançamento(s) importado(s).`);
+      const repetidos = caixa.jaExistiam
+        ? `${caixa.jaExistiam} já ${caixa.jaExistiam === 1 ? "estava" : "estavam"} no caixa.`
+        : "";
+      toast.success(`${importados} lançamento(s) importado(s).`, {
+        description: `${caixa.adicionados} ${caixa.adicionados === 1 ? "adicionado" : "adicionados"} ao fluxo de caixa. ${repetidos}`.trim(),
+        action: { label: "Ver no caixa", onClick: () => router.push(`/caixa?mes=${caixa.mes}`) },
+      });
     });
   }
 
@@ -345,19 +434,32 @@ export function ImportarView({
     return {
       conciliaveis: novos.filter((l) => l.conciliaveis.length > 0).length,
       total: linhas.length,
+      visiveis: visiveis.length,
       novos: novos.length,
       importados: linhas.length - novos.length,
-      somaTotal: somar(linhas),
+      somaTotal: somar(visiveis),
       somaSelecionados: somar(linhas.filter((l) => chavesSelecionadas.has(l.chave))),
     };
-  }, [linhas, chavesSelecionadas]);
+  }, [linhas, visiveis, chavesSelecionadas]);
+
+  // Caixa do topo: reflete as linhas selecionadas (mista quando só parte vai ao caixa).
+  const estadoCaixa = (() => {
+    const sel = linhas.filter((l) => chavesSelecionadas.has(l.chave));
+    const marcados = sel.filter(vaiParaCaixa).length;
+    if (!sel.length) return { checked: noCaixaPadrao, indeterminate: false, marcados };
+    return {
+      checked: marcados === sel.length,
+      indeterminate: marcados > 0 && marcados < sel.length,
+      marcados,
+    };
+  })();
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-muted-foreground">
           {resumo.total} lançamento(s) {consulta.busca ? `com “${consulta.busca}”` : ""} no Despezzas ·{" "}
-          {resumo.importados} já importado(s). Transferências
+          {resumo.importados} já importado(s){resumo.importados > 0 && !mostrarImportados ? " (ocultos)" : ""}. Transferências
           e pagamentos de fatura vêm desmarcados.
           {resumo.conciliaveis > 0 &&
             (resumo.conciliaveis === 1
@@ -365,18 +467,43 @@ export function ImportarView({
               : ` ${resumo.conciliaveis} parecem já lançados à mão e vêm desmarcados: use “Conciliar” para vincular em vez de importar.`)}
           {temParcelas && " Parcelas são importadas como a compra inteira, na data da compra (desmarque “À vista” para importar só a parcela)."}
         </p>
-        <Button className="ml-auto" disabled={pendente || selecionados === 0} onClick={importar}>
+        {resumo.importados > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto"
+            aria-pressed={mostrarImportados}
+            onClick={() => setMostrarImportados((v) => !v)}
+          >
+            {mostrarImportados ? <EyeOff /> : <Eye />}
+            {mostrarImportados ? "Ocultar já importados" : `Mostrar já importados (${resumo.importados})`}
+          </Button>
+        )}
+        <label className={cn("flex cursor-pointer items-center gap-2 text-sm", !resumo.importados && "ml-auto")}>
+          <Checkbox
+            checked={estadoCaixa.checked}
+            indeterminate={estadoCaixa.indeterminate}
+            onCheckedChange={(v) => definirNoCaixaGeral(estadoCaixa.indeterminate ? true : v)}
+          />
+          Adicionar também ao fluxo de caixa
+          {estadoCaixa.indeterminate && (
+            <span className="text-muted-foreground">
+              ({estadoCaixa.marcados} de {selecionados})
+            </span>
+          )}
+        </label>
+        <Button disabled={pendente || selecionados === 0} onClick={importar}>
           <Download /> Importar {selecionados > 0 ? `${selecionados} selecionado(s)` : ""}
         </Button>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
         <QuadroSoma titulo={`Selecionados (${selecionados})`} soma={resumo.somaSelecionados} destaque />
-        <QuadroSoma titulo={`Total da lista (${resumo.total})`} soma={resumo.somaTotal} />
+        <QuadroSoma titulo={`Total da lista (${resumo.visiveis})`} soma={resumo.somaTotal} />
       </div>
       <DataGrid<Linha>
         ref={grid}
         className="h-[calc(100svh-12rem)] min-h-80"
-        rowData={linhas}
+        rowData={visiveis}
         columnDefs={colunas}
         getRowId={(p) => p.data.chave}
         rowSelection={{
@@ -395,7 +522,9 @@ export function ImportarView({
           e.api.forEachNode((n) => n.data?.jaImportado && n.isSelected() && n.setSelected(false))
         }
         overlayNoRowsTemplate={
-          consulta.busca || consulta.origem || consulta.tipoOrigem
+          resumo.total > 0
+            ? "Todos os lançamentos já foram importados. Use “Mostrar já importados” para vê-los."
+            : consulta.busca || consulta.origem || consulta.tipoOrigem
             ? "Nenhum lançamento com esses filtros no Despezzas."
             : consulta.de === consulta.ate
               ? "Nenhum lançamento neste dia no Despezzas."

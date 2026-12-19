@@ -1,9 +1,10 @@
 import "server-only";
 
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { lancamento, mapeamentoDespezzas } from "@/lib/db/schema";
+import { adicionarLancamentosAoCaixa } from "@/lib/caixa/servico";
 import { listarCategorias } from "@/lib/categorias/queries";
 import { buscarTransacoes, mensagemErroDespezzas } from "@/lib/despezzas";
 import { competenciaDe, deslocamentoCompetencia } from "@/lib/datas";
@@ -33,6 +34,8 @@ export const entradaImportacao = z.object({
           .string()
           .regex(/^\d{4}-\d{2}$/)
           .optional(), // padrão: mês da data gravada
+        /** Também lança no fluxo de caixa. */
+        noCaixa: z.boolean().default(false),
       }),
     )
     .min(1, "Selecione ao menos um lançamento")
@@ -59,36 +62,39 @@ export async function importarDoDespezzas(
     (await listarCategorias(userId)).map((c) => [c.id, c]),
   );
 
-  const linhas = itens.map(({ chave, categoriaId, aVista, competencia }) => {
-    const item = porChave.get(chave);
-    if (!item)
-      throw new ErroDeUsuario(
-        "Um dos lançamentos não existe mais no Despezzas. Recarregue a página.",
-      );
-    const cat = categorias.get(categoriaId);
-    if (!cat) throw new ErroDeUsuario("Categoria não encontrada.");
-    if (cat.tipo !== item.tipo) {
-      throw new ErroDeUsuario(
-        `"${item.titulo}" é ${item.tipo}, mas a categoria "${cat.nome}" é de ${cat.tipo}.`,
-      );
-    }
-    const compra = aVista ? item.compra : null;
-    const data = compra?.data ?? item.data;
-    if (
-      competencia &&
-      Math.abs(deslocamentoCompetencia(data, competencia)) > 12
-    ) {
-      throw new ErroDeUsuario(
-        `"${item.titulo}": a competência deve estar a no máximo 12 meses da data.`,
-      );
-    }
-    return {
-      item,
-      cat,
-      compra,
-      competencia: `${competencia ?? competenciaDe(data)}-01`,
-    };
-  });
+  const linhas = itens.map(
+    ({ chave, categoriaId, aVista, competencia, noCaixa }) => {
+      const item = porChave.get(chave);
+      if (!item)
+        throw new ErroDeUsuario(
+          "Um dos lançamentos não existe mais no Despezzas. Recarregue a página.",
+        );
+      const cat = categorias.get(categoriaId);
+      if (!cat) throw new ErroDeUsuario("Categoria não encontrada.");
+      if (cat.tipo !== item.tipo) {
+        throw new ErroDeUsuario(
+          `"${item.titulo}" é ${item.tipo}, mas a categoria "${cat.nome}" é de ${cat.tipo}.`,
+        );
+      }
+      const compra = aVista ? item.compra : null;
+      const data = compra?.data ?? item.data;
+      if (
+        competencia &&
+        Math.abs(deslocamentoCompetencia(data, competencia)) > 12
+      ) {
+        throw new ErroDeUsuario(
+          `"${item.titulo}": a competência deve estar a no máximo 12 meses da data.`,
+        );
+      }
+      return {
+        item,
+        cat,
+        compra,
+        competencia: `${competencia ?? competenciaDe(data)}-01`,
+        noCaixa,
+      };
+    },
+  );
 
   // À vista + parcela já importada sozinha = valor em dobro.
   const chavesDasParcelas = linhas.flatMap(
@@ -119,7 +125,9 @@ export async function importarDoDespezzas(
 
   // Parcelas da mesma compra marcadas à vista viram um único lançamento.
   const valores = new Map<string, typeof lancamento.$inferInsert>();
-  for (const { item, cat, compra, competencia } of linhas) {
+  // Chaves (externoId) dos que também vão para o fluxo de caixa.
+  const paraCaixa = new Set<string>();
+  for (const { item, cat, compra, competencia, noCaixa } of linhas) {
     const dados = compra
       ? {
           descricao: `${compra.titulo.slice(0, 190)} (${compra.parcelas}x)`,
@@ -140,6 +148,7 @@ export async function importarDoDespezzas(
           observacao: item.descricao,
           externoId: item.chave,
         };
+    if (noCaixa) paraCaixa.add(dados.externoId);
     valores.set(dados.externoId, {
       userId,
       categoriaId: cat.id,
@@ -182,5 +191,27 @@ export async function importarDoDespezzas(
         });
     }
   });
-  return { importados: valores.size };
+
+  // No fluxo de caixa, com a data, a descrição e o valor de cada lançamento novo
+  // marcado para isso (o que já estiver lá igual não é repetido).
+  const chavesCaixa = [...valores.keys()].filter((k) => paraCaixa.has(k));
+  let caixa: Awaited<ReturnType<typeof adicionarLancamentosAoCaixa>> | null =
+    null;
+  if (chavesCaixa.length) {
+    const novos = await db
+      .select({ id: lancamento.id })
+      .from(lancamento)
+      .where(
+        and(
+          eq(lancamento.userId, userId),
+          inArray(lancamento.externoId, chavesCaixa),
+        ),
+      );
+    if (novos.length)
+      caixa = await adicionarLancamentosAoCaixa(
+        userId,
+        novos.map((n) => n.id),
+      );
+  }
+  return { importados: valores.size, caixa };
 }
