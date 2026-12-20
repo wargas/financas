@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gte, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { caixaMovimento } from "@/lib/db/schema";
 import {
@@ -9,7 +9,12 @@ import {
   type AnoMes,
 } from "@/lib/datas";
 import { mesInteiro, type Periodo } from "./periodo";
-import type { CaixaDoPeriodo, MovimentoCaixa, ResumoMesCaixa } from "./tipos";
+import type {
+  CaixaDoPeriodo,
+  MovimentoCaixa,
+  ResumoDiaCaixa,
+  ResumoMesCaixa,
+} from "./tipos";
 
 /**
  * Saldo (em centavos) ao fim do dia anterior a `inicio` (YYYY-MM-DD): a soma de
@@ -31,6 +36,34 @@ const somaComSinal = sql<string>`coalesce(sum(case when ${caixaMovimento.tipo} =
 /** Saldo (em reais) ao fim do dia `dia` (YYYY-MM-DD), com tudo até ele. */
 export async function saldoNoDia(userId: string, dia: string) {
   return (await saldoFinalAntesDe(userId, somarDiasISO(dia, 1))) / 100;
+}
+
+/**
+ * Dia futuro (depois de `hoje`) em que o caixa fica mais baixo, com o saldo ao
+ * fim dele. Parte do saldo de hoje e percorre as movimentações já registradas
+ * para depois; sem nenhuma, null.
+ */
+export async function caixaMinimoFuturo(
+  userId: string,
+  hoje: string,
+  saldoHoje: number,
+): Promise<{ data: string; saldo: number } | null> {
+  const dias = await db
+    .select({ data: caixaMovimento.data, soma: somaComSinal })
+    .from(caixaMovimento)
+    .where(
+      and(eq(caixaMovimento.userId, userId), gt(caixaMovimento.data, hoje)),
+    )
+    .groupBy(caixaMovimento.data)
+    .orderBy(asc(caixaMovimento.data));
+
+  let saldo = Math.round(saldoHoje * 100);
+  let minimo: { data: string; saldo: number } | null = null;
+  for (const d of dias) {
+    saldo += Number(d.soma);
+    if (!minimo || saldo < minimo.saldo) minimo = { data: d.data, saldo };
+  }
+  return minimo && { data: minimo.data, saldo: minimo.saldo / 100 };
 }
 
 /** Caixa do período: saldo inicial (o final da véspera de `de`) e movimentações. */
@@ -153,4 +186,57 @@ export async function fluxoCaixaDoAno(
       saldo: futuroVazio ? null : saldo / 100,
     };
   });
+}
+
+/**
+ * Caixa dia a dia no ano: entradas, saídas e saldo no fim de cada dia. O saldo
+ * vai até hoje ou até a última movimentação registrada, o que vier depois; além
+ * disso fica null, para a linha parar.
+ */
+export async function fluxoCaixaDiarioDoAno(
+  userId: string,
+  ano: number,
+  hoje: string,
+): Promise<ResumoDiaCaixa[]> {
+  const inicio = `${ano}-01-01`;
+  const fim = `${ano + 1}-01-01`;
+  const [base, somas] = await Promise.all([
+    saldoFinalAntesDe(userId, inicio),
+    db
+      .select({
+        dia: caixaMovimento.data,
+        tipo: caixaMovimento.tipo,
+        total: sql<string>`sum(${caixaMovimento.valorCentavos})`,
+      })
+      .from(caixaMovimento)
+      .where(
+        and(
+          eq(caixaMovimento.userId, userId),
+          gte(caixaMovimento.data, inicio),
+          lt(caixaMovimento.data, fim),
+        ),
+      )
+      .groupBy(caixaMovimento.data, caixaMovimento.tipo),
+  ]);
+  const porDia = new Map<string, { entradas: number; saidas: number }>();
+  for (const s of somas) {
+    const d = porDia.get(s.dia) ?? { entradas: 0, saidas: 0 };
+    d[s.tipo === "entrada" ? "entradas" : "saidas"] += Number(s.total);
+    porDia.set(s.dia, d);
+  }
+  const ultimo = [hoje, ...porDia.keys()].reduce((a, b) => (b > a ? b : a));
+
+  const dias: ResumoDiaCaixa[] = [];
+  let saldo = base;
+  for (let dia = inicio; dia < fim; dia = somarDiasISO(dia, 1)) {
+    const { entradas, saidas } = porDia.get(dia) ?? { entradas: 0, saidas: 0 };
+    saldo += entradas - saidas;
+    dias.push({
+      dia,
+      entradas: entradas / 100,
+      saidas: saidas / 100,
+      saldo: dia > ultimo ? null : saldo / 100,
+    });
+  }
+  return dias;
 }

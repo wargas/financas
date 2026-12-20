@@ -37,7 +37,7 @@ import {
   lerMes,
   nomeMes,
 } from "@/lib/datas";
-import { fluxoCaixaDoAno } from "@/lib/caixa/queries";
+import { fluxoCaixaDiarioDoAno, fluxoCaixaDoAno } from "@/lib/caixa/queries";
 import {
   metasPorCategoria,
   fluxoDoAno,
@@ -103,12 +103,14 @@ async function Dashboard({
   const user = await requireUser();
   const sp = await searchParams;
   const am = lerMes(sp.mes);
-  const [totais, fluxo, porCategoria, pendentes, caixa] = await Promise.all([
+  const hoje = hojeISO();
+  const [totais, fluxo, porCategoria, pendentes, caixa, caixaDiario] = await Promise.all([
     totaisDoMes(user.id, am),
     fluxoDoAno(user.id, am.ano),
     metasPorCategoria(user.id, am),
     pendentesAte(user.id, am),
-    fluxoCaixaDoAno(user.id, am.ano, hojeISO().slice(0, 7)),
+    fluxoCaixaDoAno(user.id, am.ano, hoje.slice(0, 7)),
+    fluxoCaixaDiarioDoAno(user.id, am.ano, hoje),
   ]);
   const caixaMes = caixa[am.mes - 1];
   const caixaVazio = caixa.every((m) => !m.entradas && !m.saidas && !m.saldo);
@@ -207,7 +209,7 @@ async function Dashboard({
             <CardHeader>
               <CardTitle>Fluxo de caixa em {am.ano}</CardTitle>
               <CardDescription>
-                Entradas e saídas por mês e saldo no fim de cada mês, do{" "}
+                Entradas, saídas e saldo no fim de cada dia, do{" "}
                 <Link href="/caixa" className="underline underline-offset-2">
                   fluxo de caixa
                 </Link>
@@ -219,7 +221,7 @@ async function Dashboard({
                   Nenhuma entrada ou saída no caixa em {am.ano}.
                 </p>
               ) : (
-                <CaixaChart dados={caixa} />
+                <CaixaChart dados={caixaDiario} hoje={hoje} mes={am.mes} />
               )}
             </CardContent>
           </Card>

@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { lerPeriodo } from "@/lib/caixa/periodo";
 import {
   caixaDoPeriodo,
+  caixaMinimoFuturo,
   movimentosDoMes,
   saldoNoDia,
 } from "@/lib/caixa/queries";
@@ -37,9 +38,12 @@ async function Conteudo({
     saldoNoDia(user.id, hoje),
   ]);
   // Copiar do mês anterior só faz sentido vendo um mês inteiro.
-  const anteriores = caixa.mes
-    ? await movimentosDoMes(user.id, deslocarMes(lerMes(caixa.mes), -1))
-    : [];
+  const [anteriores, minimo] = await Promise.all([
+    caixa.mes
+      ? movimentosDoMes(user.id, deslocarMes(lerMes(caixa.mes), -1))
+      : [],
+    caixaMinimoFuturo(user.id, hoje, saldoHoje),
+  ]);
   // Nova movimentação: hoje se estiver no período, senão o primeiro dia dele.
   const dataPadrao =
     hoje >= periodo.de && hoje <= periodo.ate ? hoje : periodo.de;
@@ -57,6 +61,7 @@ async function Conteudo({
           anteriores={anteriores}
           dataPadrao={dataPadrao}
           hoje={{ data: hoje, saldo: saldoHoje }}
+          minimo={minimo}
         />
       </main>
     </>

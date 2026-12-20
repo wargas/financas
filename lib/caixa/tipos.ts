@@ -41,3 +41,11 @@ export type AlteracaoMovimentosLote = {
   descricao?: string;
   valor?: number;
 };
+
+/** Um dia no gráfico do caixa. */
+export type ResumoDiaCaixa = {
+  dia: string; // YYYY-MM-DD
+  entradas: number;
+  saidas: number;
+  saldo: number | null; // saldo no fim do dia; null depois do último dia com movimento (e de hoje)
+};

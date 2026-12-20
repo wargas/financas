@@ -16,6 +16,7 @@ import {
   Plus,
   Search,
   Trash2,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -103,6 +104,7 @@ export function CaixaView({
   anteriores,
   dataPadrao,
   hoje,
+  minimo,
 }: {
   caixa: CaixaDoPeriodo;
   /** Movimentações do mês anterior, para copiar (só vendo um mês inteiro). */
@@ -110,6 +112,8 @@ export function CaixaView({
   dataPadrao: string;
   /** Saldo ao fim de hoje, com tudo até hoje (qualquer que seja o período). */
   hoje: { data: string; saldo: number };
+  /** Dia futuro com o menor saldo (null = nada registrado depois de hoje). */
+  minimo: { data: string; saldo: number } | null;
 }) {
   // Movimentação aberta no drawer (null = fechado).
   const [aberto, setAberto] = useState<RascunhoMovimento | null>(null);
@@ -348,8 +352,8 @@ export function CaixaView({
 
   return (
     <div className="flex flex-col gap-4">
-      <dl className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3 xl:grid-cols-5">
-        <div className="col-span-2 rounded-xl border bg-muted/40 p-3 md:col-span-4 xl:col-span-1">
+      <dl className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3 xl:grid-cols-6">
+        <div className="rounded-xl border bg-muted/40 p-3 md:col-span-2 xl:col-span-1">
           <dt className="text-xs text-muted-foreground">Saldo hoje</dt>
           <dd
             className={cn(
@@ -363,6 +367,7 @@ export function CaixaView({
             ao fim de {formatarData(hoje.data)}
           </dd>
         </div>
+        <CaixaMinimo minimo={minimo} />
         <SaldoInicial caixa={caixa} />
         <Quadro
           rotulo="Entradas"
@@ -741,6 +746,57 @@ function Quadro({
         {prefixo && valor > 0 ? `${prefixo} ` : ""}
         {formatarBRL(valor)}
       </dd>
+    </div>
+  );
+}
+
+/** Abaixo disso o caixa mínimo futuro ganha um alerta. */
+const LIMITE_ALERTA = 1000;
+
+/** Menor saldo previsto num dia depois de hoje, com alerta abaixo do limite. */
+function CaixaMinimo({
+  minimo,
+}: {
+  minimo: { data: string; saldo: number } | null;
+}) {
+  const alerta = minimo !== null && minimo.saldo < LIMITE_ALERTA;
+  return (
+    <div
+      className={cn(
+        "rounded-xl border bg-muted/40 p-3 md:col-span-2 xl:col-span-1",
+        alerta && "border-amber-500/60 bg-amber-500/10",
+      )}
+    >
+      <dt className="flex items-center gap-1 text-xs text-muted-foreground">
+        Caixa mínimo futuro
+        {alerta && (
+          <TriangleAlert className="size-3.5 text-amber-600 dark:text-amber-400" />
+        )}
+      </dt>
+      {minimo ? (
+        <>
+          <dd
+            className={cn(
+              "text-base font-semibold tabular-nums md:text-lg",
+              corSaldo(minimo.saldo),
+            )}
+          >
+            {formatarBRL(minimo.saldo)}
+          </dd>
+          <dd className="text-[11px] text-muted-foreground">
+            em {formatarData(minimo.data)}
+            {alerta && (
+              <span className="block font-medium text-amber-700 dark:text-amber-400">
+                Abaixo de {formatarBRL(LIMITE_ALERTA)}
+              </span>
+            )}
+          </dd>
+        </>
+      ) : (
+        <dd className="pt-1 text-sm text-muted-foreground">
+          Nada registrado depois de hoje
+        </dd>
+      )}
     </div>
   );
 }
