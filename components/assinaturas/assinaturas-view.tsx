@@ -1,0 +1,247 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { Pencil, Plus, Repeat, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { excluirAssinatura } from "@/lib/assinaturas/actions";
+import { diasEntre, proximoVencimento } from "@/lib/assinaturas/calculo";
+import type { Assinatura } from "@/lib/assinaturas/tipos";
+import { formatarData } from "@/lib/datas";
+import { formatarBRL } from "@/lib/format";
+import { AssinaturaSheet, type AssinaturaEmEdicao } from "./assinatura-sheet";
+
+/** Vencimentos nos próximos dias ganham destaque. */
+const DIAS_AVISO = 7;
+
+const quando = (dias: number) =>
+  dias === 0 ? "vence hoje" : dias === 1 ? "vence amanhã" : `em ${dias} dias`;
+
+export function AssinaturasView({
+  assinaturas,
+  hoje,
+}: {
+  assinaturas: Assinatura[];
+  /** "YYYY-MM-DD" */
+  hoje: string;
+}) {
+  const [editando, setEditando] = useState<AssinaturaEmEdicao>(undefined);
+  const [pendente, startTransition] = useTransition();
+
+  // Ordem pelo próximo vencimento: a que vence primeiro fica no topo.
+  const lista = assinaturas
+    .map((a) => {
+      const proximo = proximoVencimento(a.diaVencimento, hoje);
+      return { a, proximo, dias: diasEntre(hoje, proximo) };
+    })
+    .sort(
+      (x, y) => x.dias - y.dias || x.a.descricao.localeCompare(y.a.descricao),
+    );
+  const mensal = assinaturas.reduce((s, a) => s + a.valor, 0);
+  const seguinte = lista[0];
+  const emBreve = lista.filter((x) => x.dias <= DIAS_AVISO);
+
+  function excluir(a: Assinatura) {
+    if (!confirm(`Excluir a assinatura "${a.descricao}"?`)) return;
+    startTransition(async () => {
+      const r = await excluirAssinatura(a.id);
+      if (!r.ok) return void toast.error(r.erro);
+      toast.success("Assinatura excluída");
+    });
+  }
+
+  const sheet = (
+    <AssinaturaSheet
+      assinatura={editando}
+      hoje={hoje}
+      onClose={() => setEditando(undefined)}
+    />
+  );
+
+  if (!assinaturas.length) {
+    return (
+      <>
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-10 text-center">
+          <Repeat className="size-8 text-muted-foreground" />
+          <div>
+            <p className="font-medium">Nenhuma assinatura cadastrada</p>
+            <p className="text-sm text-muted-foreground">
+              Cadastre cada serviço com o valor mensal e o dia do vencimento.
+            </p>
+          </div>
+          <Button onClick={() => setEditando(null)}>
+            <Plus /> Nova assinatura
+          </Button>
+        </div>
+        {sheet}
+      </>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex justify-end">
+        <Button onClick={() => setEditando(null)}>
+          <Plus /> Nova assinatura
+        </Button>
+      </div>
+
+      <section className="grid gap-4 sm:grid-cols-3">
+        {(
+          [
+            [
+              "Total por mês",
+              formatarBRL(mensal),
+              `${assinaturas.length} ${assinaturas.length === 1 ? "assinatura" : "assinaturas"}`,
+            ],
+            [
+              "Total por ano",
+              formatarBRL(mensal * 12),
+              "12 meses no valor atual",
+            ],
+            [
+              "Próximo vencimento",
+              seguinte ? formatarData(seguinte.proximo) : "—",
+              seguinte
+                ? `${seguinte.a.descricao} · ${formatarBRL(seguinte.a.valor)}`
+                : "",
+            ],
+          ] as const
+        ).map(([titulo, valor, detalhe]) => (
+          <Card key={titulo} size="sm">
+            <CardHeader>
+              <CardDescription>{titulo}</CardDescription>
+              <CardTitle className="text-2xl tabular-nums">{valor}</CardTitle>
+            </CardHeader>
+            <CardContent
+              className="truncate text-xs text-muted-foreground"
+              title={detalhe}
+            >
+              {detalhe}
+            </CardContent>
+          </Card>
+        ))}
+      </section>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Assinaturas</CardTitle>
+          <CardDescription>
+            Pela ordem do próximo vencimento.
+            {emBreve.length > 0 &&
+              ` ${emBreve.length} ${emBreve.length === 1 ? "vence" : "vencem"} nos próximos ${DIAS_AVISO} dias.`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Descrição</TableHead>
+                <TableHead className="hidden sm:table-cell">
+                  Vencimento
+                </TableHead>
+                <TableHead className="text-right">Valor mensal</TableHead>
+                <TableHead className="w-10 sm:w-20">
+                  <span className="sr-only">Ações</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {lista.map(({ a, proximo, dias }) => {
+                const vencimento = (
+                  <>
+                    <span>
+                      Dia {a.diaVencimento} ·{" "}
+                      {formatarData(proximo).slice(0, 5)}
+                    </span>
+                    {dias <= DIAS_AVISO && (
+                      <Badge variant={dias <= 1 ? "default" : "secondary"}>
+                        {quando(dias)}
+                      </Badge>
+                    )}
+                  </>
+                );
+                return (
+                  <TableRow
+                    key={a.id}
+                    className="cursor-pointer"
+                    onClick={() => setEditando(a)}
+                  >
+                    <TableCell className="w-full max-w-0">
+                      <div className="truncate font-medium" title={a.descricao}>
+                        {a.descricao}
+                      </div>
+                      {/* No celular o vencimento vai para a 2ª linha. */}
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:hidden">
+                        {vencimento}
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden tabular-nums sm:table-cell">
+                      <div className="flex items-center gap-2">
+                        {vencimento}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatarBRL(a.valor)}
+                    </TableCell>
+                    <TableCell onClick={(ev) => ev.stopPropagation()}>
+                      <div className="flex justify-end gap-1">
+                        {/* No celular, tocar na linha já edita. */}
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="hidden sm:inline-flex"
+                          aria-label={`Editar ${a.descricao}`}
+                          onClick={() => setEditando(a)}
+                        >
+                          <Pencil />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Excluir ${a.descricao}`}
+                          disabled={pendente}
+                          onClick={() => excluir(a)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+            <TableFooter>
+              <TableRow>
+                <TableCell>Total por mês</TableCell>
+                <TableCell className="hidden sm:table-cell" />
+                <TableCell className="text-right tabular-nums">
+                  {formatarBRL(mensal)}
+                </TableCell>
+                <TableCell />
+              </TableRow>
+            </TableFooter>
+          </Table>
+        </CardContent>
+      </Card>
+      {sheet}
+    </div>
+  );
+}

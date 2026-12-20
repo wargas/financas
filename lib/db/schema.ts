@@ -456,3 +456,23 @@ export const emprestimoParcela = mysqlTable(
   },
   (t) => [uniqueIndex("emprestimo_parcela_uq").on(t.emprestimoId, t.numero)],
 );
+
+// ---------------------------------------------------------------------------
+// Assinaturas (serviços cobrados todo mês)
+// ---------------------------------------------------------------------------
+
+export const assinatura = mysqlTable(
+  "assinatura",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    descricao: varchar("descricao", { length: 150 }).notNull(),
+    valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull(),
+    // Dia do mês em que vence (1..31); em meses mais curtos, o último dia.
+    diaVencimento: tinyint("dia_vencimento").notNull(),
+    createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("assinatura_user_idx").on(t.userId)],
+);

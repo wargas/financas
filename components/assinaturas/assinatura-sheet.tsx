@@ -1,0 +1,166 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { InputMoeda } from "@/components/ui/input-moeda";
+import { Label } from "@/components/ui/label";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { excluirAssinatura, salvarAssinatura } from "@/lib/assinaturas/actions";
+import { proximoVencimento } from "@/lib/assinaturas/calculo";
+import type { Assinatura } from "@/lib/assinaturas/tipos";
+import { formatarData } from "@/lib/datas";
+
+/** `undefined` = fechado; `null` = nova assinatura. */
+export type AssinaturaEmEdicao = Assinatura | null | undefined;
+
+export function AssinaturaSheet({
+  assinatura,
+  hoje,
+  onClose,
+}: {
+  assinatura: AssinaturaEmEdicao;
+  hoje: string;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet
+      open={assinatura !== undefined}
+      onOpenChange={(o) => !o && onClose()}
+    >
+      <SheetContent side="right" className="overflow-y-auto">
+        {assinatura !== undefined && (
+          <Formulario
+            key={assinatura?.id ?? "nova"}
+            assinatura={assinatura}
+            hoje={hoje}
+            onClose={onClose}
+          />
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function Formulario({
+  assinatura: a,
+  hoje,
+  onClose,
+}: {
+  assinatura: Assinatura | null;
+  hoje: string;
+  onClose: () => void;
+}) {
+  const [descricao, setDescricao] = useState(a?.descricao ?? "");
+  const [valor, setValor] = useState<number | null>(a?.valor ?? null);
+  const [diaTexto, setDiaTexto] = useState(a ? String(a.diaVencimento) : "");
+  const [pendente, startTransition] = useTransition();
+
+  const dia = /^\d{1,2}$/.test(diaTexto) ? Number(diaTexto) : null;
+  const diaOk = dia !== null && dia >= 1 && dia <= 31;
+
+  function salvar(ev: React.FormEvent) {
+    ev.preventDefault();
+    if (!descricao.trim()) return void toast.error("Informe a descrição");
+    if (!valor) return void toast.error("Informe o valor mensal");
+    if (!diaOk)
+      return void toast.error("Informe o dia do vencimento (de 1 a 31)");
+    startTransition(async () => {
+      const r = await salvarAssinatura({
+        id: a?.id,
+        descricao,
+        valor,
+        diaVencimento: dia,
+      });
+      if (!r.ok) return void toast.error(r.erro);
+      toast.success(a ? "Assinatura atualizada" : "Assinatura cadastrada");
+      onClose();
+    });
+  }
+
+  function excluir() {
+    if (!a || !confirm(`Excluir a assinatura "${a.descricao}"?`)) return;
+    startTransition(async () => {
+      const r = await excluirAssinatura(a.id);
+      if (!r.ok) return void toast.error(r.erro);
+      toast.success("Assinatura excluída");
+      onClose();
+    });
+  }
+
+  return (
+    <form onSubmit={salvar} className="flex min-h-full flex-col">
+      <SheetHeader>
+        <SheetTitle>{a ? "Editar assinatura" : "Nova assinatura"}</SheetTitle>
+        <SheetDescription>
+          Serviço cobrado todo mês, como streaming, música ou armazenamento.
+        </SheetDescription>
+      </SheetHeader>
+      <div className="flex flex-col gap-4 px-4">
+        <div className="grid gap-2">
+          <Label htmlFor="ass-descricao">Descrição</Label>
+          <Input
+            id="ass-descricao"
+            value={descricao}
+            onChange={(ev) => setDescricao(ev.target.value)}
+            placeholder="Ex.: Streaming de vídeo"
+            required
+            maxLength={150}
+            autoFocus
+          />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-2">
+            <Label htmlFor="ass-valor">Valor mensal</Label>
+            <InputMoeda id="ass-valor" value={valor} onValueChange={setValor} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="ass-dia">Dia do vencimento</Label>
+            <Input
+              id="ass-dia"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={31}
+              value={diaTexto}
+              onChange={(ev) => setDiaTexto(ev.target.value)}
+              placeholder="Ex.: 10"
+            />
+          </div>
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            {diaOk
+              ? `Próximo vencimento: ${formatarData(proximoVencimento(dia, hoje))}.${
+                  dia > 28
+                    ? " Nos meses sem esse dia, vence no último dia do mês."
+                    : ""
+                }`
+              : "Dia do mês em que a cobrança vence (de 1 a 31)."}
+          </p>
+        </div>
+      </div>
+      <SheetFooter>
+        <Button type="submit" disabled={pendente}>
+          Salvar
+        </Button>
+        {a && (
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={pendente}
+            onClick={excluir}
+          >
+            Excluir assinatura
+          </Button>
+        )}
+      </SheetFooter>
+    </form>
+  );
+}
