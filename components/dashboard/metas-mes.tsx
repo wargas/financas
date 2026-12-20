@@ -18,7 +18,7 @@ function situacao(tipo: MetaCategoria["tipo"], lancado: number, meta: number) {
   const fracao = meta > 0 ? lancado / meta : null;
   return {
     fracao,
-    estourou: tipo === "despesa" && lancado > meta,
+    estourou: tipo === "despesa" && meta > 0 && lancado > meta,
     atingiu: tipo === "receita" && meta > 0 && lancado >= meta,
   };
 }
@@ -173,8 +173,12 @@ function GraficoMetas({ categorias }: { categorias: MetaCategoria[] }) {
   const cor = `var(--color-${categorias[0].tipo})`;
   const larguraNome = celular ? 96 : 168;
 
+  // Outros dados (outro mês ou ano): recria o gráfico, sem restos do anterior.
+  const chave = linhas.map((l) => `${l.id}:${l.lancado}:${l.meta}`).join("|");
+
   return (
     <ChartContainer
+      key={chave}
       config={config}
       className="aspect-auto w-full"
       style={{ height: linhas.length * ALTURA_LINHA + 8 }}
@@ -284,10 +288,11 @@ function RotuloMeta(props: {
 }) {
   const { index, linhas, celular } = props;
   if (index === undefined) return null;
+  // Ao trocar de mês o Recharts ainda pode pedir um índice dos dados antigos.
   const l = linhas[index];
   const caixa = props.viewBox as
     { x: number; y: number; width: number; height: number } | undefined;
-  if (!caixa) return null;
+  if (!l || !caixa) return null;
   const x = caixa.x + caixa.width + 6;
   const pctTexto =
     l.fracao === null ? "sem meta" : `${pct.format(l.fracao * 100)}%`;
