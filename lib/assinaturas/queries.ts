@@ -1,9 +1,9 @@
 import "server-only";
 
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { assinatura } from "@/lib/db/schema";
-import type { Assinatura } from "./tipos";
+import { assinatura, lancamento } from "@/lib/db/schema";
+import type { Assinatura, MesLancado } from "./tipos";
 
 export async function assinaturasDoUsuario(
   userId: string,
@@ -18,5 +18,22 @@ export async function assinaturasDoUsuario(
     descricao: a.descricao,
     valor: a.valorCentavos / 100,
     diaVencimento: a.diaVencimento,
+  }));
+}
+
+/** Meses (competência) já lançados de cada assinatura. */
+export async function mesesLancados(userId: string): Promise<MesLancado[]> {
+  const linhas = await db
+    .selectDistinct({
+      assinaturaId: lancamento.assinaturaId,
+      competencia: lancamento.competencia,
+    })
+    .from(lancamento)
+    .where(
+      and(eq(lancamento.userId, userId), isNotNull(lancamento.assinaturaId)),
+    );
+  return linhas.map((l) => ({
+    assinaturaId: l.assinaturaId!,
+    competencia: l.competencia.slice(0, 7),
   }));
 }

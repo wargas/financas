@@ -158,10 +158,16 @@ export const lancamento = mysqlTable(
     // Cadastrado à mão e depois vinculado (externo_id) a um item do Despezzas;
     // a conciliação pode ser desfeita, a importação não.
     conciliado: boolean("conciliado").notNull().default(false),
+    // Gerado a partir de uma assinatura (um por mês de competência); excluir a
+    // assinatura mantém os lançamentos.
+    assinaturaId: int("assinatura_id").references(() => assinatura.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
   },
   (t) => [
     index("lancamento_user_data_idx").on(t.userId, t.data),
+    index("lancamento_assinatura_idx").on(t.assinaturaId, t.competencia),
     index("lancamento_user_competencia_idx").on(t.userId, t.competencia),
     index("lancamento_serie_idx").on(t.serieId),
     uniqueIndex("lancamento_user_externo_uq").on(t.userId, t.externoId),

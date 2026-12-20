@@ -1,3 +1,10 @@
+/** Vencimento num mês (1..12): o dia, ou o último dia se o mês for mais curto. */
+export function vencimentoNoMes(dia: number, ano: number, mes: number): string {
+  const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${ano}-${p(mes)}-${p(Math.min(dia, ultimo))}`;
+}
+
 /**
  * Próximo vencimento a partir de hoje (inclusive), no formato "YYYY-MM-DD".
  * Em meses mais curtos que o dia (ex.: dia 31 em abril), vence no último dia.

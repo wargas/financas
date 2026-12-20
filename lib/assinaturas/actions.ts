@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { executar } from "@/lib/resultado";
 import { requireUser } from "@/lib/session";
 import * as servico from "./servico";
-import type { AssinaturaEntrada } from "./tipos";
+import type { AssinaturaEntrada, LancamentoAssinaturasEntrada } from "./tipos";
 
 export async function salvarAssinatura(input: AssinaturaEntrada) {
   return executar(async () => {
@@ -19,5 +19,14 @@ export async function excluirAssinatura(id: number) {
     const user = await requireUser();
     await servico.excluirAssinatura(user.id, id);
     refresh();
+  });
+}
+
+export async function lancarAssinaturas(input: LancamentoAssinaturasEntrada) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.lancarAssinaturas(user.id, input);
+    refresh();
+    return r;
   });
 }

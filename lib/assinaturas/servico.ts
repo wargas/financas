@@ -1,11 +1,13 @@
 import "server-only";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { assinatura } from "@/lib/db/schema";
+import { assinatura, FORMAS_PAGAMENTO, lancamento } from "@/lib/db/schema";
+import { categoriaDoUsuario } from "@/lib/categorias/guard";
 import { ErroDeUsuario } from "@/lib/resultado";
-import type { AssinaturaEntrada } from "./tipos";
+import { vencimentoNoMes } from "./calculo";
+import type { AssinaturaEntrada, LancamentoAssinaturasEntrada } from "./tipos";
 
 const assinaturaSchema = z.object({
   descricao: z.string().trim().min(1, "Informe a descrição").max(150),
@@ -51,4 +53,85 @@ export async function excluirAssinatura(userId: string, id: number) {
     .delete(assinatura)
     .where(and(eq(assinatura.id, id), eq(assinatura.userId, userId)));
   if (!r.affectedRows) throw new ErroDeUsuario("Assinatura não encontrada");
+}
+
+const lancamentoSchema = z.object({
+  ids: z
+    .array(z.number().int().positive())
+    .min(1, "Escolha ao menos uma assinatura")
+    .max(200),
+  ano: z.number().int().min(2000).max(2100),
+  meses: z
+    .array(z.number().int().min(1).max(12))
+    .min(1, "Escolha ao menos um mês")
+    .max(12),
+  categoriaId: z.number().int().positive("Escolha a categoria"),
+  formaPagamento: z.enum(FORMAS_PAGAMENTO),
+});
+
+/**
+ * Cria um lançamento (despesa, não pago) por assinatura e mês escolhidos, na
+ * data do vencimento. Meses já lançados da mesma assinatura são ignorados.
+ */
+export async function lancarAssinaturas(
+  userId: string,
+  input: LancamentoAssinaturasEntrada,
+) {
+  const d = lancamentoSchema.parse(input);
+  const cat = await categoriaDoUsuario(userId, d.categoriaId);
+  if (cat.tipo !== "despesa")
+    throw new ErroDeUsuario("Escolha uma categoria de despesa");
+  const ids = [...new Set(d.ids)];
+  const meses = [...new Set(d.meses)].sort((a, b) => a - b);
+  const assinaturas = await db
+    .select()
+    .from(assinatura)
+    .where(and(eq(assinatura.userId, userId), inArray(assinatura.id, ids)));
+  if (assinaturas.length !== ids.length)
+    throw new ErroDeUsuario("Assinatura não encontrada");
+
+  const competencias = meses.map(
+    (m) => `${d.ano}-${String(m).padStart(2, "0")}-01`,
+  );
+  const existentes = await db
+    .select({
+      assinaturaId: lancamento.assinaturaId,
+      competencia: lancamento.competencia,
+    })
+    .from(lancamento)
+    .where(
+      and(
+        eq(lancamento.userId, userId),
+        inArray(lancamento.assinaturaId, ids),
+        inArray(lancamento.competencia, competencias),
+      ),
+    );
+  const jaLancado = new Set(
+    existentes.map((e) => `${e.assinaturaId}:${e.competencia}`),
+  );
+
+  const novos = assinaturas.flatMap((a) =>
+    meses.flatMap((m, i) =>
+      jaLancado.has(`${a.id}:${competencias[i]}`)
+        ? []
+        : [
+            {
+              userId,
+              categoriaId: cat.id,
+              descricao: a.descricao,
+              valorCentavos: a.valorCentavos,
+              data: vencimentoNoMes(a.diaVencimento, d.ano, m),
+              competencia: competencias[i],
+              pago: false,
+              formaPagamento: d.formaPagamento,
+              assinaturaId: a.id,
+            },
+          ],
+    ),
+  );
+  if (novos.length) await db.insert(lancamento).values(novos);
+  return {
+    criados: novos.length,
+    ignorados: assinaturas.length * meses.length - novos.length,
+  };
 }

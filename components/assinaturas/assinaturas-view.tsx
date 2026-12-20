@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Pencil, Plus, Repeat, Trash2 } from "lucide-react";
+import { CalendarPlus, Pencil, Plus, Repeat, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,10 +23,12 @@ import {
 } from "@/components/ui/table";
 import { excluirAssinatura } from "@/lib/assinaturas/actions";
 import { diasEntre, proximoVencimento } from "@/lib/assinaturas/calculo";
-import type { Assinatura } from "@/lib/assinaturas/tipos";
+import type { Assinatura, MesLancado } from "@/lib/assinaturas/tipos";
+import type { OpcaoCategoria } from "@/lib/categorias/tipos";
 import { formatarData } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import { AssinaturaSheet, type AssinaturaEmEdicao } from "./assinatura-sheet";
+import { LancarSheet } from "./lancar-sheet";
 
 /** Vencimentos nos próximos dias ganham destaque. */
 const DIAS_AVISO = 7;
@@ -36,14 +38,20 @@ const quando = (dias: number) =>
 
 export function AssinaturasView({
   assinaturas,
+  categorias,
+  lancados,
   hoje,
 }: {
   assinaturas: Assinatura[];
+  /** Categorias de despesa, para lançar. */
+  categorias: OpcaoCategoria[];
+  lancados: MesLancado[];
   /** "YYYY-MM-DD" */
   hoje: string;
 }) {
   const [editando, setEditando] = useState<AssinaturaEmEdicao>(undefined);
   const [pendente, startTransition] = useTransition();
+  const [lancando, setLancando] = useState(false);
 
   // Ordem pelo próximo vencimento: a que vence primeiro fica no topo.
   const lista = assinaturas
@@ -97,7 +105,10 @@ export function AssinaturasView({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={() => setLancando(true)}>
+          <CalendarPlus /> Lançar nos lançamentos
+        </Button>
         <Button onClick={() => setEditando(null)}>
           <Plus /> Nova assinatura
         </Button>
@@ -242,6 +253,14 @@ export function AssinaturasView({
         </CardContent>
       </Card>
       {sheet}
+      <LancarSheet
+        aberto={lancando}
+        onClose={() => setLancando(false)}
+        assinaturas={lista.map((x) => x.a)}
+        categorias={categorias}
+        lancados={lancados}
+        hoje={hoje}
+      />
     </div>
   );
 }
