@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { assinatura, FORMAS_PAGAMENTO, lancamento } from "@/lib/db/schema";
 import { categoriaDoUsuario } from "@/lib/categorias/guard";
+import { cartoesDoDespezzas } from "@/lib/faturas/despezzas";
 import { ErroDeUsuario } from "@/lib/resultado";
 import { vencimentoNoMes } from "./calculo";
 import type { AssinaturaEntrada, LancamentoAssinaturasEntrada } from "./tipos";
@@ -20,7 +21,28 @@ const assinaturaSchema = z.object({
     .int("Dia do vencimento inválido")
     .min(1, "O dia do vencimento vai de 1 a 31")
     .max(31, "O dia do vencimento vai de 1 a 31"),
+  cartaoId: z.string().trim().min(1).max(64).nullable().default(null),
 });
+
+/**
+ * Confere o cartão nos cartões do Despezzas do usuário e guarda o nome dele.
+ * O cartão que a assinatura já tinha continua valendo, mesmo que não esteja mais
+ * na lista (removido no Despezzas ou sem acesso a ele agora).
+ */
+async function cartaoEscolhido(
+  userId: string,
+  cartaoId: string | null,
+  atual?: { cartaoId: string | null; cartaoNome: string | null },
+) {
+  if (!cartaoId) return { cartaoId: null, cartaoNome: null };
+  if (atual?.cartaoId === cartaoId)
+    return { cartaoId, cartaoNome: atual.cartaoNome };
+  const cartao = (await cartoesDoDespezzas(userId)).find(
+    (c) => c.id === cartaoId,
+  );
+  if (!cartao) throw new ErroDeUsuario("Cartão não encontrado no Despezzas");
+  return { cartaoId: cartao.id, cartaoNome: cartao.nome.slice(0, 120) };
+}
 
 export async function salvarAssinatura(
   userId: string,
@@ -34,17 +56,27 @@ export async function salvarAssinatura(
   };
   if (input.id) {
     // affectedRows do MySQL não conta linhas sem mudança: confere o dono antes.
-    const [existe] = await db
-      .select({ id: assinatura.id })
+    const [atual] = await db
+      .select({
+        cartaoId: assinatura.cartaoId,
+        cartaoNome: assinatura.cartaoNome,
+      })
       .from(assinatura)
       .where(and(eq(assinatura.id, input.id), eq(assinatura.userId, userId)));
-    if (!existe) throw new ErroDeUsuario("Assinatura não encontrada");
+    if (!atual) throw new ErroDeUsuario("Assinatura não encontrada");
     await db
       .update(assinatura)
-      .set(valores)
+      .set({
+        ...valores,
+        ...(await cartaoEscolhido(userId, d.cartaoId, atual)),
+      })
       .where(and(eq(assinatura.id, input.id), eq(assinatura.userId, userId)));
   } else {
-    await db.insert(assinatura).values({ ...valores, userId });
+    await db.insert(assinatura).values({
+      ...valores,
+      ...(await cartaoEscolhido(userId, d.cartaoId)),
+      userId,
+    });
   }
 }
 
@@ -123,7 +155,8 @@ export async function lancarAssinaturas(
               data: vencimentoNoMes(a.diaVencimento, d.ano, m),
               competencia: competencias[i],
               pago: false,
-              formaPagamento: d.formaPagamento,
+              // Cobrada num cartão: sempre lançada no cartão.
+              formaPagamento: a.cartaoId ? "cartao" : d.formaPagamento,
               assinaturaId: a.id,
             },
           ],

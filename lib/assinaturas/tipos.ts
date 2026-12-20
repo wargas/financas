@@ -8,9 +8,18 @@ export type Assinatura = {
   valor: number;
   /** Dia do mês do vencimento (1..31). */
   diaVencimento: number;
+  /** Cartão de crédito do Despezzas em que é cobrada, se houver. */
+  cartao: { id: string; nome: string } | null;
 };
 
-export type AssinaturaEntrada = Omit<Assinatura, "id"> & { id?: number };
+/** Cartão do Despezzas que pode ser escolhido. */
+export type OpcaoCartao = { id: string; nome: string; banco: string | null };
+
+export type AssinaturaEntrada = Omit<Assinatura, "id" | "cartao"> & {
+  id?: number;
+  /** Id do cartão no Despezzas; null = sem cartão. */
+  cartaoId: string | null;
+};
 
 /** Mês já lançado de uma assinatura ("YYYY-MM" da competência). */
 export type MesLancado = { assinaturaId: number; competencia: string };

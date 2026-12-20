@@ -1,7 +1,14 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { CalendarPlus, Pencil, Plus, Repeat, Trash2 } from "lucide-react";
+import {
+  CalendarPlus,
+  CreditCard,
+  Pencil,
+  Plus,
+  Repeat,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,10 +30,15 @@ import {
 } from "@/components/ui/table";
 import { excluirAssinatura } from "@/lib/assinaturas/actions";
 import { diasEntre, proximoVencimento } from "@/lib/assinaturas/calculo";
-import type { Assinatura, MesLancado } from "@/lib/assinaturas/tipos";
+import type {
+  Assinatura,
+  MesLancado,
+  OpcaoCartao,
+} from "@/lib/assinaturas/tipos";
 import type { OpcaoCategoria } from "@/lib/categorias/tipos";
 import { formatarData } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
+import { MESES } from "@/lib/planejamento/tipos";
 import { AssinaturaSheet, type AssinaturaEmEdicao } from "./assinatura-sheet";
 import { LancarSheet } from "./lancar-sheet";
 
@@ -40,12 +52,15 @@ export function AssinaturasView({
   assinaturas,
   categorias,
   lancados,
+  cartoes,
   hoje,
 }: {
   assinaturas: Assinatura[];
   /** Categorias de despesa, para lançar. */
   categorias: OpcaoCategoria[];
   lancados: MesLancado[];
+  /** Cartões de crédito do Despezzas (vazio sem credenciais). */
+  cartoes: OpcaoCartao[];
   /** "YYYY-MM-DD" */
   hoje: string;
 }) {
@@ -63,6 +78,17 @@ export function AssinaturasView({
       (x, y) => x.dias - y.dias || x.a.descricao.localeCompare(y.a.descricao),
     );
   const mensal = assinaturas.reduce((s, a) => s + a.valor, 0);
+  // Último mês (competência "YYYY-MM") já lançado de cada assinatura.
+  const ultimoLancado = new Map<number, string>();
+  const qtdLancada = new Map<number, number>();
+  for (const l of lancados) {
+    const atual = ultimoLancado.get(l.assinaturaId);
+    if (!atual || l.competencia > atual)
+      ultimoLancado.set(l.assinaturaId, l.competencia);
+    qtdLancada.set(l.assinaturaId, (qtdLancada.get(l.assinaturaId) ?? 0) + 1);
+  }
+  const rotuloMes = (chave: string) =>
+    `${MESES[Number(chave.slice(5, 7)) - 1]}/${chave.slice(0, 4)}`;
   const seguinte = lista[0];
   const emBreve = lista.filter((x) => x.dias <= DIAS_AVISO);
 
@@ -78,6 +104,7 @@ export function AssinaturasView({
   const sheet = (
     <AssinaturaSheet
       assinatura={editando}
+      cartoes={cartoes}
       hoje={hoje}
       onClose={() => setEditando(undefined)}
     />
@@ -168,6 +195,9 @@ export function AssinaturasView({
                 <TableHead className="hidden sm:table-cell">
                   Vencimento
                 </TableHead>
+                <TableHead className="hidden sm:table-cell">
+                  Lançado até
+                </TableHead>
                 <TableHead className="text-right">Valor mensal</TableHead>
                 <TableHead className="w-10 sm:w-20">
                   <span className="sr-only">Ações</span>
@@ -189,6 +219,17 @@ export function AssinaturasView({
                     )}
                   </>
                 );
+                const ultimo = ultimoLancado.get(a.id);
+                const qtd = qtdLancada.get(a.id) ?? 0;
+                const lancadoAte = ultimo ? (
+                  <span
+                    title={`${qtd} ${qtd === 1 ? "mês lançado" : "meses lançados"}`}
+                  >
+                    {rotuloMes(ultimo)}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">Não lançado</span>
+                );
                 return (
                   <TableRow
                     key={a.id}
@@ -199,15 +240,34 @@ export function AssinaturasView({
                       <div className="truncate font-medium" title={a.descricao}>
                         {a.descricao}
                       </div>
+                      {a.cartao && (
+                        <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                          <CreditCard
+                            className="size-3.5 shrink-0"
+                            aria-hidden
+                          />
+                          <span className="truncate" title={a.cartao.nome}>
+                            {a.cartao.nome}
+                          </span>
+                        </div>
+                      )}
                       {/* No celular o vencimento vai para a 2ª linha. */}
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:hidden">
                         {vencimento}
+                      </div>
+                      <div className="text-xs text-muted-foreground sm:hidden">
+                        {ultimo
+                          ? `Lançado até ${rotuloMes(ultimo)}`
+                          : "Não lançado"}
                       </div>
                     </TableCell>
                     <TableCell className="hidden tabular-nums sm:table-cell">
                       <div className="flex items-center gap-2">
                         {vencimento}
                       </div>
+                    </TableCell>
+                    <TableCell className="hidden tabular-nums sm:table-cell">
+                      {lancadoAte}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatarBRL(a.valor)}
@@ -242,6 +302,7 @@ export function AssinaturasView({
             <TableFooter>
               <TableRow>
                 <TableCell>Total por mês</TableCell>
+                <TableCell className="hidden sm:table-cell" />
                 <TableCell className="hidden sm:table-cell" />
                 <TableCell className="text-right tabular-nums">
                   {formatarBRL(mensal)}

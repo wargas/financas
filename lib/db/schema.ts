@@ -478,6 +478,10 @@ export const assinatura = mysqlTable(
     valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull(),
     // Dia do mês em que vence (1..31); em meses mais curtos, o último dia.
     diaVencimento: tinyint("dia_vencimento").notNull(),
+    // Cartão de crédito do Despezzas em que é cobrada (opcional). O nome fica
+    // guardado para aparecer mesmo sem consultar o Despezzas.
+    cartaoId: varchar("cartao_id", { length: 64 }),
+    cartaoNome: varchar("cartao_nome", { length: 120 }),
     createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
   },
   (t) => [index("assinatura_user_idx").on(t.userId)],

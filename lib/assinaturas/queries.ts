@@ -18,6 +18,10 @@ export async function assinaturasDoUsuario(
     descricao: a.descricao,
     valor: a.valorCentavos / 100,
     diaVencimento: a.diaVencimento,
+    cartao:
+      a.cartaoId && a.cartaoNome
+        ? { id: a.cartaoId, nome: a.cartaoNome }
+        : null,
   }));
 }
 

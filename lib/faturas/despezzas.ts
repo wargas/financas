@@ -212,6 +212,23 @@ export function faturasDoAno(
   return faturasDosMeses(userId, meses, opcoes);
 }
 
+/**
+ * Cartões de crédito do Despezzas, do que está guardado (consulta só se ainda
+ * não houver nada). Sem credenciais ou com erro na consulta, lista vazia.
+ */
+export async function cartoesDoDespezzas(
+  userId: string,
+): Promise<CartaoFatura[]> {
+  const guardado = (
+    await lerCache<CartaoFatura[]>(userId, [CHAVE_CARTOES])
+  ).get(CHAVE_CARTOES);
+  if (guardado) return guardado.dados;
+  const r = await consultarCartoes(userId);
+  if (!r.ok) return [];
+  await gravarCache(userId, [{ chave: CHAVE_CARTOES, dados: r.dados }]);
+  return r.dados;
+}
+
 /** Como faturasDoAno, para meses quaisquer (YYYY-MM). */
 export async function faturasDosMeses(
   userId: string,

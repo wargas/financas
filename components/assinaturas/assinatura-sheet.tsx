@@ -7,6 +7,13 @@ import { Input } from "@/components/ui/input";
 import { InputMoeda } from "@/components/ui/input-moeda";
 import { Label } from "@/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -16,7 +23,7 @@ import {
 } from "@/components/ui/sheet";
 import { excluirAssinatura, salvarAssinatura } from "@/lib/assinaturas/actions";
 import { proximoVencimento } from "@/lib/assinaturas/calculo";
-import type { Assinatura } from "@/lib/assinaturas/tipos";
+import type { Assinatura, OpcaoCartao } from "@/lib/assinaturas/tipos";
 import { formatarData } from "@/lib/datas";
 
 /** `undefined` = fechado; `null` = nova assinatura. */
@@ -24,10 +31,13 @@ export type AssinaturaEmEdicao = Assinatura | null | undefined;
 
 export function AssinaturaSheet({
   assinatura,
+  cartoes,
   hoje,
   onClose,
 }: {
   assinatura: AssinaturaEmEdicao;
+  /** Cartões de crédito do Despezzas (vazio sem credenciais). */
+  cartoes: OpcaoCartao[];
   hoje: string;
   onClose: () => void;
 }) {
@@ -41,6 +51,7 @@ export function AssinaturaSheet({
           <Formulario
             key={assinatura?.id ?? "nova"}
             assinatura={assinatura}
+            cartoes={cartoes}
             hoje={hoje}
             onClose={onClose}
           />
@@ -50,18 +61,37 @@ export function AssinaturaSheet({
   );
 }
 
+const SEM_CARTAO = "nenhum";
+
 function Formulario({
   assinatura: a,
+  cartoes,
   hoje,
   onClose,
 }: {
   assinatura: Assinatura | null;
+  cartoes: OpcaoCartao[];
   hoje: string;
   onClose: () => void;
 }) {
   const [descricao, setDescricao] = useState(a?.descricao ?? "");
   const [valor, setValor] = useState<number | null>(a?.valor ?? null);
   const [diaTexto, setDiaTexto] = useState(a ? String(a.diaVencimento) : "");
+  const [cartaoId, setCartaoId] = useState(a?.cartao?.id ?? SEM_CARTAO);
+  // O cartão salvo pode não estar mais na lista do Despezzas: continua como opção.
+  const opcoesCartao: OpcaoCartao[] =
+    a?.cartao && !cartoes.some((c) => c.id === a.cartao!.id)
+      ? [...cartoes, { ...a.cartao, banco: null }]
+      : cartoes;
+  const itensCartao: Record<string, string> = {
+    [SEM_CARTAO]: "Nenhum",
+    ...Object.fromEntries(
+      opcoesCartao.map((c) => [
+        c.id,
+        c.banco ? `${c.nome} · ${c.banco}` : c.nome,
+      ]),
+    ),
+  };
   const [pendente, startTransition] = useTransition();
 
   const dia = /^\d{1,2}$/.test(diaTexto) ? Number(diaTexto) : null;
@@ -79,6 +109,7 @@ function Formulario({
         descricao,
         valor,
         diaVencimento: dia,
+        cartaoId: cartaoId === SEM_CARTAO ? null : cartaoId,
       });
       if (!r.ok) return void toast.error(r.erro);
       toast.success(a ? "Assinatura atualizada" : "Assinatura cadastrada");
@@ -145,6 +176,32 @@ function Formulario({
               : "Dia do mês em que a cobrança vence (de 1 a 31)."}
           </p>
         </div>
+        {opcoesCartao.length > 0 && (
+          <div className="grid gap-2">
+            <Label htmlFor="ass-cartao">Cartão da cobrança</Label>
+            <Select
+              items={itensCartao}
+              value={cartaoId}
+              onValueChange={(v) => setCartaoId(String(v ?? SEM_CARTAO))}
+            >
+              <SelectTrigger id="ass-cartao" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(itensCartao).map(([id, nome]) => (
+                  <SelectItem key={id} value={id}>
+                    {nome}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              {cartaoId === SEM_CARTAO
+                ? "Opcional. Cartões de crédito do Despezzas."
+                : "Ao lançar nos lançamentos, entra como pagamento no cartão."}
+            </p>
+          </div>
+        )}
       </div>
       <SheetFooter>
         <Button type="submit" disabled={pendente}>

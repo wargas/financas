@@ -122,6 +122,8 @@ function Formulario({
   );
   const escolhidas = assinaturas.filter((a) => ids.has(a.id));
   const mesesOrdenados = [...meses].sort((a, b) => a - b);
+  // Com cartão da cobrança, sempre entram como cartão.
+  const comCartao = escolhidas.filter((a) => a.cartao).length;
 
   // O que será criado: pares assinatura × mês ainda não lançados.
   const novos = escolhidas.flatMap((a) =>
@@ -365,7 +367,10 @@ function Formulario({
         </div>
 
         <div className="grid gap-2">
-          <Label id="lancar-forma">Forma de pagamento</Label>
+          <Label id="lancar-forma">
+            Forma de pagamento
+            {comCartao > 0 && escolhidas.length > comCartao && " (sem cartão)"}
+          </Label>
           <div
             className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
             role="radiogroup"
@@ -394,6 +399,13 @@ function Formulario({
           </div>
         </div>
 
+        {comCartao > 0 && (
+          <p className="-mt-3 text-xs text-muted-foreground">
+            {comCartao === escolhidas.length
+              ? "Todas as escolhidas têm cartão da cobrança: entram como cartão."
+              : `${comCartao} com cartão da cobrança ${comCartao === 1 ? "entra" : "entram"} como cartão; a forma acima vale para as demais.`}
+          </p>
+        )}
         <p
           className="rounded-xl bg-muted/60 p-3 text-xs text-muted-foreground"
           aria-live="polite"

@@ -3,6 +3,7 @@ import { AssinaturasView } from "@/components/assinaturas/assinaturas-view";
 import { PageHeader } from "@/components/page-header";
 import { assinaturasDoUsuario, mesesLancados } from "@/lib/assinaturas/queries";
 import { listarCategorias } from "@/lib/categorias/queries";
+import { cartoesDoDespezzas } from "@/lib/faturas/despezzas";
 import { hojeISO } from "@/lib/datas";
 import { requireUser } from "@/lib/session";
 
@@ -23,16 +24,18 @@ export default function AssinaturasPage() {
 
 async function Conteudo() {
   const user = await requireUser();
-  const [assinaturas, categorias, lancados] = await Promise.all([
+  const [assinaturas, categorias, lancados, cartoes] = await Promise.all([
     assinaturasDoUsuario(user.id),
     listarCategorias(user.id),
     mesesLancados(user.id),
+    cartoesDoDespezzas(user.id),
   ]);
   return (
     <AssinaturasView
       assinaturas={assinaturas}
       categorias={categorias.filter((c) => c.tipo === "despesa")}
       lancados={lancados}
+      cartoes={cartoes.map(({ id, nome, banco }) => ({ id, nome, banco }))}
       hoje={hojeISO()}
     />
   );
