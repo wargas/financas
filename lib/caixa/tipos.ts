@@ -49,3 +49,6 @@ export type ResumoDiaCaixa = {
   saidas: number;
   saldo: number | null; // saldo no fim do dia; null depois do último dia com movimento (e de hoje)
 };
+
+/** Abaixo disso o caixa mínimo futuro ganha um alerta. */
+export const LIMITE_ALERTA_CAIXA = 1000;

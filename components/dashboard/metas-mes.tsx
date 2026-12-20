@@ -1,6 +1,14 @@
-import { AlertTriangle, CircleCheck } from "lucide-react";
+"use client";
+
+import { Bar, BarChart, LabelList, XAxis, YAxis } from "recharts";
+import {
+  ChartContainer,
+  ChartTooltip,
+  type ChartConfig,
+} from "@/components/ui/chart";
 import type { MetaCategoria } from "@/lib/dashboard/queries";
-import { formatarBRL } from "@/lib/format";
+import { formatarBRL, formatarBRLCompacto } from "@/lib/format";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 const pct = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
@@ -133,34 +141,226 @@ function Resumo({
   );
 }
 
-function ItemCategoria({ c }: { c: MetaCategoria }) {
-  const s = situacao(c.tipo, c.lancado, c.meta);
+// Mesma paleta dos outros gráficos: despesas em laranja, receitas em azul. A meta
+// é o trilho cinza, com um traço no fim; o lançado passa do traço quando estoura.
+const config = {
+  despesa: { label: "Lançado", theme: { light: "#f47230", dark: "#e76624" } },
+  receita: { label: "Lançado", theme: { light: "#257de0", dark: "#338ced" } },
+  meta: { label: "Meta", theme: { light: "#3d3d3d", dark: "#c2c2c2" } },
+} satisfies ChartConfig;
+
+const ALTURA_BARRA = 14;
+const ALTURA_LINHA = 34;
+
+type Linha = MetaCategoria &
+  ReturnType<typeof situacao> & {
+    /** O maior entre lançado e meta: onde a linha termina (para o rótulo). */
+    fim: number;
+  };
+
+/** Nomes longos cortados no eixo (o completo fica no tooltip). */
+const encurtar = (nome: string, max: number) =>
+  nome.length > max ? `${nome.slice(0, max - 1)}…` : nome;
+
+/** Categorias de um tipo em barras horizontais: lançado sobre o trilho da meta. */
+function GraficoMetas({ categorias }: { categorias: MetaCategoria[] }) {
+  const celular = useIsMobile();
+  const linhas: Linha[] = categorias.map((c) => ({
+    ...c,
+    ...situacao(c.tipo, c.lancado, c.meta),
+    fim: Math.max(c.lancado, c.meta),
+  }));
+  const cor = `var(--color-${categorias[0].tipo})`;
+  const larguraNome = celular ? 96 : 168;
+
   return (
-    <li className="grid gap-1.5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
-        <span className="min-w-0 font-medium break-words">{c.nome}</span>
-        <span className="ml-auto flex shrink-0 items-baseline gap-2 tabular-nums">
-          <span className="text-muted-foreground">
-            {formatarBRL(c.lancado)} /{" "}
-            {c.meta > 0 ? formatarBRL(c.meta) : "sem meta"}
-          </span>
-          <Percentual {...s} />
+    <ChartContainer
+      config={config}
+      className="aspect-auto w-full"
+      style={{ height: linhas.length * ALTURA_LINHA + 8 }}
+    >
+      <BarChart
+        data={linhas}
+        layout="vertical"
+        margin={{ left: 0, right: celular ? 44 : 120, top: 0, bottom: 0 }}
+        barSize={ALTURA_BARRA}
+        // As barras de cada categoria ficam sobrepostas.
+        barGap={-ALTURA_BARRA}
+        accessibilityLayer
+      >
+        <XAxis type="number" hide domain={[0, "dataMax"]} />
+        <YAxis
+          type="category"
+          dataKey="nome"
+          width={larguraNome}
+          tickLine={false}
+          axisLine={false}
+          interval={0}
+          // Texto numa linha só (o padrão quebra nomes longos), cortado com "…".
+          tick={(t: {
+            x?: number | string;
+            y?: number | string;
+            payload?: { value?: string };
+          }) => {
+            const nome = t.payload?.value ?? "";
+            return (
+              <text
+                x={Number(t.x) - 6}
+                y={Number(t.y)}
+                textAnchor="end"
+                dominantBaseline="central"
+                fontSize={12}
+                className="fill-muted-foreground"
+              >
+                <title>{nome}</title>
+                {encurtar(nome, celular ? 11 : 19)}
+              </text>
+            );
+          }}
+        />
+        <ChartTooltip
+          cursor={{ fill: "var(--muted)", fillOpacity: 0.5 }}
+          content={<DicaMeta />}
+        />
+        {/* Trilho da meta (atrás). */}
+        <Bar
+          dataKey="meta"
+          fill="var(--muted)"
+          radius={4}
+          isAnimationActive={false}
+        />
+        <Bar
+          dataKey="lancado"
+          fill={cor}
+          radius={4}
+          isAnimationActive={false}
+        />
+        {/* Invisível, até o fim da linha (lançado ou meta): só posiciona o rótulo. */}
+        <Bar dataKey="fim" fill="transparent" isAnimationActive={false}>
+          <LabelList
+            dataKey="fim"
+            content={(props) => (
+              <RotuloMeta {...props} linhas={linhas} celular={celular} />
+            )}
+          />
+        </Bar>
+        {/* Traço no fim da meta (na frente, para ver quando o lançado passa). */}
+        <Bar
+          dataKey="meta"
+          isAnimationActive={false}
+          shape={(props: {
+            x?: number;
+            y?: number;
+            width?: number;
+            height?: number;
+          }) => {
+            const { x = 0, y = 0, width = 0, height = 0 } = props;
+            if (width <= 0) return <g />;
+            return (
+              <rect
+                x={x + width - 1}
+                y={y - 3}
+                width={2}
+                height={height + 6}
+                rx={1}
+                fill="var(--color-meta)"
+              />
+            );
+          }}
+        />
+      </BarChart>
+    </ChartContainer>
+  );
+}
+
+/** Texto à direita da barra: valor lançado e percentual da meta. */
+function RotuloMeta(props: {
+  index?: number;
+  y?: number | string;
+  height?: number | string;
+  linhas: Linha[];
+  celular: boolean;
+  viewBox?: unknown;
+}) {
+  const { index, linhas, celular } = props;
+  if (index === undefined) return null;
+  const l = linhas[index];
+  const caixa = props.viewBox as
+    { x: number; y: number; width: number; height: number } | undefined;
+  if (!caixa) return null;
+  const x = caixa.x + caixa.width + 6;
+  const pctTexto =
+    l.fracao === null ? "sem meta" : `${pct.format(l.fracao * 100)}%`;
+  const texto = celular
+    ? pctTexto
+    : `${formatarBRLCompacto(l.lancado)} · ${pctTexto}`;
+  return (
+    <text
+      x={x}
+      y={caixa.y + caixa.height / 2}
+      dominantBaseline="central"
+      fontSize={12}
+      className={cn(
+        "tabular-nums",
+        l.estourou
+          ? "fill-destructive font-semibold"
+          : l.atingiu
+            ? "fill-emerald-700 font-semibold dark:fill-emerald-400"
+            : "fill-muted-foreground",
+      )}
+    >
+      {texto}
+    </text>
+  );
+}
+
+/** Tooltip de uma categoria: lançado, meta e quanto falta ou passou. */
+function DicaMeta({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: { payload?: Linha }[];
+}) {
+  const l = payload?.[0]?.payload;
+  if (!active || !l) return null;
+  return (
+    <div className="grid min-w-44 gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs shadow-xl">
+      <span className="font-medium">{l.nome}</span>
+      <span className="flex justify-between gap-4">
+        <span className="text-muted-foreground">Lançado</span>
+        <span className="font-medium tabular-nums">
+          {formatarBRL(l.lancado)}
         </span>
-      </div>
-      <Barra {...s} rotulo={`Meta de ${c.nome}`} />
-      {s.estourou && (
-        <span className="flex items-center gap-1 text-xs text-destructive">
-          <AlertTriangle className="size-3" />
-          {formatarBRL(c.lancado - c.meta)} acima da meta
+      </span>
+      <span className="flex justify-between gap-4">
+        <span className="text-muted-foreground">Meta</span>
+        <span className="font-medium tabular-nums">
+          {l.meta > 0 ? formatarBRL(l.meta) : "sem meta"}
+        </span>
+      </span>
+      {l.meta > 0 && (
+        <span
+          className={cn(
+            l.estourou
+              ? "text-destructive"
+              : l.atingiu
+                ? "text-emerald-700 dark:text-emerald-400"
+                : "text-muted-foreground",
+          )}
+        >
+          {l.tipo === "despesa"
+            ? l.estourou
+              ? `${formatarBRL(l.lancado - l.meta)} acima da meta`
+              : `${formatarBRL(l.meta - l.lancado)} disponível`
+            : l.atingiu
+              ? l.lancado > l.meta
+                ? `${formatarBRL(l.lancado - l.meta)} acima da meta`
+                : "Meta atingida"
+              : `faltam ${formatarBRL(l.meta - l.lancado)}`}
         </span>
       )}
-      {s.atingiu && (
-        <span className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
-          <CircleCheck className="size-3" />
-          Meta atingida
-        </span>
-      )}
-    </li>
+    </div>
   );
 }
 
@@ -192,11 +392,7 @@ export function MetasMes({ categorias }: { categorias: MetaCategoria[] }) {
               <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                 {titulo}
               </h3>
-              <ul className="grid gap-x-8 gap-y-4 md:grid-cols-2">
-                {lista.map((c) => (
-                  <ItemCategoria key={c.id} c={c} />
-                ))}
-              </ul>
+              <GraficoMetas categorias={lista} />
             </section>
           ),
       )}

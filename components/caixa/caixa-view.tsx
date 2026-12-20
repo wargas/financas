@@ -31,7 +31,11 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { excluirMovimento, excluirMovimentos } from "@/lib/caixa/actions";
-import type { CaixaDoPeriodo, MovimentoCaixa } from "@/lib/caixa/tipos";
+import {
+  LIMITE_ALERTA_CAIXA,
+  type CaixaDoPeriodo,
+  type MovimentoCaixa,
+} from "@/lib/caixa/tipos";
 import {
   deslocarMes,
   chaveMes,
@@ -750,16 +754,13 @@ function Quadro({
   );
 }
 
-/** Abaixo disso o caixa mínimo futuro ganha um alerta. */
-const LIMITE_ALERTA = 1000;
-
 /** Menor saldo previsto num dia depois de hoje, com alerta abaixo do limite. */
 function CaixaMinimo({
   minimo,
 }: {
   minimo: { data: string; saldo: number } | null;
 }) {
-  const alerta = minimo !== null && minimo.saldo < LIMITE_ALERTA;
+  const alerta = minimo !== null && minimo.saldo < LIMITE_ALERTA_CAIXA;
   return (
     <div
       className={cn(
@@ -787,7 +788,7 @@ function CaixaMinimo({
             em {formatarData(minimo.data)}
             {alerta && (
               <span className="block font-medium text-amber-700 dark:text-amber-400">
-                Abaixo de {formatarBRL(LIMITE_ALERTA)}
+                Abaixo de {formatarBRL(LIMITE_ALERTA_CAIXA)}
               </span>
             )}
           </dd>

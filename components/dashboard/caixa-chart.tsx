@@ -1,17 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, ChevronRight, TriangleAlert } from "lucide-react";
 import {
   Bar,
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceDot,
   ReferenceLine,
   XAxis,
   YAxis,
 } from "recharts";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   ChartContainer,
   ChartLegend,
@@ -20,10 +22,11 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import type { ResumoDiaCaixa } from "@/lib/caixa/tipos";
-import { nomeDia } from "@/lib/datas";
+import { LIMITE_ALERTA_CAIXA, type ResumoDiaCaixa } from "@/lib/caixa/tipos";
+import { formatarData, nomeDia } from "@/lib/datas";
 import { formatarBRL, formatarBRLCompacto } from "@/lib/format";
 import { MESES } from "@/lib/planejamento/tipos";
+import { cn } from "@/lib/utils";
 
 // Mesma paleta validada dos outros gráficos: entradas = receitas (azul), saídas =
 // despesas (laranja); saldo em tinta neutra. O saldo previsto (depois de hoje) é a
@@ -36,6 +39,8 @@ const config = {
     label: "Saldo previsto",
     theme: { light: "#3d3d3d", dark: "#c2c2c2" },
   },
+  // Só para o ponto do caixa mínimo abaixo do limite (fora da legenda).
+  alerta: { label: "Alerta", theme: { light: "#d97706", dark: "#fbbf24" } },
 } satisfies ChartConfig;
 
 /** Quantos meses o gráfico mostra de cada vez (o ano todo, dia a dia, fica denso). */
@@ -55,12 +60,15 @@ export function CaixaChart({
   dados,
   hoje,
   mes,
+  minimo,
 }: {
   /** O ano inteiro, dia a dia. */
   dados: ResumoDiaCaixa[];
   hoje: string;
   /** Mês (1–12) em foco no dashboard: a janela começa em volta dele. */
   mes: number;
+  /** Dia futuro com o menor saldo (o mesmo do fluxo de caixa); null = nada depois de hoje. */
+  minimo: { data: string; saldo: number } | null;
 }) {
   const ultimoInicio = 12 - JANELA;
   const [inicio, setInicio] = useState(() =>
@@ -91,34 +99,53 @@ export function CaixaChart({
   const hojeVisivel = pontos.some((p) => p.dia === hoje);
   const ano = dados[0]?.dia.slice(0, 4);
   const rotulo = `${MESES[inicio]} – ${MESES[inicio + JANELA - 1]} ${ano}`;
+  const alerta = minimo !== null && minimo.saldo < LIMITE_ALERTA_CAIXA;
+  const minimoVisivel =
+    minimo !== null && pontos.some((p) => p.dia === minimo.data);
+  // Leva a janela até o mínimo: no mesmo ano muda a janela; noutro, abre o dashboard daquele mês.
+  const irParaMinimo = (data: string) =>
+    setInicio(Math.min(Math.max(mesDe(data) - 1, 0), ultimoInicio));
+  const corMinimo = alerta ? "var(--color-alerta)" : "var(--color-saldo)";
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-end gap-1">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={() => setInicio((i) => Math.max(i - 1, 0))}
-          disabled={inicio === 0}
-          aria-label="Mês anterior"
-        >
-          <ChevronLeft />
-        </Button>
-        <span
-          className="min-w-32 text-center text-sm font-medium tabular-nums"
-          aria-live="polite"
-        >
-          {rotulo}
-        </span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={() => setInicio((i) => Math.min(i + 1, ultimoInicio))}
-          disabled={inicio === ultimoInicio}
-          aria-label="Próximo mês"
-        >
-          <ChevronRight />
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        {minimo ? (
+          <BotaoMinimo
+            minimo={minimo}
+            alerta={alerta}
+            mesmoAno={minimo.data.startsWith(`${ano}-`)}
+            onIr={() => irParaMinimo(minimo.data)}
+          />
+        ) : (
+          <span />
+        )}
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setInicio((i) => Math.max(i - 1, 0))}
+            disabled={inicio === 0}
+            aria-label="Mês anterior"
+          >
+            <ChevronLeft />
+          </Button>
+          <span
+            className="min-w-32 text-center text-sm font-medium tabular-nums"
+            aria-live="polite"
+          >
+            {rotulo}
+          </span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setInicio((i) => Math.min(i + 1, ultimoInicio))}
+            disabled={inicio === ultimoInicio}
+            aria-label="Próximo mês"
+          >
+            <ChevronRight />
+          </Button>
+        </div>
       </div>
       <ChartContainer config={config} className="aspect-auto h-72 w-full">
         <ComposedChart
@@ -157,6 +184,39 @@ export function CaixaChart({
                 position: "insideTopLeft",
                 fill: "var(--muted-foreground)",
                 fontSize: 11,
+              }}
+            />
+          )}
+          {minimo && minimoVisivel && (
+            <ReferenceDot
+              x={minimo.data}
+              y={minimo.saldo}
+              r={6}
+              fill={corMinimo}
+              stroke="var(--background)"
+              strokeWidth={2}
+              ifOverflow="extendDomain"
+              label={(props: { viewBox?: unknown }) => {
+                const v = props.viewBox as
+                  | { x: number; y: number; width: number; height: number }
+                  | undefined;
+                if (!v) return null;
+                // Perto do fim da janela o texto vai para a esquerda, sem cortar.
+                const indice = pontos.findIndex((p) => p.dia === minimo.data);
+                const noFim = indice > pontos.length * 0.6;
+                const cx = v.x + v.width / 2;
+                return (
+                  <text
+                    x={noFim ? cx + 6 : cx}
+                    y={v.y + v.height + 14}
+                    textAnchor={noFim ? "end" : "middle"}
+                    fill={corMinimo}
+                    fontSize={11}
+                    fontWeight={600}
+                  >
+                    mín. {formatarBRL(minimo.saldo)}
+                  </text>
+                );
               }}
             />
           )}
@@ -234,5 +294,53 @@ export function CaixaChart({
         </ComposedChart>
       </ChartContainer>
     </div>
+  );
+}
+
+/** Resumo do caixa mínimo futuro; clicar leva o gráfico até ele. */
+function BotaoMinimo({
+  minimo,
+  alerta,
+  mesmoAno,
+  onIr,
+}: {
+  minimo: { data: string; saldo: number };
+  alerta: boolean;
+  mesmoAno: boolean;
+  onIr: () => void;
+}) {
+  const classe = cn(
+    buttonVariants({ variant: "ghost", size: "sm" }),
+    "h-auto min-h-7 -ml-2 max-w-full flex-wrap whitespace-normal justify-start gap-x-1.5 py-1 text-left font-normal",
+    alerta &&
+      "text-amber-700 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300",
+  );
+  const conteudo = (
+    <>
+      {alerta && <TriangleAlert />}
+      <span className="text-muted-foreground">Caixa mínimo futuro</span>
+      <span className="font-semibold tabular-nums">
+        {formatarBRL(minimo.saldo)}
+      </span>
+      <span className="text-muted-foreground tabular-nums">
+        em {formatarData(minimo.data)}
+      </span>
+    </>
+  );
+  const titulo = alerta
+    ? `Abaixo de ${formatarBRL(LIMITE_ALERTA_CAIXA)}. Ver no gráfico`
+    : "Ver no gráfico";
+  return mesmoAno ? (
+    <button type="button" className={classe} onClick={onIr} title={titulo}>
+      {conteudo}
+    </button>
+  ) : (
+    <Link
+      href={`/?mes=${minimo.data.slice(0, 7)}`}
+      className={classe}
+      title={titulo}
+    >
+      {conteudo}
+    </Link>
   );
 }
