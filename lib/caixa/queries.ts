@@ -2,7 +2,12 @@ import "server-only";
 import { and, asc, eq, gte, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { caixaMovimento } from "@/lib/db/schema";
-import { chaveMes, intervaloDoMes, type AnoMes } from "@/lib/datas";
+import {
+  chaveMes,
+  intervaloDoMes,
+  somarDiasISO,
+  type AnoMes,
+} from "@/lib/datas";
 import { mesInteiro, type Periodo } from "./periodo";
 import type { CaixaDoPeriodo, MovimentoCaixa, ResumoMesCaixa } from "./tipos";
 
@@ -22,6 +27,11 @@ async function saldoFinalAntesDe(userId: string, inicio: string) {
 }
 
 const somaComSinal = sql<string>`coalesce(sum(case when ${caixaMovimento.tipo} = 'entrada' then ${caixaMovimento.valorCentavos} else -${caixaMovimento.valorCentavos} end), 0)`;
+
+/** Saldo (em reais) ao fim do dia `dia` (YYYY-MM-DD), com tudo até ele. */
+export async function saldoNoDia(userId: string, dia: string) {
+  return (await saldoFinalAntesDe(userId, somarDiasISO(dia, 1))) / 100;
+}
 
 /** Caixa do período: saldo inicial (o final da véspera de `de`) e movimentações. */
 export async function caixaDoPeriodo(

@@ -3,7 +3,11 @@ import { CaixaView } from "@/components/caixa/caixa-view";
 import { FiltroPeriodo } from "@/components/caixa/filtro-periodo";
 import { PageHeader } from "@/components/page-header";
 import { lerPeriodo } from "@/lib/caixa/periodo";
-import { caixaDoPeriodo, movimentosDoMes } from "@/lib/caixa/queries";
+import {
+  caixaDoPeriodo,
+  movimentosDoMes,
+  saldoNoDia,
+} from "@/lib/caixa/queries";
 import { deslocarMes, hojeISO, lerMes } from "@/lib/datas";
 import { requireUser } from "@/lib/session";
 
@@ -27,13 +31,16 @@ async function Conteudo({
 }: Pick<PageProps<"/caixa">, "searchParams">) {
   const user = await requireUser();
   const periodo = lerPeriodo(await searchParams);
-  const caixa = await caixaDoPeriodo(user.id, periodo);
+  const hoje = hojeISO();
+  const [caixa, saldoHoje] = await Promise.all([
+    caixaDoPeriodo(user.id, periodo),
+    saldoNoDia(user.id, hoje),
+  ]);
   // Copiar do mês anterior só faz sentido vendo um mês inteiro.
   const anteriores = caixa.mes
     ? await movimentosDoMes(user.id, deslocarMes(lerMes(caixa.mes), -1))
     : [];
   // Nova movimentação: hoje se estiver no período, senão o primeiro dia dele.
-  const hoje = hojeISO();
   const dataPadrao =
     hoje >= periodo.de && hoje <= periodo.ate ? hoje : periodo.de;
 
@@ -49,6 +56,7 @@ async function Conteudo({
           caixa={caixa}
           anteriores={anteriores}
           dataPadrao={dataPadrao}
+          hoje={{ data: hoje, saldo: saldoHoje }}
         />
       </main>
     </>

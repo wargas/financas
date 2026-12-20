@@ -102,11 +102,14 @@ export function CaixaView({
   caixa,
   anteriores,
   dataPadrao,
+  hoje,
 }: {
   caixa: CaixaDoPeriodo;
   /** Movimentações do mês anterior, para copiar (só vendo um mês inteiro). */
   anteriores: MovimentoCaixa[];
   dataPadrao: string;
+  /** Saldo ao fim de hoje, com tudo até hoje (qualquer que seja o período). */
+  hoje: { data: string; saldo: number };
 }) {
   // Movimentação aberta no drawer (null = fechado).
   const [aberto, setAberto] = useState<RascunhoMovimento | null>(null);
@@ -345,7 +348,21 @@ export function CaixaView({
 
   return (
     <div className="flex flex-col gap-4">
-      <dl className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
+      <dl className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3 xl:grid-cols-5">
+        <div className="col-span-2 rounded-xl border bg-muted/40 p-3 md:col-span-4 xl:col-span-1">
+          <dt className="text-xs text-muted-foreground">Saldo hoje</dt>
+          <dd
+            className={cn(
+              "text-base font-semibold tabular-nums md:text-lg",
+              corSaldo(hoje.saldo),
+            )}
+          >
+            {formatarBRL(hoje.saldo)}
+          </dd>
+          <dd className="text-[11px] text-muted-foreground">
+            ao fim de {formatarData(hoje.data)}
+          </dd>
+        </div>
         <SaldoInicial caixa={caixa} />
         <Quadro
           rotulo="Entradas"
