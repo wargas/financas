@@ -98,3 +98,15 @@ export type CandidatoConciliacao = {
   /** Dias entre a data do lançamento e a do item (positivo = item depois). */
   dias: number;
 };
+
+/** Lançamento do Despezzas que ainda não está no app (para o aviso no menu). */
+export type Pendente = {
+  chave: string;
+  titulo: string;
+  data: string; // YYYY-MM-DD
+  valor: number; // reais
+  tipo: TipoCategoria;
+};
+
+/** Pendentes de importar num período recente (o link do aviso abre esse período). */
+export type PendentesImportacao = { de: string; ate: string; itens: Pendente[] };
