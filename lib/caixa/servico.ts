@@ -1,5 +1,5 @@
 import "server-only";
-import { and, count, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, count, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { caixaMovimento, categoria, lancamento } from "@/lib/db/schema";
@@ -109,6 +109,16 @@ const schemaAlteracaoLote = z
       .positive("O valor deve ser maior que zero")
       .max(100_000_000)
       .optional(),
+    competencia: z
+      .union([
+        z.object({
+          mes: z
+            .string()
+            .refine((m) => mesValido(m) !== null, "Competência inválida"),
+        }),
+        z.object({ meses: z.number().int().min(-12).max(12) }),
+      ])
+      .optional(),
   })
   .refine(
     (a) => Object.values(a).some((v) => v !== undefined),
@@ -177,6 +187,17 @@ export async function alterarMovimentosEmLote(
           ),
         );
   }
+  // Competência escolhida: vale depois da data (a relativa usa a data já nova).
+  if (a.competencia)
+    await db
+      .update(caixaMovimento)
+      .set({
+        competencia:
+          "mes" in a.competencia
+            ? `${a.competencia.mes}-01`
+            : sql`date_add(date_format(${caixaMovimento.data}, '%Y-%m-01'), interval ${a.competencia.meses} month)`,
+      })
+      .where(doUsuario);
   return { alteradas: n };
 }
 

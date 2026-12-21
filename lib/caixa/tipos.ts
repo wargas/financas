@@ -51,6 +51,12 @@ export type AlteracaoMovimentosLote = {
   data?: string;
   descricao?: string;
   valor?: number;
+  /**
+   * Nova competência: um mês fixo para todas (`{ mes: "YYYY-MM" }`) ou relativa
+   * à data de cada uma (`{ meses: -1 }` = mês anterior à data, 0 = mês da data).
+   * Sem ela, se a data mudar, cada uma mantém a distância que tinha.
+   */
+  competencia?: { mes: string } | { meses: number };
 };
 
 /** Um dia no gráfico do caixa. */

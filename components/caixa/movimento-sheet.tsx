@@ -29,9 +29,13 @@ import {
 } from "@/lib/caixa/actions";
 import type { AlteracaoMovimentosLote, TipoMovimento } from "@/lib/caixa/tipos";
 import {
+  chaveMes,
   competenciaDe,
   deslocamentoCompetencia,
+  deslocarMes,
   formatarCompetencia,
+  hojeISO,
+  lerMes,
 } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -47,6 +51,15 @@ export type RascunhoMovimento = {
   valor: number | null;
   /** YYYY-MM; sem ela, o mês da data. */
   competencia?: string;
+};
+
+/** Opções de competência na edição em lote. */
+const COMPETENCIA_LOTE: Record<string, string> = {
+  manter: "Manter",
+  "rel:0": "Mês da data de cada uma",
+  "rel:-1": "Mês anterior à data",
+  "rel:1": "Mês seguinte à data",
+  fixo: "Um mês específico…",
 };
 
 const RELATIVO: Record<number, string> = {
@@ -321,13 +334,34 @@ function FormularioLote({
   const [data, setData] = useState("");
   const [descricao, setDescricao] = useState("");
   const [valor, setValor] = useState<number | null>(null);
+  const [competencia, setCompetencia] = useState<string>("manter");
+  const [mesFixo, setMesFixo] = useState("");
+  // Mês específico: de 12 meses atrás a 12 meses à frente.
+  const mesesFixos = useMemo(() => {
+    const atual = lerMes(hojeISO().slice(0, 7));
+    return Object.fromEntries(
+      Array.from({ length: 25 }, (_, i) => {
+        const m = chaveMes(deslocarMes(atual, i - 12));
+        return [m, formatarCompetencia(m)];
+      }),
+    );
+  }, []);
   const [pendente, startTransition] = useTransition();
   const n = ids.length;
+  const novaCompetencia: AlteracaoMovimentosLote["competencia"] =
+    competencia === "fixo"
+      ? mesFixo
+        ? { mes: mesFixo }
+        : undefined
+      : competencia.startsWith("rel:")
+        ? { meses: Number(competencia.slice(4)) }
+        : undefined;
   const alteracao: AlteracaoMovimentosLote = {
     ...(tipo && { tipo }),
     ...(data && { data }),
     ...(descricao.trim() && { descricao: descricao.trim() }),
     ...(valor && { valor }),
+    ...(novaCompetencia && { competencia: novaCompetencia }),
   };
   const algo = Object.keys(alteracao).length > 0;
 
@@ -437,6 +471,51 @@ function FormularioLote({
               Vazio: mantém os valores
             </span>
           </div>
+        </div>
+
+        <div className="grid gap-2">
+          <Label>Competência</Label>
+          <Select
+            items={COMPETENCIA_LOTE}
+            value={competencia}
+            onValueChange={(v) => setCompetencia(v ?? "manter")}
+          >
+            <SelectTrigger className="w-full" aria-label="Competência">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(COMPETENCIA_LOTE).map(([v, rotulo]) => (
+                <SelectItem key={v} value={v}>
+                  {rotulo}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {competencia === "fixo" && (
+            <Select
+              items={mesesFixos}
+              value={mesFixo || null}
+              onValueChange={(v) => setMesFixo(v ?? "")}
+            >
+              <SelectTrigger className="w-full" aria-label="Mês de competência">
+                <SelectValue placeholder="Escolha o mês" />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(mesesFixos).map(([v, rotulo]) => (
+                  <SelectItem key={v} value={v}>
+                    {rotulo}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <span className="text-xs text-muted-foreground">
+            {competencia === "manter"
+              ? "Mantém a de cada uma; se a data mudar, cada uma guarda a distância que tinha da data."
+              : competencia === "fixo"
+                ? "Todas ficam com o mesmo mês de competência."
+                : "Calculada a partir da data de cada uma (ou da nova data, se mudar)."}
+          </span>
         </div>
       </div>
 
