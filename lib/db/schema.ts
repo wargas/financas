@@ -334,12 +334,15 @@ export const caixaMovimento = mysqlTable(
     descricao: varchar("descricao", { length: 200 }).notNull(),
     tipo: mysqlEnum("tipo", ["entrada", "saida"]).notNull(),
     valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull(), // sempre positivo
+    // Mês de referência (YYYY-MM-01); por padrão, o mês da data.
+    competencia: date("competencia", { mode: "string" }).notNull(),
     // Origem do movimento (ex.: "fatura:<cartão>:<YYYY-MM>"), para atualizá-lo em vez de duplicar.
     origem: varchar("origem", { length: 120 }),
     createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
   },
   (t) => [
     index("caixa_movimento_user_data_idx").on(t.userId, t.data),
+    index("caixa_movimento_user_competencia_idx").on(t.userId, t.competencia),
     uniqueIndex("caixa_movimento_user_origem_uq").on(t.userId, t.origem),
   ],
 );

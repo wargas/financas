@@ -130,6 +130,7 @@ export async function exportarFaturaParaCaixa(
     descricao: descricaoFatura(cartao),
     tipo: "saida",
     valorCentavos,
+    competencia: `${fatura.vencimento.slice(0, 7)}-01`,
     origem,
   });
   return {

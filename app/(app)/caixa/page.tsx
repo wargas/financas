@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { CaixaView } from "@/components/caixa/caixa-view";
 import { FiltroPeriodo } from "@/components/caixa/filtro-periodo";
 import { PageHeader } from "@/components/page-header";
-import { lerPeriodo } from "@/lib/caixa/periodo";
+import { emMesesInteiros, lerFiltroPor, lerPeriodo } from "@/lib/caixa/periodo";
 import {
   caixaDoPeriodo,
   caixaMinimoFuturo,
@@ -31,16 +31,20 @@ async function Conteudo({
   searchParams,
 }: Pick<PageProps<"/caixa">, "searchParams">) {
   const user = await requireUser();
-  const periodo = lerPeriodo(await searchParams);
+  const sp = await searchParams;
+  const por = lerFiltroPor(sp);
+  // Por competência o período vira meses inteiros (é o mês que conta).
+  const periodo =
+    por === "competencia" ? emMesesInteiros(lerPeriodo(sp)) : lerPeriodo(sp);
   const hoje = hojeISO();
   const [caixa, saldoHoje] = await Promise.all([
-    caixaDoPeriodo(user.id, periodo),
+    caixaDoPeriodo(user.id, periodo, por),
     saldoNoDia(user.id, hoje),
   ]);
   // Copiar do mês anterior só faz sentido vendo um mês inteiro.
   const [anteriores, minimo] = await Promise.all([
     caixa.mes
-      ? movimentosDoMes(user.id, deslocarMes(lerMes(caixa.mes), -1))
+      ? movimentosDoMes(user.id, deslocarMes(lerMes(caixa.mes), -1), por)
       : [],
     caixaMinimoFuturo(user.id, hoje, saldoHoje),
   ]);
@@ -51,12 +55,12 @@ async function Conteudo({
   return (
     <>
       <PageHeader titulo="Fluxo de caixa">
-        <FiltroPeriodo periodo={periodo} />
+        <FiltroPeriodo periodo={periodo} por={por} />
       </PageHeader>
       <main className="flex flex-1 flex-col p-4 md:p-6">
         {/* Recomeça o formulário a cada período. */}
         <CaixaView
-          key={`${caixa.de}_${caixa.ate}`}
+          key={`${caixa.de}_${caixa.ate}_${por}`}
           caixa={caixa}
           anteriores={anteriores}
           dataPadrao={dataPadrao}

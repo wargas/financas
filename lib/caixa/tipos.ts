@@ -1,11 +1,15 @@
 export type TipoMovimento = "entrada" | "saida";
 
+/** Como o período filtra: pela data da movimentação ou pelo mês de competência. */
+export type FiltroCaixaPor = "data" | "competencia";
+
 export type MovimentoCaixa = {
   id: number;
   data: string; // YYYY-MM-DD
   descricao: string;
   tipo: TipoMovimento;
   valor: number; // reais, sempre positivo
+  competencia: string; // YYYY-MM (por padrão, o mês da data)
 };
 
 export type CaixaDoPeriodo = {
@@ -13,7 +17,12 @@ export type CaixaDoPeriodo = {
   ate: string; // YYYY-MM-DD, inclusivo
   /** "YYYY-MM" quando o período é um mês inteiro; senão null. */
   mes: string | null;
-  /** Sempre o saldo ao fim do dia anterior a `de`. */
+  /** Filtro por data ou por competência (aí o período é sempre de meses inteiros). */
+  por: FiltroCaixaPor;
+  /**
+   * Por data: o saldo ao fim do dia anterior a `de`. Por competência: a soma de
+   * tudo com competência antes do mês de `de`.
+   */
   saldoInicial: number;
   movimentos: MovimentoCaixa[];
 };
@@ -24,6 +33,8 @@ export type MovimentoInput = {
   descricao: string;
   tipo: TipoMovimento;
   valor: number;
+  /** YYYY-MM; sem ela, o mês da data. */
+  competencia?: string;
 };
 
 /** Um mês no gráfico anual do caixa. */

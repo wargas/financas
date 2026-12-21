@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { copiarMovimentos } from "@/lib/caixa/actions";
-import type { MovimentoCaixa } from "@/lib/caixa/tipos";
+import type { MovimentoCaixa, FiltroCaixaPor } from "@/lib/caixa/tipos";
 import {
   chaveMes,
   deslocarMes,
@@ -45,10 +45,13 @@ const chave = (m: MovimentoCaixa) =>
  */
 export function CopiarDoMesAnterior({
   mes,
+  por,
   anteriores,
   atuais,
 }: {
   mes: string; // YYYY-MM (destino)
+  /** As do mês anterior pela data ou pela competência (como o filtro da tela). */
+  por: FiltroCaixaPor;
   anteriores: MovimentoCaixa[];
   atuais: MovimentoCaixa[];
 }) {
@@ -95,7 +98,7 @@ export function CopiarDoMesAnterior({
 
   function copiar() {
     startCopiar(async () => {
-      const r = await copiarMovimentos(origem, mes, [...marcados]);
+      const r = await copiarMovimentos(origem, mes, [...marcados], por);
       if (!r.ok) return void toast.error(r.erro);
       const n = r.dados.copiados;
       toast.success(

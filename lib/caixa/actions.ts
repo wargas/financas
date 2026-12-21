@@ -4,7 +4,11 @@ import { refresh } from "next/cache";
 import { executar } from "@/lib/resultado";
 import { requireUser } from "@/lib/session";
 import * as servico from "./servico";
-import type { AlteracaoMovimentosLote, MovimentoInput } from "./tipos";
+import type {
+  AlteracaoMovimentosLote,
+  FiltroCaixaPor,
+  MovimentoInput,
+} from "./tipos";
 
 export async function salvarMovimento(input: MovimentoInput) {
   return executar(async () => {
@@ -47,10 +51,17 @@ export async function copiarMovimentos(
   origem: string,
   destino: string,
   ids: number[],
+  por: FiltroCaixaPor = "data",
 ) {
   return executar(async () => {
     const user = await requireUser();
-    const r = await servico.copiarMovimentos(user.id, origem, destino, ids);
+    const r = await servico.copiarMovimentos(
+      user.id,
+      origem,
+      destino,
+      ids,
+      por,
+    );
     refresh();
     return r;
   });

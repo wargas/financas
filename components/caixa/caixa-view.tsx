@@ -248,6 +248,7 @@ export function CaixaView({
       data: m.data,
       descricao: m.descricao,
       valor: m.valor,
+      competencia: m.competencia,
     });
   }
 
@@ -286,7 +287,18 @@ export function CaixaView({
           className="flex w-full flex-col text-left md:pointer-events-none"
           tabIndex={-1}
         >
-          <span className="break-words">{m.descricao}</span>
+          <span className="break-words">
+            {m.descricao}
+            {/* Competência diferente do mês da data: mostra qual é. */}
+            {m.competencia !== m.data.slice(0, 7) && (
+              <span
+                className="ml-1.5 inline-block rounded-md bg-muted px-1.5 align-middle text-[11px] whitespace-nowrap text-muted-foreground"
+                title="Mês de competência"
+              >
+                comp. {formatarCompetencia(m.competencia)}
+              </span>
+            )}
+          </span>
           <span className="text-xs text-muted-foreground tabular-nums md:hidden">
             {formatarData(m.data)} ·{" "}
             <span
@@ -474,6 +486,7 @@ export function CaixaView({
           {caixa.mes && (
             <CopiarDoMesAnterior
               mes={caixa.mes}
+              por={caixa.por}
               anteriores={anteriores}
               atuais={caixa.movimentos}
             />
@@ -802,11 +815,20 @@ function CaixaMinimo({
   );
 }
 
-/** Saldo inicial do período: sempre o saldo final da véspera. */
+/**
+ * Saldo inicial do período: por data, o saldo final da véspera; por competência,
+ * a soma das competências anteriores.
+ */
 function SaldoInicial({ caixa }: { caixa: CaixaDoPeriodo }) {
-  const origem = caixa.mes
-    ? formatarCompetencia(chaveMes(deslocarMes(lerMes(caixa.mes), -1)))
-    : formatarData(somarDiasISO(caixa.de, -1));
+  const mesAnterior = formatarCompetencia(
+    chaveMes(deslocarMes(lerMes(caixa.de.slice(0, 7)), -1)),
+  );
+  const origem =
+    caixa.por === "competencia"
+      ? `competências até ${mesAnterior}`
+      : caixa.mes
+        ? `saldo final de ${mesAnterior}`
+        : `saldo final de ${formatarData(somarDiasISO(caixa.de, -1))}`;
   return (
     <div className="rounded-xl border p-3">
       <dt className="text-xs text-muted-foreground">Saldo inicial</dt>
@@ -818,9 +840,7 @@ function SaldoInicial({ caixa }: { caixa: CaixaDoPeriodo }) {
       >
         {formatarBRL(caixa.saldoInicial)}
       </dd>
-      <dd className="text-[11px] text-muted-foreground">
-        saldo final de {origem}
-      </dd>
+      <dd className="text-[11px] text-muted-foreground">{origem}</dd>
     </div>
   );
 }

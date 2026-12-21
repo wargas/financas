@@ -12,7 +12,15 @@ import {
   somarMesesISO,
 } from "@/lib/datas";
 import { ErroDeUsuario } from "@/lib/resultado";
-import type { AlteracaoMovimentosLote, MovimentoInput } from "./tipos";
+import type {
+  AlteracaoMovimentosLote,
+  FiltroCaixaPor,
+  MovimentoInput,
+} from "./tipos";
+
+/** Competência guardada (YYYY-MM-01): a informada ou, sem ela, o mês da data. */
+const competenciaDoMovimento = (data: string, competencia?: string | null) =>
+  `${competencia ?? data.slice(0, 7)}-01`;
 
 const centavos = (v: number) => Math.round(v * 100);
 
@@ -26,6 +34,10 @@ const schemaMovimento = z.object({
     .finite()
     .positive("O valor deve ser maior que zero")
     .max(100_000_000),
+  competencia: z
+    .string()
+    .refine((m) => mesValido(m) !== null, "Competência inválida")
+    .optional(),
 });
 
 export async function salvarMovimento(userId: string, input: MovimentoInput) {
@@ -35,6 +47,7 @@ export async function salvarMovimento(userId: string, input: MovimentoInput) {
     descricao: d.descricao,
     tipo: d.tipo,
     valorCentavos: centavos(d.valor),
+    competencia: competenciaDoMovimento(d.data, d.competencia),
   };
   if (d.id) {
     const [r] = await db
@@ -84,7 +97,12 @@ const schemaAlteracaoLote = z
       .string()
       .refine((d) => diaValido(d) !== null, "Data inválida")
       .optional(),
-    descricao: z.string().trim().min(1, "Informe a descrição").max(200).optional(),
+    descricao: z
+      .string()
+      .trim()
+      .min(1, "Informe a descrição")
+      .max(200)
+      .optional(),
     valor: z
       .number()
       .finite()
@@ -92,7 +110,10 @@ const schemaAlteracaoLote = z
       .max(100_000_000)
       .optional(),
   })
-  .refine((a) => Object.values(a).some((v) => v !== undefined), "Escolha o que alterar");
+  .refine(
+    (a) => Object.values(a).some((v) => v !== undefined),
+    "Escolha o que alterar",
+  );
 
 /**
  * Altera várias movimentações de uma vez: só os campos informados mudam, os
@@ -119,27 +140,57 @@ export async function alterarMovimentosEmLote(
     .from(caixaMovimento)
     .where(doUsuario);
   if (!n) throw new ErroDeUsuario("Movimentações não encontradas");
-  await db
-    .update(caixaMovimento)
-    .set({
-      ...(a.tipo && { tipo: a.tipo }),
-      ...(a.data && { data: a.data }),
-      ...(a.descricao && { descricao: a.descricao }),
-      ...(a.valor && { valorCentavos: centavos(a.valor) }),
-    })
-    .where(doUsuario);
+  const campos = {
+    ...(a.tipo && { tipo: a.tipo }),
+    ...(a.descricao && { descricao: a.descricao }),
+    ...(a.valor && { valorCentavos: centavos(a.valor) }),
+  };
+  if (Object.keys(campos).length)
+    await db.update(caixaMovimento).set(campos).where(doUsuario);
+  if (a.data) {
+    // A competência acompanha a nova data, mantendo a distância de cada uma
+    // (ex.: um salário com competência no mês seguinte continua no seguinte).
+    const atuais = await db
+      .select({
+        id: caixaMovimento.id,
+        data: caixaMovimento.data,
+        competencia: caixaMovimento.competencia,
+      })
+      .from(caixaMovimento)
+      .where(doUsuario);
+    const porDistancia = new Map<number, number[]>();
+    for (const m of atuais) {
+      const k = deslocamentoCompetencia(m.data, m.competencia);
+      porDistancia.set(k, [...(porDistancia.get(k) ?? []), m.id]);
+    }
+    for (const [k, idsGrupo] of porDistancia)
+      await db
+        .update(caixaMovimento)
+        .set({
+          data: a.data,
+          competencia: somarMesesISO(`${a.data.slice(0, 7)}-01`, k),
+        })
+        .where(
+          and(
+            inArray(caixaMovimento.id, idsGrupo),
+            eq(caixaMovimento.userId, userId),
+          ),
+        );
+  }
   return { alteradas: n };
 }
 
 /**
  * Copia movimentações de um mês para outro, no mesmo dia (ajustado ao fim do mês
- * quando o mês de destino é mais curto). Só copia as que são do mês de origem.
+ * quando o mês de destino é mais curto); a competência anda os mesmos meses. Só
+ * copia as que são do mês de origem (pela data ou pela competência).
  */
 export async function copiarMovimentos(
   userId: string,
   origem: string,
   destino: string,
   ids: number[],
+  por: FiltroCaixaPor = "data",
 ) {
   const [mo, md] = [mesValido(origem), mesValido(destino)];
   if (!mo || !md) throw new ErroDeUsuario("Mês inválido");
@@ -158,8 +209,9 @@ export async function copiarMovimentos(
       and(
         eq(caixaMovimento.userId, userId),
         inArray(caixaMovimento.id, lista),
-        gte(caixaMovimento.data, inicio),
-        lt(caixaMovimento.data, fim),
+        por === "competencia"
+          ? eq(caixaMovimento.competencia, inicio)
+          : and(gte(caixaMovimento.data, inicio), lt(caixaMovimento.data, fim)),
       ),
     );
   if (!originais.length)
@@ -172,6 +224,7 @@ export async function copiarMovimentos(
       descricao: m.descricao,
       tipo: m.tipo,
       valorCentavos: m.valorCentavos,
+      competencia: somarMesesISO(m.competencia, meses),
     })),
   );
   return { copiados: originais.length };
@@ -181,7 +234,10 @@ export async function copiarMovimentos(
  * Lança no caixa os lançamentos escolhidos, na data deles: receita vira entrada e
  * despesa vira saída. Pula os que já estão no caixa (mesma data, descrição, tipo e valor).
  */
-export async function adicionarLancamentosAoCaixa(userId: string, ids: number[]) {
+export async function adicionarLancamentosAoCaixa(
+  userId: string,
+  ids: number[],
+) {
   const lista = z
     .array(z.number().int().positive())
     .min(1, "Selecione ao menos um lançamento")
@@ -192,6 +248,7 @@ export async function adicionarLancamentosAoCaixa(userId: string, ids: number[])
       data: lancamento.data,
       descricao: lancamento.descricao,
       valorCentavos: lancamento.valorCentavos,
+      competencia: lancamento.competencia,
       tipo: categoria.tipo,
     })
     .from(lancamento)
@@ -199,7 +256,12 @@ export async function adicionarLancamentosAoCaixa(userId: string, ids: number[])
     .where(and(eq(lancamento.userId, userId), inArray(lancamento.id, lista)));
   if (!origens.length) throw new ErroDeUsuario("Lançamentos não encontrados");
 
-  const chave = (m: { data: string; descricao: string; tipo: string; valorCentavos: number }) =>
+  const chave = (m: {
+    data: string;
+    descricao: string;
+    tipo: string;
+    valorCentavos: number;
+  }) =>
     `${m.data}|${m.tipo}|${m.valorCentavos}|${m.descricao.trim().toLowerCase()}`;
   const existentes = await db
     .select({
@@ -225,6 +287,8 @@ export async function adicionarLancamentosAoCaixa(userId: string, ids: number[])
       descricao: o.descricao,
       tipo: o.tipo === "receita" ? ("entrada" as const) : ("saida" as const),
       valorCentavos: o.valorCentavos,
+      // A competência do lançamento vem junto.
+      competencia: o.competencia,
     };
     const k = chave(mov);
     if (!jaNoCaixa.has(k)) novos.set(k, mov);
@@ -234,6 +298,9 @@ export async function adicionarLancamentosAoCaixa(userId: string, ids: number[])
     adicionados: novos.size,
     jaExistiam: origens.length - novos.size,
     /** Mês ("YYYY-MM") da primeira data, para abrir o caixa nele. */
-    mes: origens.map((o) => o.data).sort()[0].slice(0, 7),
+    mes: origens
+      .map((o) => o.data)
+      .sort()[0]
+      .slice(0, 7),
   };
 }

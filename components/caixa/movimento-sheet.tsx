@@ -1,12 +1,19 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { ArrowDownLeft, ArrowUpRight, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputMoeda } from "@/components/ui/input-moeda";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Sheet,
   SheetContent,
@@ -21,6 +28,11 @@ import {
   salvarMovimento,
 } from "@/lib/caixa/actions";
 import type { AlteracaoMovimentosLote, TipoMovimento } from "@/lib/caixa/tipos";
+import {
+  competenciaDe,
+  deslocamentoCompetencia,
+  formatarCompetencia,
+} from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -33,7 +45,17 @@ export type RascunhoMovimento = {
   data: string;
   descricao: string;
   valor: number | null;
+  /** YYYY-MM; sem ela, o mês da data. */
+  competencia?: string;
 };
+
+const RELATIVO: Record<number, string> = {
+  [-1]: "mês anterior",
+  0: "mês da data",
+  1: "mês seguinte",
+};
+const rotuloDeslocamento = (n: number) =>
+  RELATIVO[n] ?? (n > 0 ? `${n} meses depois` : `${-n} meses antes`);
 
 /** Drawer para registrar ou editar uma movimentação do caixa (null = fechado). */
 export function MovimentoSheet({
@@ -72,13 +94,37 @@ function Formulario({
   const [pendente, startTransition] = useTransition();
   const descricaoRef = useRef<HTMLInputElement>(null);
   const editando = inicial.id !== undefined;
+  // Competência guardada como distância da data: acompanha a data se ela mudar.
+  const [deslocamento, setDeslocamento] = useState(() =>
+    inicial.competencia
+      ? deslocamentoCompetencia(inicial.data, inicial.competencia)
+      : 0,
+  );
+  const dataValida = /^\d{4}-\d{2}-\d{2}$/.test(form.data);
+  const itensCompetencia = useMemo(() => {
+    const ns = new Set([-2, -1, 0, 1, 2, deslocamento]);
+    return Object.fromEntries(
+      [...ns]
+        .sort((a, b) => a - b)
+        .map((n) => [
+          String(n),
+          dataValida
+            ? `${formatarCompetencia(competenciaDe(form.data, n))} · ${rotuloDeslocamento(n)}`
+            : rotuloDeslocamento(n),
+        ]),
+    );
+  }, [form.data, dataValida, deslocamento]);
 
   function salvar(e: React.FormEvent) {
     e.preventDefault();
     if (!form.descricao.trim()) return void toast.error("Informe a descrição");
     if (!form.valor) return void toast.error("Informe o valor");
     startTransition(async () => {
-      const r = await salvarMovimento({ ...form, valor: form.valor! });
+      const r = await salvarMovimento({
+        ...form,
+        valor: form.valor!,
+        competencia: competenciaDe(form.data, deslocamento),
+      });
       if (!r.ok) return void toast.error(r.erro);
       if (editando) {
         toast.success("Movimentação atualizada");
@@ -188,6 +234,30 @@ function Formulario({
               onValueChange={(valor) => setForm((f) => ({ ...f, valor }))}
             />
           </div>
+        </div>
+
+        <div className="grid gap-2">
+          <Label>Competência</Label>
+          <Select
+            items={itensCompetencia}
+            value={String(deslocamento)}
+            onValueChange={(v) => setDeslocamento(Number(v ?? 0))}
+          >
+            <SelectTrigger className="w-full" aria-label="Competência">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(itensCompetencia).map(([n, rotulo]) => (
+                <SelectItem key={n} value={n}>
+                  {rotulo}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="text-xs text-muted-foreground">
+            Mês a que a movimentação se refere, para o filtro por competência.
+            Ex.: aluguel de dezembro pago em janeiro → mês anterior.
+          </span>
         </div>
       </div>
 

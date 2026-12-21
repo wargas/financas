@@ -11,6 +11,7 @@ import {
 import { mesInteiro, type Periodo } from "./periodo";
 import type {
   CaixaDoPeriodo,
+  FiltroCaixaPor,
   MovimentoCaixa,
   ResumoDiaCaixa,
   ResumoMesCaixa,
@@ -66,32 +67,70 @@ export async function caixaMinimoFuturo(
   return minimo && { data: minimo.data, saldo: minimo.saldo / 100 };
 }
 
-/** Caixa do período: saldo inicial (o final da véspera de `de`) e movimentações. */
+/** Colunas de uma movimentação na lista. */
+const colunasMovimento = {
+  id: caixaMovimento.id,
+  data: caixaMovimento.data,
+  descricao: caixaMovimento.descricao,
+  tipo: caixaMovimento.tipo,
+  valorCentavos: caixaMovimento.valorCentavos,
+  competencia: caixaMovimento.competencia,
+};
+
+const paraMovimento = ({
+  valorCentavos,
+  competencia,
+  ...m
+}: {
+  id: number;
+  data: string;
+  descricao: string;
+  tipo: "entrada" | "saida";
+  valorCentavos: number;
+  competencia: string;
+}): MovimentoCaixa => ({
+  ...m,
+  valor: valorCentavos / 100,
+  competencia: competencia.slice(0, 7),
+});
+
+/**
+ * Caixa do período. Por data: saldo inicial = o final da véspera de `de` e as
+ * movimentações com data no período. Por competência: o período vale pelos
+ * meses (de `de` a `ate`); saldo inicial = tudo com competência antes, e as
+ * movimentações com competência nesses meses, em ordem de data.
+ */
 export async function caixaDoPeriodo(
   userId: string,
   periodo: Periodo,
+  por: FiltroCaixaPor = "data",
 ): Promise<CaixaDoPeriodo> {
   const { de, ate } = periodo;
   const doUsuario = eq(caixaMovimento.userId, userId);
+  const [primeiroMes, ultimoMes] = [
+    `${de.slice(0, 7)}-01`,
+    `${ate.slice(0, 7)}-01`,
+  ];
+  const noPeriodo =
+    por === "competencia"
+      ? and(
+          gte(caixaMovimento.competencia, primeiroMes),
+          lte(caixaMovimento.competencia, ultimoMes),
+        )
+      : and(gte(caixaMovimento.data, de), lte(caixaMovimento.data, ate));
 
   const [saldoCentavos, movimentos] = await Promise.all([
-    saldoFinalAntesDe(userId, de),
+    por === "competencia"
+      ? db
+          .select({ soma: somaComSinal })
+          .from(caixaMovimento)
+          .where(and(doUsuario, lt(caixaMovimento.competencia, primeiroMes)))
+          .then(([r]) => Number(r.soma))
+      : saldoFinalAntesDe(userId, de),
     db
-      .select({
-        id: caixaMovimento.id,
-        data: caixaMovimento.data,
-        descricao: caixaMovimento.descricao,
-        tipo: caixaMovimento.tipo,
-        valorCentavos: caixaMovimento.valorCentavos,
-      })
+      .select(colunasMovimento)
       .from(caixaMovimento)
-      .where(
-        and(
-          doUsuario,
-          gte(caixaMovimento.data, de),
-          lte(caixaMovimento.data, ate),
-        ),
-      )
+      .where(and(doUsuario, noPeriodo))
       .orderBy(asc(caixaMovimento.data), asc(caixaMovimento.id)),
   ]);
 
@@ -99,41 +138,32 @@ export async function caixaDoPeriodo(
     de,
     ate,
     mes: mesInteiro(periodo),
+    por,
     saldoInicial: saldoCentavos / 100,
-    movimentos: movimentos.map(({ valorCentavos, ...m }) => ({
-      ...m,
-      valor: valorCentavos / 100,
-    })),
+    movimentos: movimentos.map(paraMovimento),
   };
 }
 
-/** Movimentações de um mês (sem saldo), em ordem de data. */
+/** Movimentações de um mês (sem saldo), em ordem de data; pela data ou pela competência. */
 export async function movimentosDoMes(
   userId: string,
   am: AnoMes,
+  por: FiltroCaixaPor = "data",
 ): Promise<MovimentoCaixa[]> {
   const { inicio, fim } = intervaloDoMes(am);
   const rows = await db
-    .select({
-      id: caixaMovimento.id,
-      data: caixaMovimento.data,
-      descricao: caixaMovimento.descricao,
-      tipo: caixaMovimento.tipo,
-      valorCentavos: caixaMovimento.valorCentavos,
-    })
+    .select(colunasMovimento)
     .from(caixaMovimento)
     .where(
       and(
         eq(caixaMovimento.userId, userId),
-        gte(caixaMovimento.data, inicio),
-        lt(caixaMovimento.data, fim),
+        por === "competencia"
+          ? eq(caixaMovimento.competencia, inicio)
+          : and(gte(caixaMovimento.data, inicio), lt(caixaMovimento.data, fim)),
       ),
     )
     .orderBy(asc(caixaMovimento.data), asc(caixaMovimento.id));
-  return rows.map(({ valorCentavos, ...m }) => ({
-    ...m,
-    valor: valorCentavos / 100,
-  }));
+  return rows.map(paraMovimento);
 }
 
 /**
