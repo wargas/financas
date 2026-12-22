@@ -29,7 +29,7 @@ const assinaturaSchema = z.object({
  * O cartão que a assinatura já tinha continua valendo, mesmo que não esteja mais
  * na lista (removido no Despezzas ou sem acesso a ele agora).
  */
-async function cartaoEscolhido(
+export async function cartaoEscolhido(
   userId: string,
   cartaoId: string | null,
   atual?: { cartaoId: string | null; cartaoNome: string | null },

@@ -279,6 +279,15 @@ export function CaixaView({
       <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
         {formatarData(m.data)}
       </td>
+      <td
+        className={cn(
+          "px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden",
+          // Competência igual ao mês da data fica discreta; diferente, destacada.
+          m.competencia === m.data.slice(0, 7) && "text-muted-foreground",
+        )}
+      >
+        {formatarCompetencia(m.competencia)}
+      </td>
       <td className="px-3 py-2">
         {/* No celular a linha toda vira um botão de edição com data e valor. */}
         <button
@@ -287,18 +296,7 @@ export function CaixaView({
           className="flex w-full flex-col text-left md:pointer-events-none"
           tabIndex={-1}
         >
-          <span className="break-words">
-            {m.descricao}
-            {/* Competência diferente do mês da data: mostra qual é. */}
-            {m.competencia !== m.data.slice(0, 7) && (
-              <span
-                className="ml-1.5 inline-block rounded-md bg-muted px-1.5 align-middle text-[11px] whitespace-nowrap text-muted-foreground"
-                title="Mês de competência"
-              >
-                comp. {formatarCompetencia(m.competencia)}
-              </span>
-            )}
-          </span>
+          <span className="break-words">{m.descricao}</span>
           <span className="text-xs text-muted-foreground tabular-nums md:hidden">
             {formatarData(m.data)} ·{" "}
             <span
@@ -309,6 +307,9 @@ export function CaixaView({
             >
               {m.tipo === "entrada" ? "+" : "−"} {formatarBRL(m.valor)}
             </span>
+          </span>
+          <span className="text-xs text-muted-foreground md:hidden">
+            comp. {formatarCompetencia(m.competencia)}
           </span>
         </button>
       </td>
@@ -568,6 +569,7 @@ export function CaixaView({
                 )}
               </th>
               <th className="px-3 py-2 text-left font-medium">Data</th>
+              <th className="px-3 py-2 text-left font-medium">Competência</th>
               <th className="px-3 py-2 text-left font-medium">Descrição</th>
               <th className="px-3 py-2 text-right font-medium">Entrada</th>
               <th className="px-3 py-2 text-right font-medium">Saída</th>
@@ -583,6 +585,7 @@ export function CaixaView({
               <td className="px-3 py-2 tabular-nums max-md:hidden">
                 {formatarData(caixa.de)}
               </td>
+              <td className="max-md:hidden" />
               <td className="px-3 py-2 italic" colSpan={1}>
                 Saldo inicial
               </td>
@@ -622,7 +625,7 @@ export function CaixaView({
             {linhas.length > 0 && !filtradas.length && (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={8}
                   className="px-3 py-8 text-center text-muted-foreground"
                 >
                   Nenhuma movimentação com “{busca.trim()}” na descrição.
@@ -632,7 +635,7 @@ export function CaixaView({
             {!linhas.length && (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={8}
                   className="px-3 py-8 text-center text-muted-foreground"
                 >
                   Nenhuma entrada ou saída neste período. Use “Nova
@@ -646,6 +649,7 @@ export function CaixaView({
               <tr>
                 <td />
                 <td className="px-3 py-2 max-md:hidden" />
+                <td className="max-md:hidden" />
                 <td className="px-3 py-2">
                   Total filtrado
                   <span className="ml-1 font-normal text-muted-foreground">
@@ -692,6 +696,7 @@ export function CaixaView({
               <tr>
                 <td />
                 <td className="px-3 py-2 max-md:hidden" />
+                <td className="max-md:hidden" />
                 <td className="px-3 py-2">Saldo final</td>
                 <td
                   className={cn(
@@ -888,6 +893,7 @@ function CabecalhoDia({
           {formatarData(d.data)}
         </span>
       </td>
+      <td className="max-md:hidden" />
       <td className="px-3 py-2">
         {/* O clique sobe para a linha; o botão dá acesso pelo teclado. */}
         <button

@@ -1,0 +1,19 @@
+/** Compra parcelada como a tela usa: valores em reais. */
+export type CompraParcelada = {
+  id: number;
+  descricao: string;
+  /** Valor de cada parcela, em reais. */
+  valorParcela: number;
+  quantidade: number;
+  /** Mês (fatura) da 1ª parcela, "YYYY-MM". */
+  primeiraParcela: string;
+  cartao: { id: string; nome: string };
+};
+
+export type CompraParceladaEntrada = Omit<CompraParcelada, "id" | "cartao"> & {
+  id?: number;
+  /** Id do cartão no Despezzas. */
+  cartaoId: string;
+};
+
+export const MAX_PARCELAS = 120;

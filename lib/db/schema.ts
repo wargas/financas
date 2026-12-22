@@ -489,3 +489,30 @@ export const assinatura = mysqlTable(
   },
   (t) => [index("assinatura_user_idx").on(t.userId)],
 );
+
+// ---------------------------------------------------------------------------
+// Compras parceladas no cartão de crédito
+// ---------------------------------------------------------------------------
+
+export const compraParcelada = mysqlTable(
+  "compra_parcelada",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    descricao: varchar("descricao", { length: 150 }).notNull(),
+    valorParcelaCentavos: bigint("valor_parcela_centavos", {
+      mode: "number",
+    }).notNull(),
+    quantidade: smallint("quantidade").notNull(),
+    // Mês (fatura) da 1ª parcela, sempre dia 01.
+    primeiraParcela: date("primeira_parcela", { mode: "string" }).notNull(),
+    // Cartão de crédito do Despezzas; o nome fica guardado para aparecer mesmo
+    // sem consultar o Despezzas.
+    cartaoId: varchar("cartao_id", { length: 64 }).notNull(),
+    cartaoNome: varchar("cartao_nome", { length: 120 }).notNull(),
+    createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("compra_parcelada_user_idx").on(t.userId)],
+);

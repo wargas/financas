@@ -14,6 +14,7 @@ import {
   HandCoins,
   Landmark,
   LayoutDashboard,
+  Layers,
   Repeat,
   ShoppingBasket,
   Tags,
@@ -46,6 +47,7 @@ const itens = [
   { href: "/categorias", titulo: "Categorias", icone: Tags },
   { href: "/emprestimos", titulo: "Empréstimos", icone: HandCoins },
   { href: "/assinaturas", titulo: "Assinaturas", icone: Repeat },
+  { href: "/parceladas", titulo: "Parceladas", icone: Layers },
   { href: "/estoque", titulo: "Estoque", icone: ShoppingBasket },
 ];
 
