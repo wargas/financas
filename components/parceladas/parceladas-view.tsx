@@ -21,6 +21,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { OpcaoCartao } from "@/lib/assinaturas/tipos";
 import { formatarCompetencia, nomeMes, lerMes } from "@/lib/datas";
@@ -36,6 +43,8 @@ import { cn } from "@/lib/utils";
 import { CompraSheet, type CompraEmEdicao } from "./compra-sheet";
 
 type Filtro = "ativas" | "finalizadas" | "todas";
+
+const TODOS_CARTOES = "todos";
 
 function rotuloSituacao(s: SituacaoParcelada, quantidade: number) {
   if (s.tipo === "em_andamento") return `Parcela ${s.atual} de ${quantidade}`;
@@ -57,10 +66,25 @@ export function ParceladasView({
   const [editando, setEditando] = useState<CompraEmEdicao>(undefined);
   const [filtro, setFiltro] = useState<Filtro>("ativas");
   const [pendente, startTransition] = useTransition();
+  const [cartaoFiltro, setCartaoFiltro] = useState(TODOS_CARTOES);
   const mesAtual = hoje.slice(0, 7);
+
+  // Cartões que têm compras (o nome vem da própria compra).
+  const cartoesDasCompras = [
+    ...new Map(compras.map((c) => [c.cartao.id, c.cartao.nome])),
+  ].sort((a, b) => a[1].localeCompare(b[1]));
+  const itensCartao: Record<string, string> = {
+    [TODOS_CARTOES]: "Todos os cartões",
+    ...Object.fromEntries(cartoesDasCompras),
+  };
+  // O cartão escolhido pode ter ficado sem compras (ex.: a última foi excluída).
+  const cartaoAtivo = cartoesDasCompras.some(([id]) => id === cartaoFiltro)
+    ? cartaoFiltro
+    : TODOS_CARTOES;
 
   // Pela ordem de término: a que acaba primeiro fica no topo.
   const todas = compras
+    .filter((c) => cartaoAtivo === TODOS_CARTOES || c.cartao.id === cartaoAtivo)
     .map((c) => ({
       c,
       ultima: ultimaParcela(c.primeiraParcela, c.quantidade),
@@ -129,7 +153,31 @@ export function ParceladasView({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {cartoesDasCompras.length > 1 ? (
+          <Select
+            items={itensCartao}
+            value={cartaoAtivo}
+            onValueChange={(v) => setCartaoFiltro(String(v ?? TODOS_CARTOES))}
+          >
+            <SelectTrigger
+              className="w-full sm:w-64"
+              aria-label="Filtrar por cartão"
+            >
+              <CreditCard aria-hidden />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(itensCartao).map(([id, nome]) => (
+                <SelectItem key={id} value={id}>
+                  {nome}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <span />
+        )}
         <Button onClick={() => setEditando(null)}>
           <Plus /> Nova compra parcelada
         </Button>
