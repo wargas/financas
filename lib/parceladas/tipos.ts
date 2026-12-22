@@ -8,12 +8,20 @@ export type CompraParcelada = {
   /** Mês (fatura) da 1ª parcela, "YYYY-MM". */
   primeiraParcela: string;
   cartao: { id: string; nome: string };
+  /** Parcelas fora do mês original: nº da parcela → meses de deslocamento. */
+  ajustes: Record<number, number>;
 };
 
-export type CompraParceladaEntrada = Omit<CompraParcelada, "id" | "cartao"> & {
+export type CompraParceladaEntrada = Omit<
+  CompraParcelada,
+  "id" | "cartao" | "ajustes"
+> & {
   id?: number;
   /** Id do cartão no Despezzas. */
   cartaoId: string;
 };
 
 export const MAX_PARCELAS = 120;
+
+/** Quantos meses uma parcela pode ficar fora do mês original. */
+export const MAX_DESLOCAMENTO = 12;

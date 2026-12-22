@@ -21,3 +21,27 @@ export async function excluirCompraParcelada(id: number) {
     refresh();
   });
 }
+
+export async function moverParcela(input: {
+  compraId: number;
+  parcela: number;
+  meses: number;
+}) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.moverParcela(user.id, input);
+    refresh();
+    return r;
+  });
+}
+
+export async function restaurarParcela(input: {
+  compraId: number;
+  parcela: number;
+}) {
+  return executar(async () => {
+    const user = await requireUser();
+    await servico.restaurarParcela(user.id, input);
+    refresh();
+  });
+}

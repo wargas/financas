@@ -516,3 +516,21 @@ export const compraParcelada = mysqlTable(
   },
   (t) => [index("compra_parcelada_user_idx").on(t.userId)],
 );
+
+// Parcela de uma compra parcelada lançada em outro mês (ex.: a última parcela
+// adiantada para a fatura anterior). Guarda o deslocamento em meses em relação
+// ao mês original da parcela, para acompanhar mudanças no mês da 1ª parcela.
+export const compraParcelaAjuste = mysqlTable(
+  "compra_parcela_ajuste",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    compraId: int("compra_id")
+      .notNull()
+      .references(() => compraParcelada.id, { onDelete: "cascade" }),
+    parcela: smallint("parcela").notNull(),
+    deslocamento: smallint("deslocamento").notNull(),
+  },
+  (t) => [
+    uniqueIndex("compra_parcela_ajuste_uq").on(t.compraId, t.parcela),
+  ],
+);

@@ -29,7 +29,7 @@ import {
   excluirCompraParcelada,
   salvarCompraParcelada,
 } from "@/lib/parceladas/actions";
-import { situacaoNoMes, ultimaParcela } from "@/lib/parceladas/calculo";
+import { resumoNoMes } from "@/lib/parceladas/calculo";
 import { MAX_PARCELAS, type CompraParcelada } from "@/lib/parceladas/tipos";
 import { MESES } from "@/lib/planejamento/tipos";
 
@@ -152,14 +152,22 @@ function Formulario({
 
   let resumo = "Mês da fatura em que cai a 1ª parcela.";
   if (qtdOk) {
-    const { restantes } = situacaoNoMes(primeira, qtd, mesAtual);
-    resumo = `Última parcela em ${formatarCompetencia(ultimaParcela(primeira, qtd))}.`;
+    const { restantes, fim, parcelas } = resumoNoMes(
+      primeira,
+      qtd,
+      c?.ajustes ?? {},
+      mesAtual,
+    );
+    const movidas = parcelas.filter((p) => p.deslocamento).length;
+    resumo = `Última parcela em ${formatarCompetencia(fim)}.`;
     if (valor)
       resumo += ` Total da compra: ${formatarBRL(valor * qtd)}${
         restantes > 0 && restantes < qtd
           ? `; faltam ${restantes} (${formatarBRL(valor * restantes)})`
           : ""
       }.`;
+    if (movidas)
+      resumo += ` ${movidas} ${movidas === 1 ? "parcela movida" : "parcelas movidas"} de mês acompanham a mudança.`;
   }
 
   return (
