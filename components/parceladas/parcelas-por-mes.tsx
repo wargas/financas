@@ -57,6 +57,7 @@ const config = {
 const MAX_NO_TOOLTIP = 6;
 
 type ItemMes = {
+  compraId: number;
   descricao: string;
   numero: number;
   quantidade: number;
@@ -94,6 +95,7 @@ export function ParcelasPorMes({
       if (p.mes < mesAtual) continue;
       const lista = porMes.get(p.mes) ?? [];
       lista.push({
+        compraId: c.id,
         descricao: c.descricao,
         numero: p.numero,
         quantidade: c.quantidade,
@@ -203,7 +205,7 @@ export function ParcelasPorMes({
                       {linhaLegenda("total", "Parcelas do mês", p.total)}
                       {visiveis.map((i) => (
                         <div
-                          key={`${i.descricao}:${i.numero}`}
+                          key={`${i.compraId}:${i.numero}`}
                           className="flex justify-between gap-4 pl-4 tabular-nums"
                         >
                           <span className="max-w-44 truncate text-muted-foreground">
