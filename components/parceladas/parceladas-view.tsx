@@ -5,6 +5,7 @@ import {
   CreditCard,
   EllipsisVertical,
   Layers,
+  CircleCheck,
   ListOrdered,
   Pencil,
   Plus,
@@ -47,7 +48,10 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { OpcaoCartao } from "@/lib/assinaturas/tipos";
 import { formatarCompetencia, nomeMes, lerMes } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
-import { excluirCompraParcelada } from "@/lib/parceladas/actions";
+import {
+  excluirCompraParcelada,
+  marcarParcelaPaga,
+} from "@/lib/parceladas/actions";
 import {
   resumoNoMes,
   rotuloParcelas,
@@ -117,7 +121,13 @@ export function ParceladasView({
     .filter((c) => cartaoAtivo === TODOS_CARTOES || c.cartao.id === cartaoAtivo)
     .map((c) => ({
       c,
-      ...resumoNoMes(c.primeiraParcela, c.quantidade, c.ajustes, mesAtual),
+      ...resumoNoMes(
+        c.primeiraParcela,
+        c.quantidade,
+        c.ajustes,
+        mesAtual,
+        c.marcadas,
+      ),
     }))
     .sort(
       (x, y) =>
@@ -151,6 +161,24 @@ export function ParceladasView({
       const r = await excluirCompraParcelada(c.id);
       if (!r.ok) return void toast.error(r.erro);
       toast.success("Compra excluída");
+    });
+  }
+
+  function pagarDoMes(c: CompraParcelada, noMes: number[]) {
+    startTransition(async () => {
+      for (const parcela of noMes) {
+        const r = await marcarParcelaPaga({
+          compraId: c.id,
+          parcela,
+          paga: true,
+        });
+        if (!r.ok) return void toast.error(r.erro);
+      }
+      toast.success(
+        noMes.length === 1
+          ? `Parcela ${rotuloParcelas(noMes, 0, c.quantidade)} de ${c.descricao} marcada como paga`
+          : `Parcelas ${rotuloParcelas(noMes, 0, c.quantidade)} de ${c.descricao} marcadas como pagas`,
+      );
     });
   }
 
@@ -222,12 +250,12 @@ export function ParceladasView({
             [
               `Parcelas de ${nomeMes(lerMes(mesAtual)).split(" ")[0].toLowerCase()}`,
               formatarBRL(totalMes),
-              `${qtdMes} ${qtdMes === 1 ? "parcela" : "parcelas"} na fatura deste mês`,
+              `${qtdMes} ${qtdMes === 1 ? "parcela" : "parcelas"} a pagar na fatura deste mês`,
             ],
             [
               "Restante a pagar",
               formatarBRL(restante),
-              "Inclui as parcelas deste mês",
+              "Inclui as parcelas deste mês ainda não pagas",
             ],
             [
               "Em andamento",
@@ -283,7 +311,7 @@ export function ParceladasView({
                   <TableHead className="hidden sm:table-cell">
                     Parcela
                   </TableHead>
-                  <TableHead className="hidden md:table-cell">
+                  <TableHead className="hidden xl:table-cell">
                     Período
                   </TableHead>
                   <TableHead className="text-right">Valor</TableHead>
@@ -340,7 +368,7 @@ export function ParceladasView({
                               {c.cartao.nome}
                             </span>
                             {movidas > 0 && (
-                              <span className="shrink-0">
+                              <span className="truncate">
                                 · {movidas}{" "}
                                 {movidas === 1
                                   ? "parcela em outro mês"
@@ -348,7 +376,7 @@ export function ParceladasView({
                               </span>
                             )}
                           </div>
-                          <div className="text-xs text-muted-foreground tabular-nums md:hidden">
+                          <div className="text-xs text-muted-foreground tabular-nums xl:hidden">
                             {periodo}
                           </div>
                           {/* No celular a coluna da parcela some: a situação vem aqui. */}
@@ -358,8 +386,8 @@ export function ParceladasView({
                         </TableCell>
                         <TableCell className="hidden whitespace-nowrap tabular-nums sm:table-cell">
                           {situacao.tipo === "em_andamento" ? (
-                            <div className="grid w-20 gap-1">
-                              <span>
+                            <div className="grid w-20 gap-1 lg:w-32">
+                              <span className="whitespace-normal">
                                 {rotuloParcelas(noMes, pagas, c.quantidade)}
                               </span>
                               <div
@@ -388,7 +416,7 @@ export function ParceladasView({
                             <span>{c.quantidade}x · paga</span>
                           )}
                         </TableCell>
-                        <TableCell className="hidden whitespace-nowrap tabular-nums md:table-cell">
+                        <TableCell className="hidden whitespace-nowrap tabular-nums xl:table-cell">
                           {periodo}
                         </TableCell>
                         <TableCell className="text-right whitespace-nowrap tabular-nums">
@@ -435,6 +463,16 @@ export function ParceladasView({
                                 Editar
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
+                              {noMes.length > 0 && (
+                                <DropdownMenuItem
+                                  onClick={() => pagarDoMes(c, noMes)}
+                                >
+                                  <CircleCheck />
+                                  {noMes.length === 1
+                                    ? "Marcar parcela do mês como paga"
+                                    : "Marcar parcelas do mês como pagas"}
+                                </DropdownMenuItem>
+                              )}
                               <DropdownMenuItem
                                 onClick={() => setParcelasDe(c.id)}
                               >
@@ -460,9 +498,9 @@ export function ParceladasView({
               {lista.length > 0 && filtro !== "finalizadas" && (
                 <TableFooter>
                   <TableRow>
-                    <TableCell>Total deste mês</TableCell>
+                    <TableCell>A pagar este mês</TableCell>
                     <TableCell className="hidden sm:table-cell" />
-                    <TableCell className="hidden md:table-cell" />
+                    <TableCell className="hidden xl:table-cell" />
                     <TableCell className="text-right tabular-nums">
                       {formatarBRL(
                         lista.reduce(

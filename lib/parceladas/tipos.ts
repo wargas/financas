@@ -10,11 +10,13 @@ export type CompraParcelada = {
   cartao: { id: string; nome: string };
   /** Parcelas fora do mês original: nº da parcela → meses de deslocamento. */
   ajustes: Record<number, number>;
+  /** Parcelas marcadas como pagas (as de meses anteriores já contam como pagas). */
+  marcadas: number[];
 };
 
 export type CompraParceladaEntrada = Omit<
   CompraParcelada,
-  "id" | "cartao" | "ajustes"
+  "id" | "cartao" | "ajustes" | "marcadas"
 > & {
   id?: number;
   /** Id do cartão no Despezzas. */

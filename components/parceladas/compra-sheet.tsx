@@ -157,6 +157,8 @@ function Formulario({
       qtd,
       c?.ajustes ?? {},
       mesAtual,
+      // Marcas de parcelas que deixariam de existir não contam.
+      (c?.marcadas ?? []).filter((n) => n <= qtd),
     );
     const movidas = parcelas.filter((p) => p.deslocamento).length;
     resumo = `Última parcela em ${formatarCompetencia(fim)}.`;

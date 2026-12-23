@@ -45,3 +45,15 @@ export async function restaurarParcela(input: {
     refresh();
   });
 }
+
+export async function marcarParcelaPaga(input: {
+  compraId: number;
+  parcela: number;
+  paga: boolean;
+}) {
+  return executar(async () => {
+    const user = await requireUser();
+    await servico.marcarParcelaPaga(user.id, input);
+    refresh();
+  });
+}

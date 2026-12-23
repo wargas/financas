@@ -92,7 +92,8 @@ export function ParcelasPorMes({
   const porMes = new Map<string, ItemMes[]>();
   for (const { c, parcelas } of compras)
     for (const p of parcelas) {
-      if (p.mes < mesAtual) continue;
+      // Só o que falta pagar: parcelas passadas ou marcadas como pagas saem.
+      if (p.mes < mesAtual || p.marcada) continue;
       const lista = porMes.get(p.mes) ?? [];
       lista.push({
         compraId: c.id,
@@ -157,8 +158,8 @@ export function ParcelasPorMes({
         <CardTitle>Parcelas por mês</CardTitle>
         <CardDescription>
           {pontos.length
-            ? `Parcelas na fatura de cada mês e o restante a pagar a partir dele, de ${formatarCompetencia(mesAtual)} a ${formatarCompetencia(ultimo!)}.`
-            : "Nenhuma parcela deste mês em diante."}
+            ? `Parcelas a pagar na fatura de cada mês e o restante a partir dele, de ${formatarCompetencia(mesAtual)} a ${formatarCompetencia(ultimo!)}.`
+            : "Nenhuma parcela a pagar deste mês em diante."}
         </CardDescription>
       </CardHeader>
       {pontos.length > 0 && (

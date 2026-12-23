@@ -534,3 +534,19 @@ export const compraParcelaAjuste = mysqlTable(
     uniqueIndex("compra_parcela_ajuste_uq").on(t.compraId, t.parcela),
   ],
 );
+
+// Parcela de uma compra parcelada marcada como paga antes do mês dela passar
+// (ex.: a fatura do mês já foi paga, ou parcelas antecipadas). Parcelas de
+// meses anteriores contam como pagas sem precisar marcar.
+export const compraParcelaPaga = mysqlTable(
+  "compra_parcela_paga",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    compraId: int("compra_id")
+      .notNull()
+      .references(() => compraParcelada.id, { onDelete: "cascade" }),
+    parcela: smallint("parcela").notNull(),
+    createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("compra_parcela_paga_uq").on(t.compraId, t.parcela)],
+);

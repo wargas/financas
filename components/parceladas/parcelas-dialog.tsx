@@ -1,7 +1,13 @@
 "use client";
 
 import { useTransition } from "react";
-import { ChevronLeft, ChevronRight, Undo2 } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  CircleCheck,
+  Undo2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,12 +25,19 @@ import {
   lerMes,
 } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
-import { moverParcela, restaurarParcela } from "@/lib/parceladas/actions";
+import {
+  marcarParcelaPaga,
+  moverParcela,
+  restaurarParcela,
+} from "@/lib/parceladas/actions";
 import { parcelasDa } from "@/lib/parceladas/calculo";
 import { MAX_DESLOCAMENTO, type CompraParcelada } from "@/lib/parceladas/tipos";
 import { cn } from "@/lib/utils";
 
-/** Lista as parcelas da compra e permite levar cada uma para outro mês. */
+/**
+ * Lista as parcelas da compra: permite levar cada uma para outro mês e marcar
+ * como paga.
+ */
 export function ParcelasDialog({
   compra,
   hoje,
@@ -47,7 +60,12 @@ export function ParcelasDialog({
 function Lista({ compra: c, hoje }: { compra: CompraParcelada; hoje: string }) {
   const [pendente, startTransition] = useTransition();
   const mesAtual = hoje.slice(0, 7);
-  const parcelas = parcelasDa(c.primeiraParcela, c.quantidade, c.ajustes);
+  const parcelas = parcelasDa(
+    c.primeiraParcela,
+    c.quantidade,
+    c.ajustes,
+    c.marcadas,
+  );
   const movidas = parcelas.filter((p) => p.deslocamento).length;
   const original = (n: number) =>
     chaveMes(deslocarMes(lerMes(c.primeiraParcela), n - 1));
@@ -58,6 +76,20 @@ function Lista({ compra: c, hoje }: { compra: CompraParcelada; hoje: string }) {
       if (!r.ok) return void toast.error(r.erro);
       toast.success(
         `Parcela ${numero}/${c.quantidade} na fatura de ${formatarCompetencia(destino)}`,
+      );
+    });
+  }
+
+  function marcar(numero: number, paga: boolean) {
+    startTransition(async () => {
+      const r = await marcarParcelaPaga({
+        compraId: c.id,
+        parcela: numero,
+        paga,
+      });
+      if (!r.ok) return void toast.error(r.erro);
+      toast.success(
+        `Parcela ${numero}/${c.quantidade} ${paga ? "marcada como paga" : "desmarcada"}`,
       );
     });
   }
@@ -79,7 +111,8 @@ function Lista({ compra: c, hoje }: { compra: CompraParcelada; hoje: string }) {
         <DialogDescription>
           {c.quantidade}x de {formatarBRL(c.valorParcela)} no {c.cartao.nome}.
           Use as setas para levar uma parcela à fatura do mês anterior ou do
-          seguinte.
+          seguinte, e o círculo para marcar como paga (as de meses anteriores já
+          contam como pagas).
           {movidas > 0 &&
             ` ${movidas} ${movidas === 1 ? "parcela está" : "parcelas estão"} fora do mês original.`}
         </DialogDescription>
@@ -91,12 +124,13 @@ function Lista({ compra: c, hoje }: { compra: CompraParcelada; hoje: string }) {
         {parcelas.map((p) => {
           const anterior = chaveMes(deslocarMes(lerMes(p.mes), -1));
           const seguinte = chaveMes(deslocarMes(lerMes(p.mes), 1));
+          const passada = p.mes < mesAtual;
           return (
             <li
               key={p.numero}
               className={cn(
                 "flex items-center gap-2 py-2 text-sm",
-                p.mes < mesAtual && "text-muted-foreground",
+                (passada || p.marcada) && "text-muted-foreground",
               )}
             >
               <span className="w-14 shrink-0 tabular-nums">
@@ -111,6 +145,11 @@ function Lista({ compra: c, hoje }: { compra: CompraParcelada; hoje: string }) {
                     este mês
                   </Badge>
                 )}
+                {(passada || p.marcada) && (
+                  <Badge variant="outline" className="ml-2">
+                    paga
+                  </Badge>
+                )}
                 {p.deslocamento !== 0 && (
                   <span className="block text-xs text-muted-foreground">
                     Original: {formatarCompetencia(original(p.numero))}
@@ -118,6 +157,25 @@ function Lista({ compra: c, hoje }: { compra: CompraParcelada; hoje: string }) {
                 )}
               </span>
               <div className="flex shrink-0 items-center gap-1">
+                {!passada && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title={
+                      p.marcada ? "Desmarcar como paga" : "Marcar como paga"
+                    }
+                    aria-label={`Parcela ${p.numero} paga`}
+                    aria-pressed={p.marcada}
+                    disabled={pendente}
+                    onClick={() => marcar(p.numero, !p.marcada)}
+                  >
+                    {p.marcada ? (
+                      <CircleCheck className="text-primary" />
+                    ) : (
+                      <Circle className="text-muted-foreground" />
+                    )}
+                  </Button>
+                )}
                 {p.deslocamento !== 0 && (
                   <Button
                     variant="ghost"

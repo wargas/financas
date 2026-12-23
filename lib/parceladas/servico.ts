@@ -5,7 +5,11 @@ import { z } from "zod";
 import { cartaoEscolhido } from "@/lib/assinaturas/servico";
 import { mesValido } from "@/lib/datas";
 import { db } from "@/lib/db";
-import { compraParcelaAjuste, compraParcelada } from "@/lib/db/schema";
+import {
+  compraParcelaAjuste,
+  compraParcelaPaga,
+  compraParcelada,
+} from "@/lib/db/schema";
 import { ErroDeUsuario } from "@/lib/resultado";
 import {
   MAX_DESLOCAMENTO,
@@ -62,13 +66,21 @@ export async function salvarCompraParcelada(
         cartaoNome: cartao.cartaoNome!,
       })
       .where(onde(input.id));
-    // Com menos parcelas, os ajustes das que deixaram de existir saem.
+    // Com menos parcelas, ajustes e marcas das que deixaram de existir saem.
     await db
       .delete(compraParcelaAjuste)
       .where(
         and(
           eq(compraParcelaAjuste.compraId, input.id),
           gt(compraParcelaAjuste.parcela, d.quantidade),
+        ),
+      );
+    await db
+      .delete(compraParcelaPaga)
+      .where(
+        and(
+          eq(compraParcelaPaga.compraId, input.id),
+          gt(compraParcelaPaga.parcela, d.quantidade),
         ),
       );
   } else {
@@ -112,6 +124,14 @@ async function parcelaDoUsuario(
   if (!compra) throw new ErroDeUsuario("Compra parcelada não encontrada");
   if (d.parcela > compra.quantidade)
     throw new ErroDeUsuario("Parcela não encontrada");
+  return d;
+}
+
+async function ajusteDaParcela(
+  userId: string,
+  input: { compraId: number; parcela: number },
+) {
+  const d = await parcelaDoUsuario(userId, input);
   return and(
     eq(compraParcelaAjuste.compraId, d.compraId),
     eq(compraParcelaAjuste.parcela, d.parcela),
@@ -127,7 +147,7 @@ export async function moverParcela(
   input: { compraId: number; parcela: number; meses: number },
 ) {
   const meses = z.union([z.literal(-1), z.literal(1)]).parse(input.meses);
-  const onde = await parcelaDoUsuario(userId, input);
+  const onde = await ajusteDaParcela(userId, input);
   const [atual] = await db
     .select({ deslocamento: compraParcelaAjuste.deslocamento })
     .from(compraParcelaAjuste)
@@ -159,5 +179,28 @@ export async function restaurarParcela(
 ) {
   await db
     .delete(compraParcelaAjuste)
-    .where(await parcelaDoUsuario(userId, input));
+    .where(await ajusteDaParcela(userId, input));
+}
+
+/** Marca (ou desmarca) a parcela como paga. */
+export async function marcarParcelaPaga(
+  userId: string,
+  input: { compraId: number; parcela: number; paga: boolean },
+) {
+  const paga = z.boolean().parse(input.paga);
+  const d = await parcelaDoUsuario(userId, input);
+  if (paga)
+    await db
+      .insert(compraParcelaPaga)
+      .values({ compraId: d.compraId, parcela: d.parcela })
+      .onDuplicateKeyUpdate({ set: { parcela: d.parcela } });
+  else
+    await db
+      .delete(compraParcelaPaga)
+      .where(
+        and(
+          eq(compraParcelaPaga.compraId, d.compraId),
+          eq(compraParcelaPaga.parcela, d.parcela),
+        ),
+      );
 }
