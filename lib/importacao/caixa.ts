@@ -1,0 +1,352 @@
+import "server-only";
+
+import { and, eq, gte, inArray, isNull, like, lte, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { caixaMovimento, despezzasSemEfeito } from "@/lib/db/schema";
+import { buscarTransacoes, mensagemErroDespezzas } from "@/lib/despezzas";
+import {
+  competenciaDe,
+  deslocamentoCompetencia,
+  somarDiasISO,
+} from "@/lib/datas";
+import { ErroDeUsuario } from "@/lib/resultado";
+import {
+  chaveCaixaFatura,
+  chaveCaixaSemEfeito,
+  chavesJaImportadas,
+  origemCaixa,
+  origemCaixaVinculada,
+  situacoesNoCaixa,
+} from "./chaves";
+import { montarItens } from "./despezzas";
+import {
+  daOrigem,
+  JANELA_CONCILIACAO,
+  type ConsultaImportacao,
+  type ItemCaixa,
+} from "./tipos";
+
+/** Só chaves de transações do Despezzas (ver `chaveExterna`): nada de outras origens do caixa. */
+const chaveDespezzas = z
+  .string()
+  .max(120)
+  .regex(/^despezzas:[^:\s]+:\d{4}-\d{2}-\d{2}$/, "Lançamento inválido");
+
+const diasEntre = (de: string, ate: string) =>
+  Math.round(
+    (Date.parse(`${ate}T00:00:00Z`) - Date.parse(`${de}T00:00:00Z`)) /
+      86_400_000,
+  );
+
+type Movimento = {
+  data: string;
+  tipo: "entrada" | "saida";
+  valorCentavos: number;
+};
+type Candidato = Movimento & {
+  id: number;
+  descricao: string;
+  origem: string | null;
+};
+
+/**
+ * Movimentações do caixa ainda sem vínculo (lançadas à mão, vindas de um
+ * lançamento ou faturas exportadas) que podem ser estes movimentos: mesmo tipo e
+ * valor, com data a até JANELA_CONCILIACAO dias.
+ */
+async function candidatosNoCaixa(userId: string, movimentos: Movimento[]) {
+  if (!movimentos.length) return [];
+  const datas = movimentos.map((m) => m.data).sort();
+  return db
+    .select({
+      id: caixaMovimento.id,
+      data: caixaMovimento.data,
+      descricao: caixaMovimento.descricao,
+      tipo: caixaMovimento.tipo,
+      valorCentavos: caixaMovimento.valorCentavos,
+      origem: caixaMovimento.origem,
+    })
+    .from(caixaMovimento)
+    .where(
+      and(
+        eq(caixaMovimento.userId, userId),
+        gte(caixaMovimento.data, somarDiasISO(datas[0], -JANELA_CONCILIACAO)),
+        lte(
+          caixaMovimento.data,
+          somarDiasISO(datas.at(-1)!, JANELA_CONCILIACAO),
+        ),
+        inArray(caixaMovimento.valorCentavos, [
+          ...new Set(movimentos.map((m) => m.valorCentavos)),
+        ]),
+        or(
+          isNull(caixaMovimento.origem),
+          like(caixaMovimento.origem, "fatura:%"),
+        ),
+      ),
+    );
+}
+
+/** A mais próxima na data entre as que batem, fora as já usadas. */
+function parDe(m: Movimento, candidatos: Candidato[], usados: Set<number>) {
+  return candidatos
+    .filter(
+      (c) =>
+        !usados.has(c.id) &&
+        c.tipo === m.tipo &&
+        c.valorCentavos === m.valorCentavos &&
+        Math.abs(diasEntre(m.data, c.data)) <= JANELA_CONCILIACAO,
+    )
+    .sort(
+      (a, b) =>
+        Math.abs(diasEntre(m.data, a.data)) -
+        Math.abs(diasEntre(m.data, b.data)),
+    )[0];
+}
+
+const movimentoDe = (i: {
+  data: string;
+  tipo: string;
+  valor: number;
+}): Movimento => ({
+  data: i.data,
+  tipo: i.tipo === "receita" ? "entrada" : "saida",
+  valorCentavos: Math.round(i.valor * 100),
+});
+
+async function itensDoDespezzas(userId: string, consulta: ConsultaImportacao) {
+  return buscarTransacoes(userId, consulta)
+    .then((t) =>
+      montarItens(
+        userId,
+        t.filter((x) => daOrigem(x, consulta.tipoOrigem)),
+      ),
+    )
+    .catch((e) => {
+      // Sem credenciais segue como está: a tela mostra o aviso próprio.
+      throw e instanceof ErroDeUsuario
+        ? e
+        : new ErroDeUsuario(mensagemErroDespezzas(e));
+    });
+}
+
+/** Transações do Despezzas no período, cruzadas com o fluxo de caixa. */
+export async function itensParaCaixa(
+  userId: string,
+  consulta: ConsultaImportacao,
+): Promise<ItemCaixa[]> {
+  const itens = await itensDoDespezzas(userId, consulta);
+  if (!itens.length) return [];
+  const chaves = itens.map((i) => i.chave);
+  const [situacoes, lancados] = await Promise.all([
+    situacoesNoCaixa(userId, chaves),
+    chavesJaImportadas(userId, chaves),
+  ]);
+  const soltos = itens.filter((i) => !situacoes.has(i.chave));
+  const candidatos = await candidatosNoCaixa(userId, soltos.map(movimentoDe));
+  const usados = new Set<number>();
+  // Na ordem da data, como na hora de lançar.
+  const parecidas = new Map<string, ItemCaixa["parecida"]>();
+  for (const i of [...soltos].sort((a, b) => a.data.localeCompare(b.data))) {
+    const par = parDe(movimentoDe(i), candidatos, usados);
+    if (!par) continue;
+    usados.add(par.id);
+    parecidas.set(i.chave, {
+      descricao: par.descricao,
+      data: par.data,
+      fatura: !!par.origem,
+    });
+  }
+  return itens.map((i) => ({
+    chave: i.chave,
+    titulo: i.titulo,
+    descricao: i.descricao,
+    data: i.data,
+    valor: i.valor,
+    tipo: i.tipo,
+    origem: i.origem,
+    cartao: i.formaPagamento === "cartao",
+    natureza: i.natureza,
+    parcela: i.parcela,
+    situacao: situacoes.get(i.chave) ?? null,
+    lancamento: lancados.has(i.chave),
+    parecida: parecidas.get(i.chave) ?? null,
+  }));
+}
+
+export const entradaNoCaixa = z.object({
+  itens: z
+    .array(
+      z.object({
+        chave: chaveDespezzas,
+        competencia: z
+          .string()
+          .regex(/^\d{4}-\d{2}$/)
+          .optional(), // padrão: mês da data
+      }),
+    )
+    .min(1, "Selecione ao menos um lançamento")
+    .max(500),
+});
+
+/**
+ * Lança as transações escolhidas no fluxo de caixa, sem lançamento (despesa ou
+ * receita). O que já está no caixa não é repetido: uma movimentação sem vínculo
+ * do mesmo tipo e valor, com data próxima, é vinculada; uma fatura exportada
+ * pela página de cartões nas mesmas condições já é este pagamento.
+ */
+export async function lancarNoCaixa(
+  userId: string,
+  consulta: ConsultaImportacao,
+  input: z.input<typeof entradaNoCaixa>,
+) {
+  const { itens } = entradaNoCaixa.parse(input);
+  // Os dados vêm de novo do Despezzas: o cliente só diz quais e a competência.
+  const porChave = new Map(
+    (await itensDoDespezzas(userId, consulta)).map((i) => [i.chave, i]),
+  );
+  const situacoes = await situacoesNoCaixa(
+    userId,
+    itens.map((i) => i.chave),
+  );
+  const movimentos = [
+    ...new Map(itens.map((i) => [i.chave, i])).values(),
+  ].flatMap(({ chave, competencia }) => {
+    const item = porChave.get(chave);
+    if (!item)
+      throw new ErroDeUsuario(
+        "Um dos lançamentos não existe mais no Despezzas. Busque de novo.",
+      );
+    if (situacoes.has(chave)) return [];
+    if (
+      competencia &&
+      Math.abs(deslocamentoCompetencia(item.data, competencia)) > 12
+    )
+      throw new ErroDeUsuario(
+        `"${item.titulo}": a competência deve estar a no máximo 12 meses da data.`,
+      );
+    return [
+      {
+        chave,
+        descricao: item.titulo.slice(0, 200),
+        competencia: `${competencia ?? competenciaDe(item.data)}-01`,
+        ...movimentoDe(item),
+      },
+    ];
+  });
+
+  const candidatos = await candidatosNoCaixa(userId, movimentos);
+  const usados = new Set<number>();
+  const novos: (typeof caixaMovimento.$inferInsert)[] = [];
+  const vincular: { id: number; chave: string }[] = [];
+  const faturas: string[] = [];
+  for (const { chave, ...m } of [...movimentos].sort((a, b) =>
+    a.data.localeCompare(b.data),
+  )) {
+    const par = parDe(m, candidatos, usados);
+    if (!par) {
+      novos.push({ userId, ...m, origem: origemCaixa(chave) });
+      continue;
+    }
+    usados.add(par.id);
+    if (par.origem) faturas.push(chave);
+    else vincular.push({ id: par.id, chave });
+  }
+
+  await db.transaction(async (tx) => {
+    if (novos.length)
+      await tx
+        .insert(caixaMovimento)
+        .values(novos)
+        .onDuplicateKeyUpdate({ set: { id: sql`id` } });
+    for (const v of vincular)
+      await tx
+        .update(caixaMovimento)
+        .set({ origem: origemCaixaVinculada(v.chave) })
+        .where(
+          and(eq(caixaMovimento.id, v.id), eq(caixaMovimento.userId, userId)),
+        );
+    if (faturas.length)
+      await tx
+        .insert(despezzasSemEfeito)
+        .values(faturas.map((c) => ({ userId, chave: chaveCaixaFatura(c) })))
+        .onDuplicateKeyUpdate({ set: { chave: sql`chave` } });
+  });
+  return {
+    adicionados: novos.length,
+    vinculados: vincular.length,
+    faturas: faturas.length,
+    jaEstavam: itens.length - movimentos.length,
+    mes:
+      movimentos
+        .map((m) => m.data)
+        .sort()[0]
+        ?.slice(0, 7) ?? null,
+  };
+}
+
+const listaDeChaves = z
+  .array(chaveDespezzas)
+  .min(1, "Selecione ao menos um lançamento")
+  .max(1000);
+
+/** Marca (ou desmarca) as transações como "sem efeito" no caixa. */
+export async function semEfeitoNoCaixa(
+  userId: string,
+  chaves: string[],
+  semEfeito: boolean,
+) {
+  const lista = [...new Set(listaDeChaves.parse(chaves))];
+  if (semEfeito)
+    await db
+      .insert(despezzasSemEfeito)
+      .values(lista.map((c) => ({ userId, chave: chaveCaixaSemEfeito(c) })))
+      .onDuplicateKeyUpdate({ set: { chave: sql`chave` } });
+  else
+    await db
+      .delete(despezzasSemEfeito)
+      .where(
+        and(
+          eq(despezzasSemEfeito.userId, userId),
+          inArray(despezzasSemEfeito.chave, lista.map(chaveCaixaSemEfeito)),
+        ),
+      );
+}
+
+/**
+ * Desfaz a conciliação no caixa: apaga a movimentação criada por ela, solta o
+ * vínculo (sem apagar) da que já estava lá e esquece a fatura e o "sem efeito".
+ */
+export async function desfazerNoCaixa(userId: string, chaves: string[]) {
+  const lista = [...new Set(listaDeChaves.parse(chaves))];
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(caixaMovimento)
+      .where(
+        and(
+          eq(caixaMovimento.userId, userId),
+          inArray(caixaMovimento.origem, lista.map(origemCaixa)),
+        ),
+      );
+    await tx
+      .update(caixaMovimento)
+      .set({ origem: null })
+      .where(
+        and(
+          eq(caixaMovimento.userId, userId),
+          inArray(caixaMovimento.origem, lista.map(origemCaixaVinculada)),
+        ),
+      );
+    await tx
+      .delete(despezzasSemEfeito)
+      .where(
+        and(
+          eq(despezzasSemEfeito.userId, userId),
+          inArray(despezzasSemEfeito.chave, [
+            ...lista.map(chaveCaixaFatura),
+            ...lista.map(chaveCaixaSemEfeito),
+          ]),
+        ),
+      );
+  });
+}

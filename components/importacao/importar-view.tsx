@@ -125,10 +125,13 @@ export function ImportarView({
   consulta,
   itens,
   categorias,
+  onImportado,
 }: {
   consulta: ConsultaImportacao;
   itens: ItemImportacao[];
   categorias: OpcaoCategoria[];
+  /** Depois de importar: busca de novo, para a lista mostrar o que entrou. */
+  onImportado?: () => void;
 }) {
   const grid = useRef<AgGridReact<Linha>>(null);
   const parcelasOcultas = useMemo(() => itens.filter(parcelaSeguinte).length, [itens]);
@@ -481,6 +484,7 @@ export function ImportarView({
         })),
       });
       if (!r.ok) return void toast.error(r.erro);
+      onImportado?.();
       const { importados, caixa } = r.dados;
       if (!caixa) return void toast.success(`${importados} lançamento(s) importado(s).`);
       const repetidos = caixa.jaExistiam
@@ -519,7 +523,7 @@ export function ImportarView({
   })();
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-muted-foreground">
           {resumo.total} lançamento(s) {consulta.busca ? `com “${consulta.busca}”` : ""} no Despezzas ·{" "}
@@ -594,7 +598,7 @@ export function ImportarView({
       </div>
       <DataGrid<Linha>
         ref={grid}
-        className="h-[calc(100svh-12rem)] min-h-80"
+        className="min-h-80 flex-1"
         rowData={visiveis}
         columnDefs={colunas}
         getRowId={(p) => p.data.chave}

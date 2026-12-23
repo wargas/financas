@@ -10,7 +10,6 @@ import {
   CalendarRange,
   ChartColumn,
   CreditCard,
-  Download,
   HandCoins,
   Landmark,
   LayoutDashboard,
@@ -38,7 +37,6 @@ import { formatarBRL } from "@/lib/format";
 
 const itens = [
   { href: "/", titulo: "Dashboard", icone: LayoutDashboard },
-  { href: "/lancamentos", titulo: "Lançamentos", icone: ArrowLeftRight },
   { href: "/caixa", titulo: "Fluxo de caixa", icone: Landmark },
   { href: "/contas", titulo: "Contas", icone: Building2 },
   { href: "/faturas", titulo: "Cartões", icone: CreditCard },
@@ -62,7 +60,7 @@ export function AppSidebar({
   pendentes,
 }: {
   footer?: React.ReactNode;
-  /** Lançamentos do Despezzas ainda não importados: viram aviso no item Importar. */
+  /** Lançamentos do Despezzas ainda não importados: viram aviso no item Lançamentos. */
   pendentes?: Pendencias;
 }) {
   const pathname = usePathname();
@@ -98,7 +96,7 @@ export function AppSidebar({
           <SidebarGroup>
             <SidebarGroupContent>
               <SidebarMenu>
-                {itens.map((item) => (
+                {itens.slice(0, 1).map((item) => (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton
                       isActive={ativo(item.href)}
@@ -112,16 +110,28 @@ export function AppSidebar({
                 ))}
                 {pendentes ? (
                   <Suspense
-                    fallback={<ItemImportar ativo={ativo("/importar")} />}
+                    fallback={<ItemLancamentos ativo={ativo("/lancamentos")} />}
                   >
-                    <ItemImportarComAviso
+                    <ItemLancamentosComAviso
                       pendentes={pendentes}
-                      ativo={ativo("/importar")}
+                      ativo={ativo("/lancamentos")}
                     />
                   </Suspense>
                 ) : (
-                  <ItemImportar ativo={ativo("/importar")} />
+                  <ItemLancamentos ativo={ativo("/lancamentos")} />
                 )}
+                {itens.slice(1).map((item) => (
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton
+                      isActive={ativo(item.href)}
+                      tooltip={item.titulo}
+                      render={<Link href={item.href} />}
+                    >
+                      <item.icone />
+                      <span>{item.titulo}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
@@ -133,9 +143,14 @@ export function AppSidebar({
   );
 }
 
-function ItemImportar({
+/** Link que abre a conciliação com o Despezzas nos lançamentos, no período dos pendentes. */
+const linkConciliar = (d: PendentesImportacao) =>
+  `/lancamentos?conciliar=${d.de}_${d.ate}`;
+
+/** Item Lançamentos; com pendentes no Despezzas, o número deles e o link abre a conciliação. */
+function ItemLancamentos({
   ativo,
-  href = "/importar",
+  href = "/lancamentos",
   qtd = 0,
 }: {
   ativo: boolean;
@@ -147,11 +162,11 @@ function ItemImportar({
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={ativo}
-        tooltip={qtd ? `Importar · ${rotulo}` : "Importar"}
+        tooltip={qtd ? `Lançamentos · ${rotulo} no Despezzas` : "Lançamentos"}
         render={<Link href={href} />}
       >
-        <Download />
-        <span>Importar</span>
+        <ArrowLeftRight />
+        <span>Lançamentos</span>
         {qtd > 0 && <span className="sr-only">, {rotulo} no Despezzas</span>}
       </SidebarMenuButton>
       {qtd > 0 && (
@@ -170,8 +185,8 @@ function ItemImportar({
   );
 }
 
-/** Item Importar com o número de pendentes. */
-function ItemImportarComAviso({
+/** Item Lançamentos com o número de pendentes. */
+function ItemLancamentosComAviso({
   pendentes,
   ativo,
 }: {
@@ -180,11 +195,8 @@ function ItemImportarComAviso({
 }) {
   const dados = use(pendentes);
   const itens = dados?.itens ?? [];
-  const href =
-    dados && itens.length
-      ? `/importar?de=${dados.de}&ate=${dados.ate}`
-      : "/importar";
-  return <ItemImportar ativo={ativo} href={href} qtd={itens.length} />;
+  const href = dados && itens.length ? linkConciliar(dados) : "/lancamentos";
+  return <ItemLancamentos ativo={ativo} href={href} qtd={itens.length} />;
 }
 
 /**
@@ -194,7 +206,6 @@ function ItemImportarComAviso({
 function ToastPendentes({ pendentes }: { pendentes: Pendencias }) {
   const dados = use(pendentes);
   const router = useRouter();
-  const pathname = usePathname();
 
   useEffect(() => {
     if (!dados) return;
@@ -207,7 +218,7 @@ function ToastPendentes({ pendentes }: { pendentes: Pendencias }) {
     const novos = dados.itens.filter((i) => !conhecidos.has(i.chave));
     // Guarda só os pendentes de agora: o que foi importado sai da lista.
     localStorage.setItem(CHAVE_AVISADOS, JSON.stringify(atuais));
-    if (!novos.length || pathname.startsWith("/importar")) return;
+    if (!novos.length) return;
     const n = novos.length;
     toast(
       n === 1
@@ -226,9 +237,8 @@ function ToastPendentes({ pendentes }: { pendentes: Pendencias }) {
         classNames: { description: "whitespace-pre-line" },
         duration: 10_000,
         action: {
-          label: "Importar",
-          onClick: () =>
-            router.push(`/importar?de=${dados.de}&ate=${dados.ate}`),
+          label: "Conciliar",
+          onClick: () => router.push(linkConciliar(dados)),
         },
       },
     );

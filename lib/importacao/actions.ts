@@ -2,10 +2,16 @@
 
 import type { z } from "zod";
 import { refresh } from "next/cache";
-import { executar } from "@/lib/resultado";
+import { listarCategorias } from "@/lib/categorias/queries";
+import { listarOrigens, mensagemErroDespezzas, SemCredenciaisDespezzas } from "@/lib/despezzas";
+import { ErroDeUsuario, executar } from "@/lib/resultado";
 import { requireUser } from "@/lib/session";
+import * as caixa from "./caixa";
 import * as conciliacao from "./conciliacao";
+import { lerConsulta } from "./consulta";
+import { itensParaImportar } from "./despezzas";
 import * as servico from "./servico";
+import type { ConsultaImportacao } from "./tipos";
 
 /** Importa os itens escolhidos (ver `servico.importarDoDespezzas`). */
 export async function importarDoDespezzas(input: z.input<typeof servico.entradaImportacao>) {
@@ -50,6 +56,82 @@ export async function desfazerConciliacao(lancamentoId: number) {
   return executar(async () => {
     const user = await requireUser();
     await conciliacao.desfazerConciliacao(user.id, lancamentoId);
+    refresh();
+  });
+}
+
+/** Filtros da conciliação como o cliente manda (validados por `lerConsulta`). */
+export type FiltrosConsulta = {
+  de: string;
+  ate: string;
+  busca?: string | null;
+  tipo?: string | null;
+  origem?: string | null;
+};
+
+type Consultado<T> =
+  | { estado: "ok"; itens: T[]; origens: Awaited<ReturnType<typeof listarOrigens>> | null }
+  | { estado: "sem_credenciais" }
+  | { estado: "erro"; mensagem: string };
+
+async function consultar<T>(buscar: (consulta: ConsultaImportacao) => Promise<T[]>, filtros: FiltrosConsulta) {
+  const user = await requireUser();
+  const consulta = lerConsulta({ ...filtros });
+  const [itens, origens] = await Promise.allSettled([buscar(consulta), listarOrigens(user.id)]);
+  let r: Consultado<T>;
+  if (itens.status === "fulfilled")
+    r = { estado: "ok", itens: itens.value, origens: origens.status === "fulfilled" ? origens.value : null };
+  else if (itens.reason instanceof SemCredenciaisDespezzas) r = { estado: "sem_credenciais" };
+  else {
+    if (!(itens.reason instanceof ErroDeUsuario)) console.error(itens.reason);
+    r = { estado: "erro", mensagem: mensagemErroDespezzas(itens.reason) };
+  }
+  return { consulta, ...r };
+}
+
+/** Transações do Despezzas para conciliar com os lançamentos (com as categorias do app). */
+export async function consultarParaLancamentos(filtros: FiltrosConsulta) {
+  return executar(async () => {
+    const user = await requireUser();
+    const categorias = await listarCategorias(user.id);
+    return {
+      categorias,
+      ...(await consultar((c) => itensParaImportar(user.id, c, categorias), filtros)),
+    };
+  });
+}
+
+/** Transações do Despezzas para conciliar com o fluxo de caixa. */
+export async function consultarParaCaixa(filtros: FiltrosConsulta) {
+  return executar(async () => {
+    const user = await requireUser();
+    return consultar((c) => caixa.itensParaCaixa(user.id, c), filtros);
+  });
+}
+
+/** Lança no fluxo de caixa, sem lançamento (ver `caixa.lancarNoCaixa`). */
+export async function lancarNoCaixa(filtros: FiltrosConsulta, input: z.input<typeof caixa.entradaNoCaixa>) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await caixa.lancarNoCaixa(user.id, lerConsulta({ ...filtros }), input);
+    refresh();
+    return r;
+  });
+}
+
+/** Marca ou desmarca "sem efeito" no caixa (ver `caixa.semEfeitoNoCaixa`). */
+export async function semEfeitoNoCaixa(chaves: string[], semEfeito: boolean) {
+  return executar(async () => {
+    const user = await requireUser();
+    await caixa.semEfeitoNoCaixa(user.id, chaves, semEfeito);
+  });
+}
+
+/** Desfaz a conciliação no caixa (ver `caixa.desfazerNoCaixa`). */
+export async function desfazerNoCaixa(chaves: string[]) {
+  return executar(async () => {
+    const user = await requireUser();
+    await caixa.desfazerNoCaixa(user.id, chaves);
     refresh();
   });
 }

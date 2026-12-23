@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { DuplicadosAviso } from "@/components/lancamentos/duplicados-aviso";
 import { LancamentosView } from "@/components/lancamentos/lancamentos-view";
+import { ConciliarDespezzas } from "@/components/importacao/conciliar-despezzas";
 import { PageHeader } from "@/components/page-header";
 import { SeletorMeses } from "@/components/lancamentos/seletor-meses";
 import { VisaoNav } from "@/components/lancamentos/visao-nav";
@@ -60,6 +61,7 @@ async function Conteudo({
       <PageHeader titulo="Lançamentos">
         <VisaoNav chaves={chaves} visao={visao} />
         <SeletorMeses selecionados={chaves} visao={visao} />
+        <ConciliarDespezzas modo="lancamentos" />
       </PageHeader>
       <main className="flex flex-1 flex-col p-4 md:p-6">
         <DuplicadosAviso grupos={duplicados} />

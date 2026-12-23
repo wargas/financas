@@ -1,7 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { Loader2, Search } from "lucide-react";
 import { SeletorPeriodo } from "@/components/seletor-periodo";
 import { Button } from "@/components/ui/button";
@@ -16,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { OrigemDespezzas } from "@/lib/despezzas";
+import type { FiltrosConsulta } from "@/lib/importacao/actions";
 import type { ConsultaImportacao, TipoOrigem } from "@/lib/importacao/tipos";
 import type { Periodo } from "@/lib/periodo";
 import { cn } from "@/lib/utils";
@@ -36,30 +36,29 @@ const TIPOS: [Tipo, string][] = [
 export function FiltrosImportacao({
   consulta,
   origens,
+  carregando: navegando,
+  onBuscar,
   children,
 }: {
   consulta: ConsultaImportacao;
   origens: { contas: OrigemDespezzas[]; cartoes: OrigemDespezzas[] } | null;
+  carregando: boolean;
+  onBuscar: (filtros: FiltrosConsulta) => void;
   children: React.ReactNode;
 }) {
-  const router = useRouter();
-  const [navegando, startTransition] = useTransition();
   const [origem, setOrigem] = useState(consulta.origem ?? TODAS);
   const [busca, setBusca] = useState(consulta.busca ?? "");
   const periodo: Periodo = { de: consulta.de, ate: consulta.ate };
   const [tipo, setTipo] = useState<Tipo>(consulta.tipoOrigem ?? GERAL);
 
   function buscarPeriodo(t = tipo, o = origem, p = periodo) {
-    const params = new URLSearchParams();
-    for (const [k, v] of Object.entries({
+    onBuscar({
       de: p.de,
       ate: p.ate,
-      busca: busca.trim(),
+      busca: busca.trim() || null,
       tipo: t === GERAL ? null : t,
       origem: o === TODAS ? null : o,
-    }))
-      if (v) params.set(k, v);
-    startTransition(() => router.push(`/importar?${params}`));
+    });
   }
 
   // O tipo vale na hora; uma conta/cartão de outro tipo deixa de estar escolhida.

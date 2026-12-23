@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { despezzasCache, despezzasSemEfeito } from "@/lib/db/schema";
 import { buscarTransacoes, SemCredenciaisDespezzas } from "@/lib/despezzas";
 import { hojeISO, somarDiasISO } from "@/lib/datas";
-import { chavesJaImportadas } from "./chaves";
+import { chavesJaImportadas, situacoesNoCaixa } from "./chaves";
 import { montarItens } from "./despezzas";
 import type { Pendente, PendentesImportacao } from "./tipos";
 
@@ -79,7 +79,7 @@ export async function pendentesDeImportar(
   try {
     const lista = await candidatos(userId, de, ate);
     if (!lista.length) return { de, ate, itens: [] };
-    const [importadas, semEfeito] = await Promise.all([
+    const [importadas, semEfeito, noCaixa] = await Promise.all([
       chavesJaImportadas(
         userId,
         lista.flatMap((c) => c.relacionadas),
@@ -97,11 +97,17 @@ export async function pendentesDeImportar(
           ),
         )
         .then((r) => new Set(r.map((x) => x.chave))),
+      // Conciliado só no fluxo de caixa (ex.: pagamento de fatura): já foi tratado.
+      situacoesNoCaixa(
+        userId,
+        lista.map((c) => c.chave),
+      ),
     ]);
     const itens = lista
       .filter(
         (c) =>
           !semEfeito.has(c.chave) &&
+          !noCaixa.has(c.chave) &&
           !c.relacionadas.some((k) => importadas.has(k)),
       )
       .map(({ chave, titulo, data, valor, tipo }) => ({

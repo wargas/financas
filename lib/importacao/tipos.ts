@@ -110,3 +110,32 @@ export type Pendente = {
 
 /** Pendentes de importar num período recente (o link do aviso abre esse período). */
 export type PendentesImportacao = { de: string; ate: string; itens: Pendente[] };
+
+/**
+ * Vínculo de uma transação do Despezzas com o fluxo de caixa:
+ * - "criado": a conciliação do caixa criou a movimentação;
+ * - "vinculado": ligada a uma movimentação que já estava lá;
+ * - "fatura": é o pagamento de uma fatura exportada pela página de cartões;
+ * - "sem_efeito": não mexe no caixa (ex.: transferência entre contas próprias).
+ */
+export type SituacaoCaixa = "criado" | "vinculado" | "fatura" | "sem_efeito";
+
+/** Transação do Despezzas na conciliação do fluxo de caixa. */
+export type ItemCaixa = {
+  chave: string;
+  titulo: string;
+  descricao: string | null;
+  data: string; // YYYY-MM-DD
+  valor: number; // reais
+  tipo: TipoCategoria;
+  origem: string | null; // conta ou cartão
+  /** Compra no cartão de crédito (sai do caixa só no pagamento da fatura). */
+  cartao: boolean;
+  natureza: NaturezaItem;
+  parcela: string | null;
+  situacao: SituacaoCaixa | null;
+  /** Também importada como lançamento (despesa/receita). */
+  lancamento: boolean;
+  /** Movimentação do caixa que parece ser esta (mesmo tipo e valor, data próxima). */
+  parecida: { descricao: string; data: string; fatura: boolean } | null;
+};

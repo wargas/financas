@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { CaixaView } from "@/components/caixa/caixa-view";
 import { FiltroPeriodo } from "@/components/caixa/filtro-periodo";
+import { ConciliarDespezzas } from "@/components/importacao/conciliar-despezzas";
 import { PageHeader } from "@/components/page-header";
 import { emMesesInteiros, lerFiltroPor, lerPeriodo } from "@/lib/caixa/periodo";
 import {
@@ -56,6 +57,7 @@ async function Conteudo({
     <>
       <PageHeader titulo="Fluxo de caixa">
         <FiltroPeriodo periodo={periodo} por={por} />
+        <ConciliarDespezzas modo="caixa" />
       </PageHeader>
       <main className="flex flex-1 flex-col p-4 md:p-6">
         {/* Recomeça o formulário a cada período. */}
