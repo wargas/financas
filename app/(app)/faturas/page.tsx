@@ -6,17 +6,12 @@ import {
   type AbaFaturas,
 } from "@/components/faturas/abas-faturas";
 import { FaturasGrafico } from "@/components/faturas/faturas-chart";
+import { FaturasPorMes } from "@/components/faturas/faturas-por-mes";
 import { NavegacaoAnoFaturas } from "@/components/faturas/navegacao-ano";
 import { AtualizarFatura } from "@/components/faturas/atualizar-fatura";
 import { ExportarFatura } from "@/components/faturas/exportar-fatura";
 import { PageHeader } from "@/components/page-header";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { haQuanto } from "@/lib/contas";
 import { hojeISO } from "@/lib/datas";
 import { faturasNoCaixa } from "@/lib/faturas/caixa";
@@ -85,6 +80,14 @@ function lerAno(valor: unknown, atual: number) {
   return Number.isInteger(n) && n >= 2000 && n <= atual + 2 ? n : atual;
 }
 
+/** Mês ("01".."12") pedido na URL, ou null. */
+function lerMes(valor: unknown) {
+  const n = Number(valor);
+  return Number.isInteger(n) && n >= 1 && n <= 12
+    ? String(n).padStart(2, "0")
+    : null;
+}
+
 /** Faturas do ano (do que está guardado) e o instante da consulta, base do "há quanto tempo". */
 async function consultar(userId: string, ano: number) {
   const [dados, noCaixa] = await Promise.all([
@@ -141,6 +144,7 @@ async function Conteudo({
             noCaixa={noCaixa}
             ano={ano}
             mesAtual={hoje.slice(0, 7)}
+            mesPedido={lerMes(sp.mes)}
             abaInicial={abaInicial}
           />
         )}
@@ -154,6 +158,7 @@ function Faturas({
   noCaixa,
   ano,
   mesAtual,
+  mesPedido,
   abaInicial,
 }: {
   dados: FaturasDoAno;
@@ -161,6 +166,8 @@ function Faturas({
   noCaixa: Record<string, number>;
   ano: number;
   mesAtual: string;
+  /** Mês ("01".."12") escolhido na aba Faturas, vindo da URL. */
+  mesPedido: string | null;
   abaInicial: AbaFaturas;
 }) {
   const { cartoes, meses } = dados;
@@ -188,8 +195,15 @@ function Faturas({
     nome: c.nome,
     valores: meses.map((m) => m.faturas[c.id]?.valor || null),
   }));
-  const totalCartao = (id: string) =>
-    meses.reduce((s, m) => s + (m.faturas[id]?.valor ?? 0), 0);
+  // Mês aberto na aba Faturas: o da URL; senão o atual, se for deste ano; senão o último
+  // mês com fatura de um ano passado ou o primeiro de um ano futuro.
+  const comFatura = meses.filter((_, i) => totais[i] > 0).map((m) => m.mes);
+  const mesInicial = mesPedido
+    ? `${ano}-${mesPedido}`
+    : meses.some((m) => m.mes === mesAtual)
+      ? mesAtual
+      : ((`${ano}` < mesAtual ? comFatura.at(-1) : comFatura[0]) ??
+        `${ano}-01`);
 
   return (
     <>
@@ -237,116 +251,24 @@ function Faturas({
         }
         faturas={
           <>
-            {/* Desktop: meses nas linhas, cartões nas colunas. */}
-            <div className="overflow-x-auto rounded-xl border max-md:hidden">
-              <table className="w-full text-sm">
-                <caption className="sr-only">
-                  Valor das faturas de {ano} por mês de vencimento e cartão
-                </caption>
-                <thead className="bg-muted/50 text-left">
-                  <tr>
-                    <th
-                      scope="col"
-                      className="sticky left-0 bg-muted px-3 py-2 font-medium"
-                    >
-                      Vencimento
-                    </th>
-                    {cartoes.map((c) => (
-                      <th
-                        key={c.id}
-                        scope="col"
-                        className="px-3 py-2 text-right font-medium"
-                      >
-                        <span className="block">{c.nome}</span>
-                        <span className="block text-xs font-normal text-muted-foreground">
-                          {c.banco ?? "Manual"} · fecha dia {c.diaFechamento}
-                        </span>
-                      </th>
-                    ))}
-                    <th
-                      scope="col"
-                      className="px-3 py-2 text-right font-medium"
-                    >
-                      Total
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {meses.map((m, i) => {
-                    const atual = m.mes === mesAtual;
-                    return (
-                      <tr
-                        key={m.mes}
-                        aria-current={atual ? "date" : undefined}
-                        className={cn("border-t", atual && "bg-primary/5")}
-                      >
-                        <th
-                          scope="row"
-                          className={cn(
-                            "sticky left-0 bg-background px-3 py-2 text-left font-medium",
-                            atual && "bg-primary/5",
-                          )}
-                        >
-                          {nomeDoMes(m.mes)}
-                          {atual && (
-                            <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                              (atual)
-                            </span>
-                          )}
-                        </th>
-                        {cartoes.map((c) => (
-                          <td
-                            key={c.id}
-                            className="group px-3 py-2 text-right align-top"
-                          >
-                            <CelulaFatura
-                              fatura={m.faturas[c.id]}
-                              cartao={c}
-                              mes={m.mes}
-                              noCaixa={noCaixa}
-                            />
-                          </td>
-                        ))}
-                        <td className="px-3 py-2 text-right align-top font-semibold tabular-nums">
-                          {totais[i] ? (
-                            formatarBRL(totais[i])
-                          ) : (
-                            <span className="font-normal text-muted-foreground">
-                              —
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-                <tfoot className="border-t bg-muted/50 font-semibold">
-                  <tr>
-                    <th
-                      scope="row"
-                      className="sticky left-0 bg-muted px-3 py-2 text-left"
-                    >
-                      Total {ano}
-                    </th>
-                    {cartoes.map((c) => (
-                      <td
-                        key={c.id}
-                        className="px-3 py-2 text-right tabular-nums"
-                      >
-                        {formatarBRL(totalCartao(c.id))}
-                      </td>
-                    ))}
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {formatarBRL(totalAno)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+            <FaturasPorMes
+              mesInicial={mesInicial}
+              mesAtual={mesAtual}
+              meses={meses.map((m, i) => ({
+                mes: m.mes,
+                total: totais[i],
+                conteudo: (
+                  <FaturasDoMes
+                    cartoes={cartoes}
+                    mes={m.mes}
+                    faturas={m.faturas}
+                    total={totais[i]}
+                    noCaixa={noCaixa}
+                  />
+                ),
+              }))}
+            />
             <p className="text-xs text-muted-foreground">
-              <span className="max-md:hidden">
-                Passe o mouse sobre uma fatura:{" "}
-              </span>
               <RefreshCw
                 className="mx-0.5 inline size-3.5 align-[-2px]"
                 aria-hidden
@@ -365,60 +287,6 @@ function Faturas({
               <span className="text-amber-700 dark:text-amber-400">âmbar</span>:
               está com outro valor.
             </p>
-
-            {/* Celular: um cartão por mês. */}
-            <div className="flex flex-col gap-2 md:hidden">
-              {meses.map((m, i) => (
-                <Card
-                  key={m.mes}
-                  size="sm"
-                  className={cn(m.mes === mesAtual && "ring-primary/40")}
-                >
-                  <CardHeader>
-                    <CardTitle className="flex items-baseline justify-between gap-2">
-                      <span>
-                        {nomeDoMes(m.mes)}
-                        {m.mes === mesAtual && (
-                          <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                            (atual)
-                          </span>
-                        )}
-                      </span>
-                      <span className="tabular-nums">
-                        {totais[i] ? formatarBRL(totais[i]) : "—"}
-                      </span>
-                    </CardTitle>
-                    {!totais[i] && (
-                      <CardDescription>Sem faturas neste mês.</CardDescription>
-                    )}
-                  </CardHeader>
-                  {totais[i] > 0 && (
-                    <CardContent>
-                      <ul className="flex flex-col gap-1.5 text-sm">
-                        {cartoes.map((c) => {
-                          const f = m.faturas[c.id];
-                          if (!f || !f.valor) return null;
-                          return (
-                            <li
-                              key={c.id}
-                              className="flex items-baseline justify-between gap-2"
-                            >
-                              <span className="min-w-0 truncate">{c.nome}</span>
-                              <CelulaFatura
-                                fatura={f}
-                                cartao={c}
-                                mes={m.mes}
-                                noCaixa={noCaixa}
-                              />
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </CardContent>
-                  )}
-                </Card>
-              ))}
-            </div>
           </>
         }
       />
@@ -426,28 +294,110 @@ function Faturas({
   );
 }
 
-function CelulaFatura({
-  fatura,
-  cartao,
+/** Faturas de um mês de vencimento, uma linha por cartão. */
+function FaturasDoMes({
+  cartoes,
   mes,
+  faturas,
+  total,
   noCaixa,
 }: {
-  fatura: Fatura | null | undefined;
-  cartao: CartaoFatura;
+  cartoes: CartaoFatura[];
   mes: string;
+  faturas: Record<string, Fatura | null>;
+  total: number;
   noCaixa: Record<string, number>;
 }) {
-  const atualizar = (
-    <AtualizarFatura cartaoId={cartao.id} mes={mes} cartao={cartao.nome} />
+  const titulo = `${nomeDoMes(mes)} de ${mes.slice(0, 4)}`;
+  return (
+    <Card className="py-0">
+      <Table>
+        <caption className="sr-only">
+          Faturas com vencimento em {titulo}
+        </caption>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="pl-4">Cartão</TableHead>
+            <TableHead className="max-md:hidden">Fechamento</TableHead>
+            <TableHead className="max-md:hidden">Vencimento</TableHead>
+            <TableHead className="text-right">Fatura</TableHead>
+            <TableHead className="w-0 pr-4">
+              <span className="sr-only">Ações</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {cartoes.map((c) => {
+            const f = faturas[c.id];
+            return (
+              <TableRow key={c.id}>
+                <TableCell className="pl-4 max-md:whitespace-normal">
+                  <p className="font-medium">{c.nome}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {c.banco ?? "Manual"}
+                    <span className="md:hidden">
+                      {" "}
+                      ·{" "}
+                      {f
+                        ? `fecha ${diaMes(f.fechamento)}, vence ${diaMes(f.vencimento)}`
+                        : `fecha dia ${c.diaFechamento}, vence dia ${c.diaVencimento}`}
+                    </span>
+                  </p>
+                </TableCell>
+                <TableCell className="tabular-nums max-md:hidden">
+                  {f ? (
+                    diaMes(f.fechamento)
+                  ) : (
+                    <span className="text-muted-foreground">
+                      dia {c.diaFechamento}
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell className="tabular-nums max-md:hidden">
+                  {f ? (
+                    diaMes(f.vencimento)
+                  ) : (
+                    <span className="text-muted-foreground">
+                      dia {c.diaVencimento}
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell className="text-right">
+                  <ValorFatura fatura={f} />
+                </TableCell>
+                <TableCell className="pr-4">
+                  <AcoesFatura
+                    fatura={f}
+                    cartao={c}
+                    mes={mes}
+                    noCaixa={noCaixa}
+                  />
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+        <TableFooter>
+          <TableRow>
+            <TableCell className="pl-4 font-semibold" colSpan={3}>
+              <span className="md:hidden">Total</span>
+              <span className="max-md:hidden">Total de {titulo}</span>
+            </TableCell>
+            <TableCell className="text-right font-semibold tabular-nums">
+              {total ? formatarBRL(total) : "—"}
+            </TableCell>
+            <TableCell className="pr-4" />
+          </TableRow>
+        </TableFooter>
+      </Table>
+    </Card>
   );
+}
+
+/** Valor e status da fatura (ou "—" sem fatura). */
+function ValorFatura({ fatura }: { fatura: Fatura | null | undefined }) {
   if (!fatura || !fatura.valor)
-    return (
-      <span className="inline-flex items-start gap-1 text-muted-foreground">
-        {/* Antes da primeira importação do cartão não há fatura a consultar. */}
-        {mes >= cartao.desde && atualizar}
-        <span className="leading-6">—</span>
-      </span>
-    );
+    return <span className="text-muted-foreground">—</span>;
   const status = STATUS[fatura.status] ?? {
     rotulo: fatura.status,
     classe: "text-muted-foreground",
@@ -459,24 +409,48 @@ function CelulaFatura({
       ? ` · falta ${formatarBRL(fatura.saldo)}`
       : "");
   return (
-    <span className="inline-flex items-start gap-1">
-      {atualizar}
-      <ExportarFatura
-        cartaoId={cartao.id}
-        mes={mes}
-        cartao={cartao.nome}
-        valor={fatura.valor}
-        noCaixa={noCaixa[`${cartao.id}:${mes}`]}
-      />
-      <span className="inline-flex flex-col items-end" title={detalhe}>
-        <span className="tabular-nums">{formatarBRL(fatura.valor)}</span>
-        <span className={cn("text-xs whitespace-nowrap", status.classe)}>
-          {status.rotulo}
-          {fatura.status !== "PAID" &&
-            fatura.status !== "FUTURE" &&
-            ` · ${diaMes(fatura.vencimento)}`}
-        </span>
+    <span className="inline-flex flex-col items-end" title={detalhe}>
+      <span className="tabular-nums">{formatarBRL(fatura.valor)}</span>
+      <span className={cn("text-xs whitespace-nowrap", status.classe)}>
+        {status.rotulo}
+        {fatura.status !== "PAID" &&
+          fatura.status !== "FUTURE" &&
+          ` · ${diaMes(fatura.vencimento)}`}
       </span>
+    </span>
+  );
+}
+
+/** Atualizar a fatura no Despezzas e lançá-la no fluxo de caixa. */
+function AcoesFatura({
+  fatura,
+  cartao,
+  mes,
+  noCaixa,
+}: {
+  fatura: Fatura | null | undefined;
+  cartao: CartaoFatura;
+  mes: string;
+  noCaixa: Record<string, number>;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      {/* Antes da primeira importação do cartão não há fatura a consultar. */}
+      {mes >= cartao.desde && (
+        <AtualizarFatura cartaoId={cartao.id} mes={mes} cartao={cartao.nome} />
+      )}
+      {fatura && fatura.valor ? (
+        <ExportarFatura
+          cartaoId={cartao.id}
+          mes={mes}
+          cartao={cartao.nome}
+          valor={fatura.valor}
+          noCaixa={noCaixa[`${cartao.id}:${mes}`]}
+        />
+      ) : (
+        // Mantém o alinhamento dos botões entre as linhas.
+        <span className="size-6" aria-hidden />
+      )}
     </span>
   );
 }

@@ -5,7 +5,10 @@ import { useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-/** Anterior/próximo ano das faturas, mantendo a aba aberta (ela muda na URL sem recarregar). */
+/**
+ * Anterior/próximo ano das faturas, mantendo a aba e o mês abertos (eles mudam na URL
+ * sem recarregar).
+ */
 export function NavegacaoAnoFaturas({
   ano,
   maximo,
@@ -13,10 +16,13 @@ export function NavegacaoAnoFaturas({
   ano: number;
   maximo: number;
 }) {
-  const aba = useSearchParams().get("aba");
+  const atual = useSearchParams();
   const href = (a: number) => {
     const params = new URLSearchParams({ ano: String(a) });
-    if (aba) params.set("aba", aba);
+    for (const chave of ["aba", "mes"]) {
+      const valor = atual.get(chave);
+      if (valor) params.set(chave, valor);
+    }
     return `/faturas?${params}`;
   };
   return (

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 const valorOuNada = (v: number | null) => (v ? formatarBRL(v) : "sem fatura");
 
-/** Consulta de novo no Despezzas só esta fatura (aparece ao passar o mouse, no desktop). */
+/** Consulta de novo no Despezzas só esta fatura. */
 export function AtualizarFatura({
   cartaoId,
   mes,
@@ -46,8 +46,7 @@ export function AtualizarFatura({
       aria-label={rotulo}
       title={rotulo}
       className={cn(
-        "inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:opacity-0 md:group-hover:opacity-100",
-        pendente && "md:opacity-100",
+        "inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         className,
       )}
     >
