@@ -33,3 +33,11 @@ docker compose -f espelho/docker-compose.yml logs -f
 ```bash
 bun --preload ./espelho/preload.ts ./espelho/worker.ts --uma-vez
 ```
+
+## Deploy no Dokploy
+
+O serviço roda no Dokploy como a aplicação `espelho` do projeto `financas`: build
+pelo `espelho/Dockerfile` (contexto na raiz), com deploy automático a cada push no
+`main` que mexa em `espelho/`, `lib/`, `package.json`, `bun.lock` ou
+`tsconfig.json`. As variáveis (`DATABASE_URL`, `CREDENCIAIS_CHAVE`,
+`ESPELHO_INTERVALO_MIN`) ficam na aba Environment do serviço.
