@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Loader2, RefreshCw } from "lucide-react";
 import { AvisoSemCredenciais } from "@/components/aviso-sem-credenciais";
+import { SincronizarEspelho } from "@/components/espelho/sincronizar-espelho";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -183,6 +184,13 @@ export function ConciliarDespezzas({ modo }: { modo: ModoConciliacao }) {
               {modo === "caixa" ? "Fluxo de caixa" : "Lançamentos"}
             </DialogTitle>
             <DialogDescription>{TEXTOS[modo]}</DialogDescription>
+            {/* Os dados vêm do espelho; sincronizar traz o que mudou agora no Despezzas. */}
+            {!(r?.ok && r.dados.estado === "sem_credenciais") && (
+              <SincronizarEspelho
+                className="mt-1"
+                onSincronizado={() => buscar(filtros)}
+              />
+            )}
           </DialogHeader>
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
             <FiltrosImportacao

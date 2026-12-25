@@ -1,11 +1,12 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import { ZodError } from "zod";
+import { ErroDeUsuario } from "@/lib/erros";
 
 export type Resultado<T = unknown> = { ok: true; dados: T } | { ok: false; erro: string };
 
-/** Erro com mensagem segura para mostrar ao usuário. */
-export class ErroDeUsuario extends Error {}
+// Em arquivo próprio para ser usado sem o Next (ex.: o serviço do espelho).
+export { ErroDeUsuario };
 
 /**
  * Executa uma server action e devolve o resultado como dado.

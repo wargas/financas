@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { despezzasCache, despezzasCredencial } from "@/lib/db/schema";
 import { cifrar } from "@/lib/cripto";
 import { clienteCom, contaDespezzas } from "@/lib/despezzas";
+import { apagarEspelho } from "@/lib/espelho/sincronizar";
 import { ErroDeUsuario } from "@/lib/resultado";
 
 /** O que a tela de configurações mostra das credenciais (nunca o segredo). */
@@ -37,7 +38,8 @@ const entrada = z.object({
 
 /**
  * Confere as credenciais no Despezzas (GET /v1/me) e guarda cifradas. Ao trocar de
- * conta, o cache das faturas do usuário é apagado (era da conta anterior).
+ * conta, o cache das faturas e o espelho do usuário são apagados (eram da conta
+ * anterior).
  */
 export async function salvarCredencialDespezzas(
   userId: string,
@@ -80,10 +82,11 @@ export async function salvarCredencialDespezzas(
     if (anterior && anterior.conta !== descricao)
       await tx.delete(despezzasCache).where(eq(despezzasCache.userId, userId));
   });
+  if (anterior && anterior.conta !== descricao) await apagarEspelho(userId);
   return { conta: descricao };
 }
 
-/** Remove as credenciais e o cache das faturas do usuário. */
+/** Remove as credenciais, o cache das faturas e o espelho do usuário. */
 export async function removerCredencialDespezzas(userId: string) {
   await db.transaction(async (tx) => {
     await tx
@@ -91,4 +94,5 @@ export async function removerCredencialDespezzas(userId: string) {
       .where(eq(despezzasCredencial.userId, userId));
     await tx.delete(despezzasCache).where(eq(despezzasCache.userId, userId));
   });
+  await apagarEspelho(userId);
 }

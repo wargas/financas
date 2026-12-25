@@ -1,0 +1,73 @@
+// Serviço de sincronização do espelho do Despezzas (ver lib/espelho). A cada
+// ESPELHO_INTERVALO_MIN minutos copia, para cada usuário com credenciais, as
+// transações, contas e cartões do Despezzas para as tabelas despezzas_espelho_*.
+//
+//   bun --preload ./espelho/preload.ts ./espelho/worker.ts           (contínuo)
+//   bun --preload ./espelho/preload.ts ./espelho/worker.ts --uma-vez (uma rodada)
+//
+// Precisa de DATABASE_URL e CREDENCIAIS_CHAVE (as mesmas do app).
+
+import { writeFile } from "node:fs/promises";
+import {
+  sincronizarUsuario,
+  usuariosComCredenciais,
+} from "@/lib/espelho/sincronizar";
+
+const INTERVALO_MS = Number(process.env.ESPELHO_INTERVALO_MIN || 10) * 60_000;
+/** Arquivo tocado a cada rodada; o healthcheck do Docker confere a idade dele. */
+const ARQUIVO_VIVO = process.env.ESPELHO_ARQUIVO_VIVO || "/tmp/espelho-vivo";
+const umaVez = process.argv.includes("--uma-vez");
+
+let parar = false;
+let acordar: (() => void) | null = null;
+for (const sinal of ["SIGTERM", "SIGINT"] as const)
+  process.on(sinal, () => {
+    log(`${sinal} recebido, encerrando`);
+    parar = true;
+    acordar?.();
+  });
+
+function log(msg: string) {
+  console.log(`${new Date().toISOString()} ${msg}`);
+}
+
+async function rodada() {
+  const usuarios = await usuariosComCredenciais();
+  let falhas = 0;
+  for (const userId of usuarios) {
+    if (parar) break;
+    const r = await sincronizarUsuario(userId);
+    if (r.ok)
+      log(
+        `usuário ${userId.slice(0, 8)}: ${r.transacoes} transações, ${r.contas} contas, ${r.cartoes} cartões (${r.de}..${r.ate}) em ${r.ms} ms`,
+      );
+    else {
+      falhas++;
+      log(`usuário ${userId.slice(0, 8)}: falhou em ${r.ms} ms: ${r.erro}`);
+    }
+  }
+  await writeFile(ARQUIVO_VIVO, new Date().toISOString()).catch(() => {});
+  return { usuarios: usuarios.length, falhas };
+}
+
+log(
+  umaVez
+    ? "sincronizando uma vez"
+    : `sincronizando a cada ${INTERVALO_MS / 60_000} min`,
+);
+while (!parar) {
+  try {
+    const r = await rodada();
+    log(`rodada concluída: ${r.usuarios} usuário(s), ${r.falhas} falha(s)`);
+    if (umaVez) process.exitCode = r.falhas ? 1 : 0;
+  } catch (e) {
+    log(`rodada falhou: ${e instanceof Error ? e.message : String(e)}`);
+    if (umaVez) process.exitCode = 1;
+  }
+  if (umaVez) break;
+  await new Promise<void>((ok) => {
+    acordar = ok;
+    setTimeout(ok, INTERVALO_MS);
+  });
+}
+process.exit();

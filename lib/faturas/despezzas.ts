@@ -3,7 +3,12 @@ import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { despezzasCache } from "@/lib/db/schema";
-import { clienteDespezzas, mensagemErroDespezzas } from "@/lib/despezzas";
+import {
+  cartoesBrutos,
+  clienteDespezzas,
+  mensagemErroDespezzas,
+} from "@/lib/despezzas";
+import { cartoesDoEspelho } from "@/lib/espelho/leitura";
 import { ErroDeUsuario } from "@/lib/resultado";
 
 // Faturas de cartão do Despezzas. Não há listagem: é uma consulta por cartão e mês
@@ -61,13 +66,11 @@ async function consultarCartoes(
     } | null;
   };
   try {
-    const despezzas = await clienteDespezzas(userId);
-    const { data } = await despezzas.get<Cartao[] | { data: Cartao[] }>(
-      "/v1/credit-card",
-    );
+    // Do espelho, quando houver (ver lib/espelho).
+    const cartoes = await cartoesBrutos<Cartao>(userId);
     return {
       ok: true,
-      dados: (Array.isArray(data) ? data : data.data)
+      dados: cartoes
         .map((c) => ({
           id: c.id,
           nome: c.name,
@@ -213,12 +216,16 @@ export function faturasDoAno(
 }
 
 /**
- * Cartões de crédito do Despezzas, do que está guardado (consulta só se ainda
- * não houver nada). Sem credenciais ou com erro na consulta, lista vazia.
+ * Cartões de crédito do Despezzas, do espelho ou do que está guardado (consulta
+ * só se ainda não houver nada). Sem credenciais ou com erro na consulta, lista vazia.
  */
 export async function cartoesDoDespezzas(
   userId: string,
 ): Promise<CartaoFatura[]> {
+  if (await cartoesDoEspelho(userId)) {
+    const r = await consultarCartoes(userId);
+    if (r.ok) return r.dados;
+  }
   const guardado = (
     await lerCache<CartaoFatura[]>(userId, [CHAVE_CARTOES])
   ).get(CHAVE_CARTOES);

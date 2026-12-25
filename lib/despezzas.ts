@@ -4,7 +4,12 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { despezzasCredencial } from "@/lib/db/schema";
 import { decifrar } from "@/lib/cripto";
-import { ErroDeUsuario } from "@/lib/resultado";
+import {
+  cartoesDoEspelho,
+  contasDoEspelho,
+  transacoesDoEspelho,
+} from "@/lib/espelho/leitura";
+import { ErroDeUsuario } from "@/lib/erros";
 
 // Cliente da API Despezzas (https://docs.despezzas.com). Só roda no servidor.
 // Autenticação HTTP Basic: token = usuário, secret = senha. Cada usuário usa as
@@ -81,7 +86,8 @@ export type DespezzasTransacao = {
 
 /**
  * Lançamentos entre `de` e `ate` (YYYY-MM-DD, ambos inclusivos), opcionalmente
- * filtrados por trecho do título/descrição.
+ * filtrados por trecho do título/descrição. Lê do espelho quando ele cobre o
+ * período; senão, consulta a API.
  */
 export async function buscarTransacoes(
   userId: string,
@@ -100,6 +106,14 @@ export async function buscarTransacoes(
     tipos?: DespezzasTransacao["type"][];
   },
 ): Promise<DespezzasTransacao[]> {
+  const espelhadas = await transacoesDoEspelho(userId, {
+    de,
+    ate,
+    busca,
+    origem,
+    tipos,
+  });
+  if (espelhadas) return espelhadas;
   const despezzas = await clienteDespezzas(userId);
   const [qual, origemId] = origem?.split(":") ?? [];
   const { data } = await despezzas.get<DespezzasTransacao[]>(
@@ -134,6 +148,25 @@ export function mensagemErroDespezzas(e: unknown) {
   return "Erro ao consultar o Despezzas.";
 }
 
+type Lista<T> = T[] | { data: T[] };
+const itens = <T>(d: Lista<T>) => (Array.isArray(d) ? d : d.data);
+
+/** GET /v1/accounts, do espelho quando houver. */
+async function contasBrutas<T>(userId: string): Promise<T[]> {
+  const espelhadas = await contasDoEspelho<T>(userId);
+  if (espelhadas) return espelhadas;
+  const despezzas = await clienteDespezzas(userId);
+  return itens((await despezzas.get<Lista<T>>("/v1/accounts")).data);
+}
+
+/** GET /v1/credit-card, do espelho quando houver. */
+export async function cartoesBrutos<T>(userId: string): Promise<T[]> {
+  const espelhados = await cartoesDoEspelho<T>(userId);
+  if (espelhados) return espelhados;
+  const despezzas = await clienteDespezzas(userId);
+  return itens((await despezzas.get<Lista<T>>("/v1/credit-card")).data);
+}
+
 export type OrigemDespezzas = {
   id: string;
   nome: string;
@@ -144,18 +177,15 @@ export type OrigemDespezzas = {
 export async function listarOrigens(
   userId: string,
 ): Promise<{ contas: OrigemDespezzas[]; cartoes: OrigemDespezzas[] }> {
-  const despezzas = await clienteDespezzas(userId);
   type Item = {
     id: string;
     name: string;
     connection?: { bank_name?: string } | null;
   };
   const [contas, cartoes] = await Promise.all([
-    despezzas.get<Item[]>("/v1/accounts"),
-    despezzas.get<Item[] | { data: Item[] }>("/v1/credit-card"),
+    contasBrutas<Item>(userId),
+    cartoesBrutos<Item>(userId),
   ]);
-  const lista = (d: Item[] | { data: Item[] }) =>
-    Array.isArray(d) ? d : d.data;
   const paraOrigem = (i: Item): OrigemDespezzas => ({
     id: i.id,
     nome: i.name,
@@ -164,8 +194,8 @@ export async function listarOrigens(
   const porNome = (a: OrigemDespezzas, b: OrigemDespezzas) =>
     a.nome.localeCompare(b.nome, "pt-BR");
   return {
-    contas: lista(contas.data).map(paraOrigem).sort(porNome),
-    cartoes: lista(cartoes.data).map(paraOrigem).sort(porNome),
+    contas: contas.map(paraOrigem).sort(porNome),
+    cartoes: cartoes.map(paraOrigem).sort(porNome),
   };
 }
 
@@ -187,7 +217,6 @@ export type ContaDespezzas = {
 };
 
 export async function listarContas(userId: string): Promise<ContaDespezzas[]> {
-  const despezzas = await clienteDespezzas(userId);
   type Conta = {
     id: string;
     name: string;
@@ -205,10 +234,7 @@ export async function listarContas(userId: string): Promise<ContaDespezzas[]> {
       need_update?: boolean;
     } | null;
   };
-  const { data } = await despezzas.get<Conta[] | { data: Conta[] }>(
-    "/v1/accounts",
-  );
-  const contas = Array.isArray(data) ? data : data.data;
+  const contas = await contasBrutas<Conta>(userId);
   return contas
     .map((c) => ({
       id: c.id,

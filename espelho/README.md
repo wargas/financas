@@ -1,0 +1,32 @@
+# Espelho do Despezzas
+
+Serviço que copia do Despezzas para o banco do app as transações, contas e
+cartões de cada usuário com credenciais cadastradas (tabelas
+`despezzas_espelho_*`). O app lê dessas tabelas em vez de consultar a API a cada
+tela. Ele volta para a API quando o espelho não cobre o período pedido ou passou
+de `ESPELHO_VALIDADE_HORAS` sem sincronizar.
+
+- Período espelhado: de 36 meses atrás até 24 meses à frente.
+- Cada rodada troca tudo o que estava guardado do usuário, numa transação, e
+  gasta poucas requisições (contas, cartões e um pedido de transações por ano).
+- Falhas ficam em `despezzas_espelho_status`. O que já estava espelhado continua
+  valendo.
+- No app, "Sincronizar agora" (em Contas e nos painéis de conciliação) faz uma
+  rodada na hora para o próprio usuário. Salvar as credenciais também dispara uma.
+
+## Subir no servidor
+
+Precisa de um `.env` na raiz do repositório com `DATABASE_URL` e
+`CREDENCIAIS_CHAVE` (as mesmas do app). `ESPELHO_INTERVALO_MIN` é opcional
+(padrão 10).
+
+```bash
+docker compose -f espelho/docker-compose.yml up -d --build
+docker compose -f espelho/docker-compose.yml logs -f
+```
+
+## Rodar localmente
+
+```bash
+bun --preload ./espelho/preload.ts ./espelho/worker.ts --uma-vez
+```

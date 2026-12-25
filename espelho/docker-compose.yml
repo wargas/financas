@@ -1,0 +1,18 @@
+# Sobe o serviço de sincronização do espelho do Despezzas:
+#   docker compose -f espelho/docker-compose.yml up -d --build
+# Lê DATABASE_URL e CREDENCIAIS_CHAVE (as mesmas do app) do .env da raiz.
+services:
+  espelho:
+    build:
+      context: ..
+      dockerfile: espelho/Dockerfile
+    image: financas-espelho
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      ESPELHO_INTERVALO_MIN: ${ESPELHO_INTERVALO_MIN:-10}
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"

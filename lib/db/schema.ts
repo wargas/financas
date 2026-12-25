@@ -298,6 +298,81 @@ export const despezzasCredencial = mysqlTable("despezzas_credencial", {
   atualizadoEm: timestamp("atualizado_em", { fsp: 3 }).notNull().defaultNow(),
 });
 
+// Espelho do Despezzas: cópia das transações, contas e cartões de cada usuário,
+// mantida pelo serviço de sincronização (espelho/worker.ts). O app lê daqui em vez
+// de consultar a API a cada tela. `dados` guarda o item como a API devolveu.
+export const despezzasEspelhoTransacao = mysqlTable(
+  "despezzas_espelho_transacao",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    despezzasId: varchar("despezzas_id", { length: 64 }).notNull(),
+    data: date("data", { mode: "string" }).notNull(),
+    tipo: varchar("tipo", { length: 16 }).notNull(),
+    titulo: varchar("titulo", { length: 512 }).notNull(),
+    descricao: text("descricao"),
+    contaId: varchar("conta_id", { length: 64 }),
+    cartaoId: varchar("cartao_id", { length: 64 }),
+    dados: json("dados").notNull(),
+  },
+  (t) => [
+    uniqueIndex("despezzas_espelho_transacao_uq").on(
+      t.userId,
+      t.despezzasId,
+      t.data,
+    ),
+    index("despezzas_espelho_transacao_data_idx").on(t.userId, t.data),
+  ],
+);
+
+export const despezzasEspelhoConta = mysqlTable(
+  "despezzas_espelho_conta",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    despezzasId: varchar("despezzas_id", { length: 64 }).notNull(),
+    dados: json("dados").notNull(),
+  },
+  (t) => [
+    uniqueIndex("despezzas_espelho_conta_uq").on(t.userId, t.despezzasId),
+  ],
+);
+
+export const despezzasEspelhoCartao = mysqlTable(
+  "despezzas_espelho_cartao",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    despezzasId: varchar("despezzas_id", { length: 64 }).notNull(),
+    dados: json("dados").notNull(),
+  },
+  (t) => [
+    uniqueIndex("despezzas_espelho_cartao_uq").on(t.userId, t.despezzasId),
+  ],
+);
+
+/** Situação do espelho de cada usuário: período coberto e última sincronização. */
+export const despezzasEspelhoStatus = mysqlTable("despezzas_espelho_status", {
+  userId: varchar("user_id", { length: 36 })
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  /** Período das transações espelhadas (YYYY-MM-DD, inclusivo). */
+  de: date("de", { mode: "string" }),
+  ate: date("ate", { mode: "string" }),
+  /** Última sincronização completa; null enquanto nenhuma deu certo. */
+  sincronizadoEm: timestamp("sincronizado_em", { fsp: 3 }),
+  transacoes: int("transacoes").notNull().default(0),
+  /** Última tentativa (com ou sem sucesso) e o erro dela, se houve. */
+  tentadoEm: timestamp("tentado_em", { fsp: 3 }).notNull().defaultNow(),
+  erro: varchar("erro", { length: 500 }),
+});
+
 // Vínculo lembrado entre a categoria do Despezzas e a categoria do app.
 export const mapeamentoDespezzas = mysqlTable(
   "mapeamento_despezzas",

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { CircleAlert } from "lucide-react";
-import { BotaoAtualizar } from "@/components/contas/botao-atualizar";
+import { SincronizarEspelho } from "@/components/espelho/sincronizar-espelho";
 import { TabelaContas } from "@/components/contas/tabela-contas";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -19,6 +19,7 @@ import {
 import { AvisoSemCredenciais } from "@/components/aviso-sem-credenciais";
 import { haQuanto, resumoContas } from "@/lib/contas";
 import { formatarBRL } from "@/lib/format";
+import { estadoEspelho } from "@/lib/espelho/leitura";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -67,14 +68,17 @@ async function consultar(userId: string) {
 
 async function Conteudo() {
   const user = await requireUser();
-  const r = await consultar(user.id);
+  const [r, espelho] = await Promise.all([
+    consultar(user.id),
+    estadoEspelho(user.id),
+  ]);
   const { contas, erro, agora } = r;
   const semCredenciais = "semCredenciais" in r;
 
   return (
     <>
       <PageHeader titulo={TITULO}>
-        <BotaoAtualizar />
+        {!semCredenciais && <SincronizarEspelho estado={espelho} />}
       </PageHeader>
       <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
         {semCredenciais ? (
