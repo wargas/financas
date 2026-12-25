@@ -15,7 +15,8 @@ import {
   type ClienteDespezzas,
   type DespezzasTransacao,
 } from "@/lib/despezzas";
-import { hojeISO, somarMesesISO } from "@/lib/datas";
+import { hojeISO, somarDiasISO, somarMesesISO } from "@/lib/datas";
+import { notificarNovasTransacoes } from "@/lib/notificacoes/despezzas";
 
 // Copia do Despezzas para o banco as transações, contas e cartões de um usuário
 // (ver as tabelas despezzas_espelho_* em lib/db/schema.ts). A API devolve tudo de
@@ -28,6 +29,12 @@ export const MESES_DEPOIS = 24;
 /** As transações são pedidas em blocos deste tamanho (meses). */
 const MESES_POR_PEDIDO = 12;
 const LINHAS_POR_INSERT = 500;
+/**
+ * Só avisa de transações novas datadas de até tantos dias atrás (e não futuras):
+ * as que entram pelas bordas do período espelhado, quando o mês vira, não são
+ * novidade.
+ */
+const DIAS_AVISO = 45;
 
 export type ResultadoSincronizacao =
   | {
@@ -38,6 +45,11 @@ export type ResultadoSincronizacao =
       contas: number;
       cartoes: number;
       ms: number;
+      /** Transações que não estavam no espelho (só conta a partir da 2ª sincronização). */
+      novas: number;
+      /** Se o aviso das novas foi mandado; o erro, se falhou. */
+      notificado: boolean;
+      erroNotificacao?: string;
     }
   | { ok: false; erro: string; ms: number };
 
@@ -121,7 +133,35 @@ export async function sincronizarUsuario(
       dados: t,
     }));
 
+    const hoje = hojeISO();
+    const desde = somarDiasISO(hoje, -DIAS_AVISO);
+    let novas: DespezzasTransacao[] = [];
+
     await db.transaction(async (tx) => {
+      // O que já estava espelhado, para achar as novas. Na primeira sincronização
+      // (sem nada guardado) tudo seria "novo": não conta.
+      const anteriores = await tx
+        .select({
+          id: despezzasEspelhoTransacao.despezzasId,
+          data: despezzasEspelhoTransacao.data,
+        })
+        .from(despezzasEspelhoTransacao)
+        .where(eq(despezzasEspelhoTransacao.userId, userId));
+      if (anteriores.length) {
+        const vistas = new Set(anteriores.map((a) => `${a.id}|${a.data}`));
+        novas = [...unicas.entries()]
+          .filter(([chave, t]) => {
+            const data = t.date.slice(0, 10);
+            return (
+              !vistas.has(chave) &&
+              data >= desde &&
+              data <= hoje &&
+              !t.is_hidden_duplicate
+            );
+          })
+          .map(([, t]) => t);
+      }
+
       await tx
         .delete(despezzasEspelhoTransacao)
         .where(eq(despezzasEspelhoTransacao.userId, userId));
@@ -163,6 +203,15 @@ export async function sincronizarUsuario(
         .onDuplicateKeyUpdate({ set: status });
     });
 
+    // O espelho já está gravado: uma falha no aviso não desfaz a sincronização.
+    let notificado = false;
+    let erroNotificacao: string | undefined;
+    try {
+      notificado = await notificarNovasTransacoes(userId, novas);
+    } catch (e) {
+      erroNotificacao = e instanceof Error ? e.message : String(e);
+    }
+
     return {
       ok: true,
       de,
@@ -171,6 +220,9 @@ export async function sincronizarUsuario(
       contas: contas.length,
       cartoes: cartoes.length,
       ms: Date.now() - inicio,
+      novas: novas.length,
+      notificado,
+      erroNotificacao,
     };
   } catch (e) {
     const erro = mensagemErroDespezzas(e);

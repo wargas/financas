@@ -78,6 +78,8 @@ export type DespezzasTransacao = {
   installments: number;
   is_bill_payment: boolean | null;
   is_previous_balance: boolean | null;
+  /** Duplicata escondida pelo Despezzas. */
+  is_hidden_duplicate?: boolean | null;
   category_id: string | null;
   category: { id: string; name: string } | null;
   account: { id: string; name: string } | null;

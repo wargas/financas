@@ -11,6 +11,9 @@ de `ESPELHO_VALIDADE_HORAS` sem sincronizar.
   gasta poucas requisições (contas, cartões e um pedido de transações por ano).
 - Falhas ficam em `despezzas_espelho_status`. O que já estava espelhado continua
   valendo.
+- Quando uma rodada traz transações que não estavam no espelho (datadas dos
+  últimos 45 dias, sem contar as futuras), o usuário recebe um aviso no WhatsApp,
+  se configurou em Configurações. A primeira sincronização não avisa.
 - No app, "Sincronizar agora" (em Contas e nos painéis de conciliação) faz uma
   rodada na hora para o próprio usuário. Salvar as credenciais também dispara uma.
 

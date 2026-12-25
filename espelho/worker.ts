@@ -37,11 +37,17 @@ async function rodada() {
   for (const userId of usuarios) {
     if (parar) break;
     const r = await sincronizarUsuario(userId);
-    if (r.ok)
+    if (r.ok) {
+      const aviso =
+        r.novas === 0
+          ? ""
+          : r.erroNotificacao
+            ? `, ${r.novas} nova(s), aviso falhou: ${r.erroNotificacao}`
+            : `, ${r.novas} nova(s)${r.notificado ? ", aviso enviado" : ""}`;
       log(
-        `usuário ${userId.slice(0, 8)}: ${r.transacoes} transações, ${r.contas} contas, ${r.cartoes} cartões (${r.de}..${r.ate}) em ${r.ms} ms`,
+        `usuário ${userId.slice(0, 8)}: ${r.transacoes} transações, ${r.contas} contas, ${r.cartoes} cartões (${r.de}..${r.ate}) em ${r.ms} ms${aviso}`,
       );
-    else {
+    } else {
       falhas++;
       log(`usuário ${userId.slice(0, 8)}: falhou em ${r.ms} ms: ${r.erro}`);
     }

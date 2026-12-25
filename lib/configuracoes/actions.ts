@@ -6,6 +6,7 @@ import { sincronizarUsuario } from "@/lib/espelho/sincronizar";
 import { executar } from "@/lib/resultado";
 import { requireUser } from "@/lib/session";
 import * as despezzas from "./despezzas";
+import * as whatsapp from "./whatsapp";
 
 export async function salvarCredencialDespezzas(input: {
   token: string;
@@ -26,5 +27,32 @@ export async function removerCredencialDespezzas() {
     const user = await requireUser();
     await despezzas.removerCredencialDespezzas(user.id);
     refresh();
+  });
+}
+
+export async function salvarConfigWhatsapp(input: {
+  token?: string;
+  telefone: string;
+  novasTransacoes: boolean;
+}) {
+  return executar(async () => {
+    const user = await requireUser();
+    await whatsapp.salvarConfigWhatsapp(user.id, input);
+    refresh();
+  });
+}
+
+export async function removerConfigWhatsapp() {
+  return executar(async () => {
+    const user = await requireUser();
+    await whatsapp.removerConfigWhatsapp(user.id);
+    refresh();
+  });
+}
+
+export async function testarWhatsapp() {
+  return executar(async () => {
+    const user = await requireUser();
+    await whatsapp.testarWhatsapp(user.id);
   });
 }

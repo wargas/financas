@@ -298,6 +298,22 @@ export const despezzasCredencial = mysqlTable("despezzas_credencial", {
   atualizadoEm: timestamp("atualizado_em", { fsp: 3 }).notNull().defaultNow(),
 });
 
+// Notificações por WhatsApp (API wuzapi em wa.deltex.com.br) de cada usuário: a
+// chave da API (cifrada com CREDENCIAIS_CHAVE) e o destino das mensagens.
+export const notificacaoWhatsapp = mysqlTable("notificacao_whatsapp", {
+  userId: varchar("user_id", { length: 36 })
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  tokenCifrado: varchar("token_cifrado", { length: 512 }).notNull(),
+  /** Final da chave, para identificar sem mostrar o segredo. */
+  tokenFinal: varchar("token_final", { length: 8 }).notNull(),
+  /** Número (só dígitos, com DDI) ou JID do WhatsApp (ex.: "…@lid", "…@g.us"). */
+  telefone: varchar("telefone", { length: 120 }).notNull(),
+  /** Avisar quando o espelho trouxer transações novas do Despezzas. */
+  novasTransacoes: boolean("novas_transacoes").notNull().default(true),
+  atualizadoEm: timestamp("atualizado_em", { fsp: 3 }).notNull().defaultNow(),
+});
+
 // Espelho do Despezzas: cópia das transações, contas e cartões de cada usuário,
 // mantida pelo serviço de sincronização (espelho/worker.ts). O app lê daqui em vez
 // de consultar a API a cada tela. `dados` guarda o item como a API devolveu.
