@@ -326,6 +326,7 @@ function FaturasDoMes({
             <TableHead className="pl-4">Cartão</TableHead>
             <TableHead className="max-md:hidden">Fechamento</TableHead>
             <TableHead className="max-md:hidden">Vencimento</TableHead>
+            <TableHead className="max-sm:hidden">Status</TableHead>
             <TableHead className="text-right">Fatura</TableHead>
             <TableHead className="w-0 pr-4">
               <span className="sr-only">Ações</span>
@@ -368,6 +369,9 @@ function FaturasDoMes({
                     </span>
                   )}
                 </TableCell>
+                <TableCell className="max-sm:hidden">
+                  <SituacaoFatura fatura={f} />
+                </TableCell>
                 <TableCell className="text-right">
                   <ValorFatura fatura={f} />
                 </TableCell>
@@ -385,9 +389,12 @@ function FaturasDoMes({
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell className="pl-4 font-semibold" colSpan={3}>
-              <span className="md:hidden">Total</span>
-              <span className="max-md:hidden">Total de {titulo}</span>
+            <TableCell className="pl-4 font-semibold md:hidden">
+              Total
+            </TableCell>
+            <TableCell className="max-sm:hidden md:hidden" />
+            <TableCell className="pl-4 font-semibold max-md:hidden" colSpan={4}>
+              Total de {titulo}
             </TableCell>
             <TableCell className="text-right font-semibold tabular-nums">
               {total ? formatarBRL(total) : "—"}
@@ -400,28 +407,44 @@ function FaturasDoMes({
   );
 }
 
-/** Valor e status da fatura (ou "—" sem fatura). */
-function ValorFatura({ fatura }: { fatura: Fatura | null | undefined }) {
-  if (!fatura || !fatura.valor)
-    return <span className="text-muted-foreground">—</span>;
-  const status = STATUS[fatura.status] ?? {
+const statusDa = (fatura: Fatura) =>
+  STATUS[fatura.status] ?? {
     rotulo: fatura.status,
     classe: "text-muted-foreground",
   };
-  const detalhe =
-    `Vence em ${diaMes(fatura.vencimento)}, fecha em ${diaMes(fatura.fechamento)}` +
-    (fatura.pago ? ` · pago ${formatarBRL(fatura.pago)}` : "") +
-    (fatura.saldo && fatura.status !== "PAID"
-      ? ` · falta ${formatarBRL(fatura.saldo)}`
-      : "");
+
+/** Status da fatura e, se houver, quanto já foi pago ou quanto falta. */
+function SituacaoFatura({ fatura }: { fatura: Fatura | null | undefined }) {
+  if (!fatura || !fatura.valor)
+    return <span className="text-muted-foreground">—</span>;
+  const status = statusDa(fatura);
+  const falta = fatura.status !== "PAID" && fatura.saldo > 0;
   return (
-    <span className="inline-flex flex-col items-end" title={detalhe}>
+    <>
+      <p className={cn("whitespace-nowrap", status.classe)}>{status.rotulo}</p>
+      {(falta || (fatura.pago > 0 && fatura.pago !== fatura.valor)) && (
+        <p className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+          {falta
+            ? `falta ${formatarBRL(fatura.saldo)}`
+            : `pago ${formatarBRL(fatura.pago)}`}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Valor da fatura (ou "—" sem fatura); no celular, o status vai embaixo. */
+function ValorFatura({ fatura }: { fatura: Fatura | null | undefined }) {
+  if (!fatura || !fatura.valor)
+    return <span className="text-muted-foreground">—</span>;
+  const status = statusDa(fatura);
+  return (
+    <span className="inline-flex flex-col items-end">
       <span className="tabular-nums">{formatarBRL(fatura.valor)}</span>
-      <span className={cn("text-xs whitespace-nowrap", status.classe)}>
+      <span
+        className={cn("text-xs whitespace-nowrap sm:hidden", status.classe)}
+      >
         {status.rotulo}
-        {fatura.status !== "PAID" &&
-          fatura.status !== "FUTURE" &&
-          ` · ${diaMes(fatura.vencimento)}`}
       </span>
     </span>
   );
