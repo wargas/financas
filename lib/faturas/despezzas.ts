@@ -9,7 +9,9 @@ import {
   mensagemErroDespezzas,
 } from "@/lib/despezzas";
 import { cartoesDoEspelho } from "@/lib/espelho/leitura";
-import { ErroDeUsuario } from "@/lib/resultado";
+import { somarMesesISO } from "@/lib/datas";
+import type { DespezzasTransacao } from "@/lib/despezzas";
+import { ErroDeUsuario } from "@/lib/erros";
 
 // Faturas de cartão do Despezzas. Não há listagem: é uma consulta por cartão e mês
 // (o mês do vencimento). As respostas ficam guardadas no banco (despezzas_cache) e
@@ -347,4 +349,123 @@ export async function atualizarFatura(
     anterior: anterior?.valor ?? null,
     valor: r.dados?.valor ?? null,
   };
+}
+
+/**
+ * Mês (YYYY-MM, o do vencimento) da fatura em que entra uma compra feita em `data`
+ * (YYYY-MM-DD): fecha no dia de fechamento do mês da compra, ou do seguinte se a
+ * compra foi no dia do fechamento ou depois; vence no mesmo mês do fechamento se o
+ * dia do vencimento vier depois, senão no seguinte.
+ */
+export function mesDaFatura(
+  data: string,
+  cartao: Pick<CartaoFatura, "diaFechamento" | "diaVencimento">,
+) {
+  const dia = Number(data.slice(8, 10));
+  const fechamento =
+    dia < cartao.diaFechamento
+      ? data
+      : somarMesesISO(`${data.slice(0, 7)}-01`, 1);
+  const vencimento =
+    cartao.diaVencimento > cartao.diaFechamento
+      ? fechamento
+      : somarMesesISO(`${fechamento.slice(0, 7)}-01`, 1);
+  return vencimento.slice(0, 7);
+}
+
+/** Dias antes do fechamento cadastrado em que o banco pode já ter fechado a fatura. */
+const DIAS_FECHAMENTO_ANTECIPADO = 5;
+
+export type FaturaAtualizada = {
+  cartaoId: string;
+  cartao: string;
+  mes: string;
+  anterior: number | null;
+  fatura: Fatura | null;
+};
+
+/**
+ * Atualiza (consulta de novo no Despezzas e guarda) as faturas abertas dos cartões
+ * em que entraram as compras: a fatura calculada pela data de cada compra e a que
+ * está guardada como aberta, se for outra (perto do fechamento as duas podem
+ * diferir). Pagamentos de fatura não contam. Devolve as faturas consultadas.
+ */
+export async function atualizarFaturasDasCompras(
+  userId: string,
+  compras: DespezzasTransacao[],
+): Promise<FaturaAtualizada[]> {
+  const doCartao = compras.filter((t) => t.credit_card && !t.is_bill_payment);
+  if (!doCartao.length) return [];
+  const cartoes = new Map(
+    (await cartoesDoDespezzas(userId)).map((c) => [c.id, c]),
+  );
+
+  const meses = new Map<string, Set<string>>(); // cartão → meses
+  for (const t of doCartao) {
+    const cartao = cartoes.get(t.credit_card!.id);
+    if (!cartao) continue;
+    const data = t.date.slice(0, 10);
+    const mes = mesDaFatura(data, cartao);
+    if (mes < cartao.desde) continue;
+    const mesesDoCartao = meses.get(cartao.id) ?? new Set<string>();
+    mesesDoCartao.add(mes);
+    // O banco às vezes fecha alguns dias antes do dia cadastrado (fim de semana,
+    // feriado): perto do fechamento, a compra pode ter ido para a fatura seguinte.
+    const dia = Number(data.slice(8, 10));
+    if (
+      dia < cartao.diaFechamento &&
+      dia >= cartao.diaFechamento - DIAS_FECHAMENTO_ANTECIPADO
+    )
+      mesesDoCartao.add(somarMesesISO(`${mes}-01`, 1).slice(0, 7));
+    meses.set(cartao.id, mesesDoCartao);
+  }
+  if (!meses.size) return [];
+
+  // A fatura guardada como aberta, entre um mês antes e dois depois das calculadas.
+  const vizinhas = [...meses].flatMap(([id, ms]) =>
+    [...ms].flatMap((m) =>
+      [-1, 0, 1, 2].map((n) => ({
+        id,
+        mes: somarMesesISO(`${m}-01`, n).slice(0, 7),
+      })),
+    ),
+  );
+  const guardadas = await lerCache<{ fatura: Fatura | null }>(
+    userId,
+    vizinhas.map((v) => chaveFatura(v.id, v.mes)),
+  );
+  for (const v of vizinhas)
+    if (
+      guardadas.get(chaveFatura(v.id, v.mes))?.dados.fatura?.status === "OPEN"
+    )
+      meses.get(v.id)!.add(v.mes);
+
+  const pares = [...meses].flatMap(([id, ms]) =>
+    [...ms].sort().map((mes) => ({ id, mes })),
+  );
+  const respostas = await emLotes(
+    pares.map((p) => () => consultarFatura(userId, p.id, p.mes)),
+    4,
+  );
+  const atualizadas: FaturaAtualizada[] = [];
+  const novas: { chave: string; dados: { fatura: Fatura | null } }[] = [];
+  pares.forEach((p, i) => {
+    const r = respostas[i];
+    if (!r.ok) return; // continua valendo o que estava guardado
+    const chave = chaveFatura(p.id, p.mes);
+    novas.push({ chave, dados: { fatura: r.dados } });
+    atualizadas.push({
+      cartaoId: p.id,
+      cartao: cartoes.get(p.id)!.nome,
+      mes: p.mes,
+      anterior: guardadas.get(chave)?.dados.fatura?.valor ?? null,
+      fatura: r.dados,
+    });
+  });
+  await gravarCache(userId, novas);
+  // Só é erro se nenhuma consulta deu certo.
+  const falha = respostas.find((r) => !r.ok);
+  if (!atualizadas.length && falha && !falha.ok)
+    throw new ErroDeUsuario(falha.erro);
+  return atualizadas;
 }

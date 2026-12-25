@@ -14,6 +14,10 @@ de `ESPELHO_VALIDADE_HORAS` sem sincronizar.
 - Quando uma rodada traz transações que não estavam no espelho (datadas dos
   últimos 45 dias, sem contar as futuras), o usuário recebe um aviso no WhatsApp,
   se configurou em Configurações. A primeira sincronização não avisa.
+- Compra nova no cartão atualiza a fatura aberta daquele cartão (a calculada pela
+  data da compra e pelos dias de fechamento e vencimento, a seguinte se a compra
+  foi perto do fechamento, e a que estiver guardada como aberta). O aviso no
+  WhatsApp mostra o valor novo.
 - No app, "Sincronizar agora" (em Contas e nos painéis de conciliação) faz uma
   rodada na hora para o próprio usuário. Salvar as credenciais também dispara uma.
 

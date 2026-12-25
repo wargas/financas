@@ -44,8 +44,13 @@ async function rodada() {
           : r.erroNotificacao
             ? `, ${r.novas} nova(s), aviso falhou: ${r.erroNotificacao}`
             : `, ${r.novas} nova(s)${r.notificado ? ", aviso enviado" : ""}`;
+      const faturas = r.erroFaturas
+        ? `, faturas falharam: ${r.erroFaturas}`
+        : r.faturas
+          ? `, ${r.faturas} fatura(s) atualizada(s)`
+          : "";
       log(
-        `usuário ${userId.slice(0, 8)}: ${r.transacoes} transações, ${r.contas} contas, ${r.cartoes} cartões (${r.de}..${r.ate}) em ${r.ms} ms${aviso}`,
+        `usuário ${userId.slice(0, 8)}: ${r.transacoes} transações, ${r.contas} contas, ${r.cartoes} cartões (${r.de}..${r.ate}) em ${r.ms} ms${aviso}${faturas}`,
       );
     } else {
       falhas++;

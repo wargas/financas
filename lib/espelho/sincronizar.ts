@@ -16,6 +16,10 @@ import {
   type DespezzasTransacao,
 } from "@/lib/despezzas";
 import { hojeISO, somarDiasISO, somarMesesISO } from "@/lib/datas";
+import {
+  atualizarFaturasDasCompras,
+  type FaturaAtualizada,
+} from "@/lib/faturas/despezzas";
 import { notificarNovasTransacoes } from "@/lib/notificacoes/despezzas";
 
 // Copia do Despezzas para o banco as transações, contas e cartões de um usuário
@@ -50,6 +54,9 @@ export type ResultadoSincronizacao =
       /** Se o aviso das novas foi mandado; o erro, se falhou. */
       notificado: boolean;
       erroNotificacao?: string;
+      /** Faturas abertas atualizadas por causa de compras novas no cartão. */
+      faturas: number;
+      erroFaturas?: string;
     }
   | { ok: false; erro: string; ms: number };
 
@@ -203,13 +210,25 @@ export async function sincronizarUsuario(
         .onDuplicateKeyUpdate({ set: status });
     });
 
-    // O espelho já está gravado: uma falha no aviso não desfaz a sincronização.
+    // O espelho já está gravado: falhas daqui em diante não desfazem a sincronização.
+    const mensagemDe = (e: unknown) =>
+      e instanceof Error ? e.message : String(e);
+
+    // Compra nova no cartão: a fatura aberta daquele cartão mudou.
+    let faturas: FaturaAtualizada[] = [];
+    let erroFaturas: string | undefined;
+    try {
+      faturas = await atualizarFaturasDasCompras(userId, novas);
+    } catch (e) {
+      erroFaturas = mensagemDe(e);
+    }
+
     let notificado = false;
     let erroNotificacao: string | undefined;
     try {
-      notificado = await notificarNovasTransacoes(userId, novas);
+      notificado = await notificarNovasTransacoes(userId, novas, faturas);
     } catch (e) {
-      erroNotificacao = e instanceof Error ? e.message : String(e);
+      erroNotificacao = mensagemDe(e);
     }
 
     return {
@@ -223,6 +242,8 @@ export async function sincronizarUsuario(
       novas: novas.length,
       notificado,
       erroNotificacao,
+      faturas: faturas.length,
+      erroFaturas,
     };
   } catch (e) {
     const erro = mensagemErroDespezzas(e);
