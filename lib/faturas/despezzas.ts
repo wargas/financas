@@ -93,42 +93,48 @@ async function consultarCartoes(
   }
 }
 
+type Bill = {
+  status: StatusFatura;
+  expiring_date: string;
+  closing_date: string;
+  value: number;
+  paid: number;
+  balance: number;
+  isPending?: boolean;
+};
+
+/** Fatura do cartão no mês de vencimento, com as transações dela (GET /v2/bills/show-by-card). */
+async function buscarFatura(userId: string, cartaoId: string, mes: string) {
+  const despezzas = await clienteDespezzas(userId);
+  const { data } = await despezzas.get<{
+    bill?: Bill | null;
+    transactions?: DespezzasTransacao[] | null;
+  }>(`/v2/bills/show-by-card/${cartaoId}`, {
+    params: { date: `${mes}-01` },
+  });
+  return data;
+}
+
+function paraFatura(b: Bill): Fatura {
+  return {
+    status: b.status,
+    vencimento: b.expiring_date.slice(0, 10),
+    fechamento: b.closing_date.slice(0, 10),
+    valor: (b.value || b.paid || 0) / 100,
+    pago: (b.paid ?? 0) / 100,
+    saldo: (b.balance ?? 0) / 100,
+    emAberto: !!b.isPending,
+  };
+}
+
 async function consultarFatura(
   userId: string,
   cartaoId: string,
   mes: string,
 ): Promise<Resultado<Fatura | null>> {
-  type Bill = {
-    status: StatusFatura;
-    expiring_date: string;
-    closing_date: string;
-    value: number;
-    paid: number;
-    balance: number;
-    isPending?: boolean;
-  };
   try {
-    const despezzas = await clienteDespezzas(userId);
-    const { data } = await despezzas.get<{ bill?: Bill | null }>(
-      `/v2/bills/show-by-card/${cartaoId}`,
-      {
-        params: { date: `${mes}-01` },
-      },
-    );
-    const b = data.bill;
-    if (!b) return { ok: true, dados: null };
-    return {
-      ok: true,
-      dados: {
-        status: b.status,
-        vencimento: b.expiring_date.slice(0, 10),
-        fechamento: b.closing_date.slice(0, 10),
-        valor: (b.value || b.paid || 0) / 100,
-        pago: (b.paid ?? 0) / 100,
-        saldo: (b.balance ?? 0) / 100,
-        emAberto: !!b.isPending,
-      },
-    };
+    const { bill } = await buscarFatura(userId, cartaoId, mes);
+    return { ok: true, dados: bill ? paraFatura(bill) : null };
   } catch (e) {
     return { ok: false, erro: mensagemErroDespezzas(e) };
   }
@@ -468,4 +474,67 @@ export async function atualizarFaturasDasCompras(
   if (!atualizadas.length && falha && !falha.ok)
     throw new ErroDeUsuario(falha.erro);
   return atualizadas;
+}
+
+export type CompraDaFatura = {
+  id: string;
+  /** Data da compra (YYYY-MM-DD). */
+  data: string;
+  titulo: string;
+  categoria: string | null;
+  /** "3/10" nas compras parceladas. */
+  parcela: string | null;
+  /** Em reais; negativo nos créditos (estornos, reembolsos). */
+  valor: number;
+};
+
+export type ComprasDaFatura = {
+  fatura: Fatura | null;
+  /** Da mais recente para a mais antiga; sem os pagamentos da fatura. */
+  compras: CompraDaFatura[];
+  /** Pagamentos da fatura lançados no cartão, em reais. */
+  pagamentos: number;
+};
+
+/**
+ * Compras de uma fatura (cartão e mês de vencimento), consultadas na hora no
+ * Despezzas: a resposta da fatura já traz as transações dela.
+ */
+export async function comprasDaFatura(
+  userId: string,
+  cartaoId: string,
+  mes: string,
+): Promise<ComprasDaFatura> {
+  let dados: Awaited<ReturnType<typeof buscarFatura>>;
+  try {
+    dados = await buscarFatura(userId, cartaoId, mes);
+  } catch (e) {
+    throw new ErroDeUsuario(mensagemErroDespezzas(e));
+  }
+  const transacoes = (dados.transactions ?? []).filter(
+    (t) => !t.is_hidden_duplicate,
+  );
+  const compras = transacoes
+    .filter((t) => !t.is_bill_payment)
+    .map((t) => ({
+      id: t.id,
+      data: t.date.slice(0, 10),
+      titulo: t.title || t.description || "Sem descrição",
+      categoria: t.category?.name ?? null,
+      parcela:
+        t.installments > 1 && t.installment_number
+          ? `${t.installment_number}/${t.installments}`
+          : null,
+      valor: (t.is_expense ? t.amount : -t.amount) / 100,
+    }))
+    .sort((a, b) => b.data.localeCompare(a.data));
+  const pagamentos =
+    transacoes
+      .filter((t) => t.is_bill_payment)
+      .reduce((s, t) => s + t.amount, 0) / 100;
+  return {
+    fatura: dados.bill ? paraFatura(dados.bill) : null,
+    compras,
+    pagamentos,
+  };
 }

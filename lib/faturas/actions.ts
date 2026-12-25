@@ -6,7 +6,11 @@ import { mesValido } from "@/lib/datas";
 import { ErroDeUsuario, executar } from "@/lib/resultado";
 import { requireUser } from "@/lib/session";
 import * as caixa from "./caixa";
-import { atualizarFatura as atualizarUma, faturasDoAno } from "./despezzas";
+import {
+  atualizarFatura as atualizarUma,
+  comprasDaFatura,
+  faturasDoAno,
+} from "./despezzas";
 
 /** Consulta de novo no Despezzas as faturas do ano e guarda o resultado. */
 export async function atualizarFaturas(ano: number) {
@@ -38,5 +42,16 @@ export async function atualizarFatura(cartaoId: string, mes: string) {
     const r = await atualizarUma(user.id, id, m);
     refresh();
     return r;
+  });
+}
+
+/** Compras de uma fatura (cartão e mês de vencimento), consultadas no Despezzas. */
+export async function verComprasDaFatura(cartaoId: string, mes: string) {
+  return executar(async () => {
+    const user = await requireUser();
+    const id = z.string().min(1).max(60).parse(cartaoId);
+    const m = mesValido(mes);
+    if (!m) throw new ErroDeUsuario("Mês inválido");
+    return comprasDaFatura(user.id, id, m);
   });
 }

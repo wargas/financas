@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { Landmark, RefreshCw } from "lucide-react";
+import { Landmark, ReceiptText, RefreshCw } from "lucide-react";
 import { BotaoAtualizarFaturas } from "@/components/faturas/botao-atualizar-faturas";
 import {
   AbasFaturas,
@@ -9,6 +9,7 @@ import { FaturasGrafico } from "@/components/faturas/faturas-chart";
 import { FaturasPorMes } from "@/components/faturas/faturas-por-mes";
 import { NavegacaoAnoFaturas } from "@/components/faturas/navegacao-ano";
 import { AtualizarFatura } from "@/components/faturas/atualizar-fatura";
+import { ComprasDaFaturaBotao } from "@/components/faturas/compras-da-fatura";
 import { ExportarFatura } from "@/components/faturas/exportar-fatura";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
@@ -274,6 +275,11 @@ function Faturas({
                 aria-hidden
               />{" "}
               consulta de novo só aquela fatura no Despezzas;{" "}
+              <ReceiptText
+                className="mx-0.5 inline size-3.5 align-[-2px]"
+                aria-hidden
+              />{" "}
+              mostra as compras dela;{" "}
               <Landmark
                 className="mx-0.5 inline size-3.5 align-[-2px]"
                 aria-hidden
@@ -421,7 +427,7 @@ function ValorFatura({ fatura }: { fatura: Fatura | null | undefined }) {
   );
 }
 
-/** Atualizar a fatura no Despezzas e lançá-la no fluxo de caixa. */
+/** Atualizar a fatura no Despezzas, ver as compras dela e lançá-la no fluxo de caixa. */
 function AcoesFatura({
   fatura,
   cartao,
@@ -440,16 +446,23 @@ function AcoesFatura({
         <AtualizarFatura cartaoId={cartao.id} mes={mes} cartao={cartao.nome} />
       )}
       {fatura && fatura.valor ? (
-        <ExportarFatura
-          cartaoId={cartao.id}
-          mes={mes}
-          cartao={cartao.nome}
-          valor={fatura.valor}
-          noCaixa={noCaixa[`${cartao.id}:${mes}`]}
-        />
+        <>
+          <ComprasDaFaturaBotao
+            cartaoId={cartao.id}
+            mes={mes}
+            cartao={cartao.nome}
+          />
+          <ExportarFatura
+            cartaoId={cartao.id}
+            mes={mes}
+            cartao={cartao.nome}
+            valor={fatura.valor}
+            noCaixa={noCaixa[`${cartao.id}:${mes}`]}
+          />
+        </>
       ) : (
         // Mantém o alinhamento dos botões entre as linhas.
-        <span className="size-6" aria-hidden />
+        <span className="w-[3.25rem]" aria-hidden />
       )}
     </span>
   );
