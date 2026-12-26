@@ -38,6 +38,7 @@ const schemaMovimento = z.object({
     .string()
     .refine((m) => mesValido(m) !== null, "Competência inválida")
     .optional(),
+  pago: z.boolean().optional(),
 });
 
 export async function salvarMovimento(userId: string, input: MovimentoInput) {
@@ -48,6 +49,7 @@ export async function salvarMovimento(userId: string, input: MovimentoInput) {
     tipo: d.tipo,
     valorCentavos: centavos(d.valor),
     competencia: competenciaDoMovimento(d.data, d.competencia),
+    ...(d.pago !== undefined && { pago: d.pago }),
   };
   if (d.id) {
     const [r] = await db
@@ -109,6 +111,7 @@ const schemaAlteracaoLote = z
       .positive("O valor deve ser maior que zero")
       .max(100_000_000)
       .optional(),
+    pago: z.boolean().optional(),
     competencia: z
       .union([
         z.object({
@@ -154,6 +157,7 @@ export async function alterarMovimentosEmLote(
     ...(a.tipo && { tipo: a.tipo }),
     ...(a.descricao && { descricao: a.descricao }),
     ...(a.valor && { valorCentavos: centavos(a.valor) }),
+    ...(a.pago !== undefined && { pago: a.pago }),
   };
   if (Object.keys(campos).length)
     await db.update(caixaMovimento).set(campos).where(doUsuario);
@@ -270,6 +274,7 @@ export async function adicionarLancamentosAoCaixa(
       descricao: lancamento.descricao,
       valorCentavos: lancamento.valorCentavos,
       competencia: lancamento.competencia,
+      pago: lancamento.pago,
       tipo: categoria.tipo,
     })
     .from(lancamento)
@@ -308,8 +313,9 @@ export async function adicionarLancamentosAoCaixa(
       descricao: o.descricao,
       tipo: o.tipo === "receita" ? ("entrada" as const) : ("saida" as const),
       valorCentavos: o.valorCentavos,
-      // A competência do lançamento vem junto.
+      // A competência e o pago do lançamento vêm junto.
       competencia: o.competencia,
+      pago: o.pago,
     };
     const k = chave(mov);
     if (!jaNoCaixa.has(k)) novos.set(k, mov);

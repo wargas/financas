@@ -8,6 +8,7 @@ import { buscarTransacoes, mensagemErroDespezzas } from "@/lib/despezzas";
 import {
   competenciaDe,
   deslocamentoCompetencia,
+  hojeISO,
   somarDiasISO,
 } from "@/lib/datas";
 import { ErroDeUsuario } from "@/lib/resultado";
@@ -238,19 +239,22 @@ export async function lancarNoCaixa(
   const candidatos = await candidatosNoCaixa(userId, movimentos);
   const usados = new Set<number>();
   const novos: (typeof caixaMovimento.$inferInsert)[] = [];
-  const vincular: { id: number; chave: string }[] = [];
+  const vincular: { id: number; chave: string; pago: boolean }[] = [];
   const faturas: string[] = [];
+  // O que já aconteceu no banco (até hoje) entra no caixa como pago.
+  const hoje = hojeISO();
   for (const { chave, ...m } of [...movimentos].sort((a, b) =>
     a.data.localeCompare(b.data),
   )) {
+    const pago = m.data <= hoje;
     const par = parDe(m, candidatos, usados);
     if (!par) {
-      novos.push({ userId, ...m, origem: origemCaixa(chave) });
+      novos.push({ userId, ...m, pago, origem: origemCaixa(chave) });
       continue;
     }
     usados.add(par.id);
     if (par.origem) faturas.push(chave);
-    else vincular.push({ id: par.id, chave });
+    else vincular.push({ id: par.id, chave, pago });
   }
 
   await db.transaction(async (tx) => {
@@ -262,7 +266,10 @@ export async function lancarNoCaixa(
     for (const v of vincular)
       await tx
         .update(caixaMovimento)
-        .set({ origem: origemCaixaVinculada(v.chave) })
+        .set({
+          origem: origemCaixaVinculada(v.chave),
+          ...(v.pago && { pago: true }),
+        })
         .where(
           and(eq(caixaMovimento.id, v.id), eq(caixaMovimento.userId, userId)),
         );

@@ -430,6 +430,8 @@ export const caixaMovimento = mysqlTable(
     valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull(), // sempre positivo
     // Mês de referência (YYYY-MM-01); por padrão, o mês da data.
     competencia: date("competencia", { mode: "string" }).notNull(),
+    // Já pago/recebido (saiu ou entrou de fato no caixa).
+    pago: boolean("pago").notNull().default(false),
     // Origem do movimento (ex.: "fatura:<cartão>:<YYYY-MM>"), para atualizá-lo em vez de duplicar.
     origem: varchar("origem", { length: 120 }),
     createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),

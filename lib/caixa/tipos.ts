@@ -10,6 +10,7 @@ export type MovimentoCaixa = {
   tipo: TipoMovimento;
   valor: number; // reais, sempre positivo
   competencia: string; // YYYY-MM (por padrão, o mês da data)
+  pago: boolean;
 };
 
 export type CaixaDoPeriodo = {
@@ -35,6 +36,8 @@ export type MovimentoInput = {
   valor: number;
   /** YYYY-MM; sem ela, o mês da data. */
   competencia?: string;
+  /** Sem ele, a nova fica não paga e a editada mantém como estava. */
+  pago?: boolean;
 };
 
 /** Um mês no gráfico anual do caixa. */
@@ -51,6 +54,7 @@ export type AlteracaoMovimentosLote = {
   data?: string;
   descricao?: string;
   valor?: number;
+  pago?: boolean;
   /**
    * Nova competência: um mês fixo para todas (`{ mes: "YYYY-MM" }`) ou relativa
    * à data de cada uma (`{ meses: -1 }` = mês anterior à data, 0 = mês da data).

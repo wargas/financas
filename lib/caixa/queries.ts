@@ -75,6 +75,7 @@ const colunasMovimento = {
   tipo: caixaMovimento.tipo,
   valorCentavos: caixaMovimento.valorCentavos,
   competencia: caixaMovimento.competencia,
+  pago: caixaMovimento.pago,
 };
 
 const paraMovimento = ({
@@ -88,6 +89,7 @@ const paraMovimento = ({
   tipo: "entrada" | "saida";
   valorCentavos: number;
   competencia: string;
+  pago: boolean;
 }): MovimentoCaixa => ({
   ...m,
   valor: valorCentavos / 100,

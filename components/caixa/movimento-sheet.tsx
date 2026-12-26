@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import { ArrowDownLeft, ArrowUpRight, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { InputMoeda } from "@/components/ui/input-moeda";
 import { Label } from "@/components/ui/label";
@@ -51,6 +52,8 @@ export type RascunhoMovimento = {
   valor: number | null;
   /** YYYY-MM; sem ela, o mês da data. */
   competencia?: string;
+  /** Sem ele (nova), pago se a data já passou ou é hoje. */
+  pago?: boolean;
 };
 
 /** Opções de competência na edição em lote. */
@@ -114,6 +117,8 @@ function Formulario({
       : 0,
   );
   const dataValida = /^\d{4}-\d{2}-\d{2}$/.test(form.data);
+  // Sem escolha, uma nova é paga se a data já chegou.
+  const pago = form.pago ?? (dataValida && form.data <= hojeISO());
   const itensCompetencia = useMemo(() => {
     const ns = new Set([-2, -1, 0, 1, 2, deslocamento]);
     return Object.fromEntries(
@@ -135,6 +140,7 @@ function Formulario({
     startTransition(async () => {
       const r = await salvarMovimento({
         ...form,
+        pago,
         valor: form.valor!,
         competencia: competenciaDe(form.data, deslocamento),
       });
@@ -147,7 +153,7 @@ function Formulario({
         form.tipo === "entrada" ? "Entrada registrada" : "Saída registrada",
       );
       // Continua aberto, com o tipo e a data, para lançar a próxima em sequência.
-      setForm((f) => ({ ...f, descricao: "", valor: null }));
+      setForm((f) => ({ ...f, descricao: "", valor: null, pago: undefined }));
       descricaoRef.current?.focus();
     });
   }
@@ -272,6 +278,14 @@ function Formulario({
             Ex.: aluguel de dezembro pago em janeiro → mês anterior.
           </span>
         </div>
+
+        <Label className="flex items-center gap-2 font-normal">
+          <Checkbox
+            checked={pago}
+            onCheckedChange={(v) => setForm((f) => ({ ...f, pago: v }))}
+          />
+          {form.tipo === "entrada" ? "Recebido" : "Pago"}
+        </Label>
       </div>
 
       <SheetFooter>

@@ -11,6 +11,8 @@ import {
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
+  Circle,
+  CircleCheck,
   EllipsisVertical,
   Pencil,
   Plus,
@@ -30,7 +32,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { excluirMovimento, excluirMovimentos } from "@/lib/caixa/actions";
+import {
+  alterarMovimentosEmLote,
+  excluirMovimento,
+  excluirMovimentos,
+} from "@/lib/caixa/actions";
 import {
   LIMITE_ALERTA_CAIXA,
   type CaixaDoPeriodo,
@@ -121,7 +127,7 @@ export function CaixaView({
 }) {
   // Movimentação aberta no drawer (null = fechado).
   const [aberto, setAberto] = useState<RascunhoMovimento | null>(null);
-  const [, startAcao] = useTransition();
+  const [acaoPendente, startAcao] = useTransition();
   const novo = () =>
     setAberto({ tipo: "saida", data: dataPadrao, descricao: "", valor: null });
 
@@ -238,6 +244,20 @@ export function CaixaView({
     });
   }
 
+  /** Marca como pago (ou não) as movimentações indicadas. */
+  function definirPago(ids: number[], pago: boolean) {
+    startAcao(async () => {
+      const r = await alterarMovimentosEmLote(ids, { pago });
+      if (!r.ok) return void toast.error(r.erro);
+      if (ids.length > 1) {
+        const k = r.dados.alteradas;
+        toast.success(
+          `${k === 1 ? "1 movimentação marcada" : `${k} movimentações marcadas`} como ${pago ? "paga" : "não paga"}`,
+        );
+      }
+    });
+  }
+
   const todosRecolhidos =
     dias.length > 0 && dias.every((d) => recolhidos.has(d.data));
 
@@ -249,6 +269,7 @@ export function CaixaView({
       descricao: m.descricao,
       valor: m.valor,
       competencia: m.competencia,
+      pago: m.pago,
     });
   }
 
@@ -338,6 +359,25 @@ export function CaixaView({
         {formatarBRL(m.saldo)}
       </td>
       <td className="px-2 py-1 text-right whitespace-nowrap">
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          disabled={acaoPendente}
+          onClick={() => definirPago([m.id], !m.pago)}
+          title={
+            m.pago
+              ? "Pago — clique para marcar como não pago"
+              : "Não pago — clique para marcar como pago"
+          }
+          aria-label={`${m.pago ? "Marcar como não pago" : "Marcar como pago"}: ${m.descricao}`}
+          aria-pressed={m.pago}
+        >
+          {m.pago ? (
+            <CircleCheck className={corEntrada} />
+          ) : (
+            <Circle className="text-muted-foreground" />
+          )}
+        </Button>
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
@@ -536,6 +576,32 @@ export function CaixaView({
               onClick={() => setMarcados(new Set())}
             >
               <X /> Limpar
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={acaoPendente}
+              onClick={() =>
+                definirPago(
+                  selecionadas.map((l) => l.id),
+                  true,
+                )
+              }
+            >
+              <CircleCheck /> Pago
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={acaoPendente}
+              onClick={() =>
+                definirPago(
+                  selecionadas.map((l) => l.id),
+                  false,
+                )
+              }
+            >
+              <Circle /> Não pago
             </Button>
             <Button
               variant="outline"
