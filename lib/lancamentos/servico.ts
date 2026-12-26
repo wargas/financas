@@ -19,6 +19,7 @@ import {
   somarMesesISO,
 } from "@/lib/datas";
 import { ErroDeUsuario } from "@/lib/resultado";
+import { listarOrigensDosLancamentos } from "./queries";
 import {
   normalizarTags,
   TAG_MAX_CARACTERES,
@@ -45,6 +46,12 @@ const schema = z
     aplicarNaSerie: z.boolean().optional(),
     semEfeito: z.boolean().optional(),
     formaPagamento: z.enum(FORMAS_PAGAMENTO).optional(),
+    // Id da conta ou do cartão no Despezzas (UUID).
+    origemId: z
+      .string()
+      .regex(/^[0-9a-f-]{36}$/i, "Conta ou cartão inválido")
+      .nullable()
+      .optional(),
     tags: z
       .array(z.string())
       .max(50)
@@ -142,6 +149,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
           pago: d.pago,
           semEfeito: d.semEfeito ?? atual.semEfeito,
           formaPagamento: d.formaPagamento ?? atual.formaPagamento,
+          origemId: d.origemId === undefined ? atual.origemId : d.origemId,
           observacao,
         })
         .where(eq(lancamento.id, atual.id));
@@ -163,6 +171,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
             observacao,
             semEfeito: d.semEfeito ?? atual.semEfeito,
             formaPagamento: d.formaPagamento ?? atual.formaPagamento,
+            origemId: d.origemId === undefined ? atual.origemId : d.origemId,
             competencia: sql`date_add(date_format(${lancamento.data}, '%Y-%m-01'), interval ${deslocamento} month)`,
           })
           .where(daSerie);
@@ -189,6 +198,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
           pago: i === 0 ? d.pago : false, // "já pago" vale só para a primeira parcela
           semEfeito: d.semEfeito ?? false,
           formaPagamento: d.formaPagamento ?? "a_vista",
+          origemId: d.origemId ?? null,
           observacao,
         })),
       );
@@ -220,6 +230,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
           pago: d.pago,
           semEfeito: d.semEfeito ?? false,
           formaPagamento: d.formaPagamento ?? "a_vista",
+          origemId: d.origemId ?? null,
           observacao,
         })
         .$returningId();
@@ -278,6 +289,27 @@ export async function alterarCategoriaEmLote(userId: string, ids: number[], cate
     );
   const [r] = await db.update(lancamento).set({ categoriaId: cat.id }).where(doUsuario);
   return { alterados: r.affectedRows };
+}
+
+/**
+ * Liga vários lançamentos à mesma conta ou cartão do Despezzas (null = desfaz o vínculo).
+ * A forma de pagamento acompanha: cartão de crédito → cartão; conta → à vista.
+ */
+export async function definirOrigemEmLote(userId: string, ids: number[], origemId: string | null) {
+  const lista = z.array(z.number().int().positive()).min(1, "Selecione ao menos um lançamento").max(5000).parse(ids);
+  const id = z.string().regex(/^[0-9a-f-]{36}$/i, "Conta ou cartão inválido").nullable().parse(origemId);
+  const doUsuario = and(eq(lancamento.userId, userId), inArray(lancamento.id, lista));
+  if (!id) {
+    const [r] = await db.update(lancamento).set({ origemId: null }).where(doUsuario);
+    return { alterados: r.affectedRows, origem: null };
+  }
+  const origem = (await listarOrigensDosLancamentos(userId)).find((o) => o.id === id);
+  if (!origem) throw new ErroDeUsuario("Conta ou cartão não encontrado no Despezzas");
+  const [r] = await db
+    .update(lancamento)
+    .set({ origemId: id, formaPagamento: origem.tipo === "cartao" ? "cartao" : "a_vista" })
+    .where(doUsuario);
+  return { alterados: r.affectedRows, origem };
 }
 
 /**

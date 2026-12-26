@@ -3,7 +3,8 @@ import { and, asc, eq, gte, inArray, lt, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { categoria, lancamento, lancamentoTag, tag } from "@/lib/db/schema";
 import { intervalosDosMeses, type AnoMes } from "@/lib/datas";
-import type { LancamentoLinha, VisaoMes } from "./tipos";
+import { listarOrigens } from "@/lib/despezzas";
+import type { LancamentoLinha, OrigemLancamento, VisaoMes } from "./tipos";
 
 export const colunasLancamento = {
   id: lancamento.id,
@@ -21,6 +22,7 @@ export const colunasLancamento = {
   pago: lancamento.pago,
   semEfeito: lancamento.semEfeito,
   formaPagamento: lancamento.formaPagamento,
+  origemId: lancamento.origemId,
   externoId: lancamento.externoId,
   conciliado: lancamento.conciliado,
   observacao: lancamento.observacao,
@@ -83,4 +85,21 @@ export async function listarLancamentosDosMeses(
 
 export function listarLancamentosDoMes(userId: string, am: AnoMes, visao: VisaoMes = "competencia") {
   return listarLancamentosDosMeses(userId, [am], visao);
+}
+
+/**
+ * Contas e cartões do Despezzas (do espelho, quando houver) para ligar aos lançamentos.
+ * Sem credenciais ou com o Despezzas fora do ar, a lista vem vazia: o vínculo fica só
+ * com o id guardado.
+ */
+export async function listarOrigensDosLancamentos(userId: string): Promise<OrigemLancamento[]> {
+  try {
+    const { contas, cartoes } = await listarOrigens(userId);
+    return [
+      ...contas.map((c) => ({ ...c, tipo: "conta" as const })),
+      ...cartoes.map((c) => ({ ...c, tipo: "cartao" as const })),
+    ];
+  } catch {
+    return [];
+  }
 }

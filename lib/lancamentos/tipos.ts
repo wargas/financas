@@ -16,6 +16,8 @@ export type LancamentoLinha = {
   pago: boolean;
   semEfeito: boolean; // registrado, mas fora de todos os totais
   formaPagamento: FormaPagamento;
+  /** Conta ou cartão do Despezzas por onde passou (id dele); null = não informado. */
+  origemId: string | null;
   /** Veio da importação do Despezzas (tem externo_id). */
   importado: boolean;
   /** Cadastrado à mão e conciliado com um item do Despezzas (pode ser desfeito). */
@@ -36,6 +38,7 @@ export type LancamentoInput = {
   pago: boolean;
   semEfeito?: boolean; // ausente = mantém (na edição) / falso (na criação)
   formaPagamento?: FormaPagamento; // ausente = mantém (na edição) / à vista (na criação)
+  origemId?: string | null; // conta ou cartão do Despezzas; ausente = mantém (na edição) / nenhum (na criação)
   observacao?: string;
   aplicarNaSerie?: boolean; // edição: aplicar às próximas parcelas da série
   tags?: string[]; // ausente = mantém as tags atuais (na edição)
@@ -69,3 +72,17 @@ export function normalizarTags(tags: string[]) {
 
 /** Lista do mês por competência (o que pertence ao mês) ou pela data do pagamento/recebimento. */
 export type VisaoMes = "competencia" | "data";
+
+/** Conta ou cartão do Despezzas que pode ficar ligado a um lançamento. */
+export type OrigemLancamento = {
+  id: string;
+  nome: string;
+  banco: string | null;
+  tipo: "conta" | "cartao";
+};
+
+/** Nome para mostrar da conta/cartão do lançamento (null = sem vínculo). */
+export function nomeDaOrigem(origemId: string | null, origens: Map<string, OrigemLancamento>) {
+  if (!origemId) return null;
+  return origens.get(origemId)?.nome ?? "Conta removida do Despezzas";
+}

@@ -70,6 +70,7 @@ export async function candidatosConciliacao(
       titulo: i.titulo,
       descricao: i.descricao,
       origem: i.origem,
+      origemId: i.origemId,
       formaPagamento: i.formaPagamento,
       pago: i.pago,
     };
@@ -111,7 +112,7 @@ export const entradaConciliacao = z.object({
  * Vincula o lançamento manual ao item do Despezzas: ele passa a contar como
  * importado (a importação não traz o item de novo). Descrição, categoria, data e
  * competência continuam as do lançamento; se o Despezzas diz que foi pago, marca pago,
- * e a forma de pagamento passa a ser a do Despezzas (cartão ou conta).
+ * e a forma de pagamento e a conta ou o cartão passam a ser os do Despezzas.
  */
 export async function conciliarLancamento(
   userId: string,
@@ -131,8 +132,9 @@ export async function conciliarLancamento(
     .set({
       externoId: item.chave,
       conciliado: true,
-      // O Despezzas sabe se foi no cartão ou na conta.
+      // O Despezzas sabe se foi no cartão ou na conta, e qual.
       formaPagamento: item.formaPagamento,
+      ...(item.origemId ? { origemId: item.origemId } : {}),
       ...(item.pago ? { pago: true } : {}),
     })
     .where(

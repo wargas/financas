@@ -152,6 +152,9 @@ export const lancamento = mysqlTable(
     formaPagamento: mysqlEnum("forma_pagamento", FORMAS_PAGAMENTO)
       .notNull()
       .default("a_vista"),
+    // Conta ou cartão do Despezzas (id dele) por onde passou: cartão quando a forma
+    // de pagamento é cartão, conta quando é à vista. Nulo = não informado.
+    origemId: varchar("origem_id", { length: 64 }),
     observacao: text("observacao"),
     // Origem externa (ex.: "despezzas:<id>:<data>"), evita importar o mesmo item duas vezes.
     externoId: varchar("externo_id", { length: 120 }),

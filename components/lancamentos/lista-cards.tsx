@@ -9,7 +9,11 @@ import {
 } from "@/components/lancamentos/acoes-lancamento";
 import { formatarCompetencia, formatarData } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
-import { FORMAS_PAGAMENTO_ROTULO } from "@/lib/lancamentos/tipos";
+import {
+  FORMAS_PAGAMENTO_ROTULO,
+  nomeDaOrigem,
+  type OrigemLancamento,
+} from "@/lib/lancamentos/tipos";
 import type { GrupoLancamentos } from "@/lib/lancamentos/agrupar";
 import type { LancamentoLinha } from "@/lib/lancamentos/tipos";
 import { CabecalhoGrupo } from "./cabecalho-grupo";
@@ -32,6 +36,7 @@ export function ListaCards({
   recolhidos = new Set(),
   onAlternarGrupo = () => {},
   mostrarCompetencia = false,
+  origemPorId = new Map(),
   vazio,
 }: {
   linhas: LancamentoLinha[];
@@ -51,6 +56,8 @@ export function ListaCards({
   onAlternarGrupo?: (chave: string) => void;
   /** Vários meses na tela: indica a competência de cada um. */
   mostrarCompetencia?: boolean;
+  /** Contas e cartões do Despezzas, para mostrar por onde passou. */
+  origemPorId?: Map<string, OrigemLancamento>;
   vazio: string;
 }) {
   if (!linhas.length)
@@ -115,7 +122,9 @@ export function ListaCards({
             </span>
             <span className="text-xs text-muted-foreground">
               {l.categoriaNome} · {formatarData(l.data)} ·{" "}
-              {FORMAS_PAGAMENTO_ROTULO[l.formaPagamento]}
+              {/* A conta ou o cartão, quando ligado; senão, a forma de pagamento. */}
+              {nomeDaOrigem(l.origemId, origemPorId) ??
+                FORMAS_PAGAMENTO_ROTULO[l.formaPagamento]}
               {mostrarCompetencia &&
                 ` · comp. ${formatarCompetencia(l.competencia)}`}
             </span>

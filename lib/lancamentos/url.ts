@@ -14,7 +14,9 @@ export type FiltrosLancamentos = {
   status: FiltroStatus;
   origem: FiltroOrigem;
   pagamento: FiltroPagamento;
-  /** Não é filtro, mas também fica na URL: a lista agrupada (categoria, data, tipo ou pagamento). */
+  /** Id da conta ou do cartão do Despezzas; "" = todos; "sem" = sem vínculo. */
+  conta: string;
+  /** Não é filtro, mas também fica na URL: a lista agrupada (categoria, data, tipo, pagamento ou conta). */
   agrupar: Agrupamento;
   /** Ids das categorias marcadas; vazio = todas. */
   categoriaIds: string[];
@@ -27,6 +29,7 @@ export const FILTROS_PADRAO: FiltrosLancamentos = {
   status: "todos",
   origem: "todos",
   pagamento: "todos",
+  conta: "",
   agrupar: "nenhum",
   categoriaIds: [],
   tags: [],
@@ -39,6 +42,7 @@ const PARAMS_FILTRO = [
   "status",
   "origem",
   "pagamento",
+  "conta",
   "agrupar",
   "cat",
   "tag",
@@ -49,7 +53,15 @@ const TIPOS: FiltroTipo[] = ["receita", "despesa"];
 const STATUS: FiltroStatus[] = ["pendente", "pago", "sem_efeito"];
 const ORIGENS: FiltroOrigem[] = ["importado", "manual"];
 const PAGAMENTOS: FiltroPagamento[] = ["a_vista", "cartao"];
-const AGRUPAMENTOS: Agrupamento[] = ["categoria", "data", "tipo", "pagamento"];
+const AGRUPAMENTOS: Agrupamento[] = [
+  "categoria",
+  "data",
+  "tipo",
+  "pagamento",
+  "conta",
+];
+/** Filtro de conta: o id (UUID) ou "sem". */
+const CONTA_REGEX = /^(sem|[0-9a-f-]{36})$/i;
 
 /** Lê os filtros da URL, ignorando valores inválidos. */
 export function lerFiltros(params: URLSearchParams): FiltrosLancamentos {
@@ -58,11 +70,13 @@ export function lerFiltros(params: URLSearchParams): FiltrosLancamentos {
   const origem = params.get("origem") as FiltroOrigem;
   const pagamento = params.get("pagamento") as FiltroPagamento;
   const agrupar = params.get("agrupar") as Agrupamento;
+  const conta = params.get("conta") ?? "";
   return {
     tipo: TIPOS.includes(tipo) ? tipo : "todos",
     status: STATUS.includes(status) ? status : "todos",
     origem: ORIGENS.includes(origem) ? origem : "todos",
     pagamento: PAGAMENTOS.includes(pagamento) ? pagamento : "todos",
+    conta: CONTA_REGEX.test(conta) ? conta : "",
     agrupar: AGRUPAMENTOS.includes(agrupar) ? agrupar : "nenhum",
     categoriaIds: [
       ...new Set(params.getAll("cat").filter((c) => /^\d+$/.test(c))),
@@ -79,6 +93,7 @@ export function gravarFiltros(params: URLSearchParams, f: FiltrosLancamentos) {
   if (f.status !== "todos") params.set("status", f.status);
   if (f.origem !== "todos") params.set("origem", f.origem);
   if (f.pagamento !== "todos") params.set("pagamento", f.pagamento);
+  if (f.conta) params.set("conta", f.conta);
   if (f.agrupar !== "nenhum") params.set("agrupar", f.agrupar);
   for (const c of f.categoriaIds) params.append("cat", c);
   for (const t of f.tags) params.append("tag", t);

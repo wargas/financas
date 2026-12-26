@@ -194,6 +194,7 @@ export async function importarDoDespezzas(
       categoriaId: cat.id,
       pago: item.pago,
       formaPagamento: item.formaPagamento,
+      origemId: item.origemId,
       competencia,
       ...dados,
     });

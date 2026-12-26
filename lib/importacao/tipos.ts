@@ -20,6 +20,8 @@ export type ItemImportacao = {
   tipo: TipoCategoria;
   pago: boolean;
   origem: string | null; // conta ou cartão
+  /** Id da conta ou do cartão no Despezzas. */
+  origemId: string | null;
   /** Cartão de crédito ou à vista (conta), conforme a origem no Despezzas. */
   formaPagamento: FormaPagamento;
   parcela: string | null; // "3/10"
@@ -89,6 +91,8 @@ export type CandidatoConciliacao = {
   data: string;
   valor: number;
   origem: string | null;
+  /** Id da conta ou do cartão no Despezzas. */
+  origemId: string | null;
   formaPagamento: FormaPagamento;
   pago: boolean;
   /** "3/10" quando é uma parcela. */

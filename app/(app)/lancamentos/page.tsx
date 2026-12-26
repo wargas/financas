@@ -9,6 +9,7 @@ import { listarCategorias } from "@/lib/categorias/queries";
 import { chaveMes, hojeISO, lerMeses } from "@/lib/datas";
 import {
   listarLancamentosDosMeses,
+  listarOrigensDosLancamentos,
   listarTags,
 } from "@/lib/lancamentos/queries";
 import { listarPossiveisDuplicados } from "@/lib/lancamentos/duplicados";
@@ -42,13 +43,15 @@ async function Conteudo({
   const meses = lerMeses(sp.meses, sp.mes);
   const chaves = meses.map(chaveMes);
   const visao: VisaoMes = sp.visao === "data" ? "data" : "competencia";
-  const [lancamentos, categorias, tags, duplicados, metas] = await Promise.all([
-    listarLancamentosDosMeses(user.id, meses, visao),
-    listarCategorias(user.id),
-    listarTags(user.id),
-    listarPossiveisDuplicados(user.id, meses),
-    metasDosMeses(user.id, meses),
-  ]);
+  const [lancamentos, categorias, tags, duplicados, metas, origens] =
+    await Promise.all([
+      listarLancamentosDosMeses(user.id, meses, visao),
+      listarCategorias(user.id),
+      listarTags(user.id),
+      listarPossiveisDuplicados(user.id, meses),
+      metasDosMeses(user.id, meses),
+      listarOrigensDosLancamentos(user.id),
+    ]);
   // Novo lançamento: hoje se o mês atual estiver na seleção, senão o dia 1º do último mês exibido.
   const hoje = hojeISO();
   const dataPadrao = chaves.includes(hoje.slice(0, 7))
@@ -73,6 +76,7 @@ async function Conteudo({
           categorias={categorias}
           metas={metas}
           tagsExistentes={tags}
+          origens={origens}
           dataPadrao={dataPadrao}
           filtros={lerFiltros(paraURLSearchParams(sp))}
         />

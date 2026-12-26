@@ -33,8 +33,10 @@ import type { FormaPagamento, TipoCategoria } from "@/lib/db/schema";
 import { excluirLancamento, salvarLancamento } from "@/lib/lancamentos/actions";
 import {
   FORMAS_PAGAMENTO_ROTULO,
+  nomeDaOrigem,
   OPCOES_FORMA_PAGAMENTO,
   type LancamentoLinha,
+  type OrigemLancamento,
 } from "@/lib/lancamentos/tipos";
 import { useAdicionarAoCaixa } from "./use-adicionar-caixa";
 
@@ -51,12 +53,15 @@ export function LancamentoSheet({
   lancamento,
   categorias,
   tagsExistentes,
+  origens,
   dataPadrao,
   onClose,
 }: {
   lancamento: LancamentoEmEdicao | undefined;
   categorias: OpcaoCategoria[];
   tagsExistentes: string[];
+  /** Contas e cartões do Despezzas que podem ficar ligados ao lançamento. */
+  origens: OrigemLancamento[];
   dataPadrao: string;
   onClose: () => void;
 }) {
@@ -69,6 +74,7 @@ export function LancamentoSheet({
             inicial={lancamento}
             categorias={categorias}
             tagsExistentes={tagsExistentes}
+            origens={origens}
             dataPadrao={dataPadrao}
             onClose={onClose}
           />
@@ -82,12 +88,14 @@ function Formulario({
   inicial,
   categorias,
   tagsExistentes,
+  origens,
   dataPadrao,
   onClose,
 }: {
   inicial: LancamentoEmEdicao;
   categorias: OpcaoCategoria[];
   tagsExistentes: string[];
+  origens: OrigemLancamento[];
   dataPadrao: string;
   onClose: () => void;
 }) {
@@ -109,6 +117,7 @@ function Formulario({
   const [pago, setPago] = useState(inicial.pago ?? false);
   const [semEfeito, setSemEfeito] = useState(inicial.semEfeito ?? false);
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamento>(inicial.formaPagamento ?? "a_vista");
+  const [origemId, setOrigemId] = useState<string | null>(inicial.origemId ?? null);
   const [observacao, setObservacao] = useState(inicial.observacao ?? "");
   const [tags, setTags] = useState<string[]>(inicial.tags ?? []);
   const [aplicarNaSerie, setAplicarNaSerie] = useState(false);
@@ -133,6 +142,26 @@ function Formulario({
     );
   }, [data, dataValida, deslocamento]);
 
+  // Cartão → cartões de crédito; à vista → contas. O vínculo atual continua na lista
+  // mesmo que a conta tenha saído do Despezzas.
+  const tipoOrigem = formaPagamento === "cartao" ? "cartao" : "conta";
+  const origemPorId = useMemo(() => new Map(origens.map((o) => [o.id, o])), [origens]);
+  const itensOrigem = useMemo(() => {
+    const itens: Record<string, string> = {
+      nenhuma: tipoOrigem === "cartao" ? "Nenhum cartão" : "Nenhuma conta",
+      ...Object.fromEntries(origens.filter((o) => o.tipo === tipoOrigem).map((o) => [o.id, o.nome])),
+    };
+    if (origemId && !itens[origemId]) itens[origemId] = nomeDaOrigem(origemId, origemPorId)!;
+    return itens;
+  }, [origens, origemPorId, tipoOrigem, origemId]);
+
+  function trocarForma(nova: FormaPagamento) {
+    setFormaPagamento(nova);
+    // Conta não serve para compra no cartão (nem cartão para à vista).
+    const o = origemId ? origemPorId.get(origemId) : undefined;
+    if (o && o.tipo !== (nova === "cartao" ? "cartao" : "conta")) setOrigemId(null);
+  }
+
   function trocarTipo(novo: TipoCategoria) {
     setTipo(novo);
     if (!categorias.some((c) => String(c.id) === categoriaId && c.tipo === novo)) setCategoriaId("");
@@ -155,6 +184,7 @@ function Formulario({
         pago,
         semEfeito,
         formaPagamento,
+        origemId,
         observacao,
         tags,
         aplicarNaSerie: daSerie && aplicarNaSerie,
@@ -309,7 +339,7 @@ function Formulario({
                 type="button"
                 role="radio"
                 aria-checked={formaPagamento === f}
-                onClick={() => setFormaPagamento(f)}
+                onClick={() => trocarForma(f)}
                 className={cn(
                   "flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm font-medium text-muted-foreground transition-colors",
                   formaPagamento === f && "bg-background text-foreground shadow-sm",
@@ -321,6 +351,32 @@ function Formulario({
             ))}
           </div>
         </div>
+
+        {(origens.length > 0 || origemId) && (
+          <div className="grid gap-2">
+            <Label>{tipoOrigem === "cartao" ? "Cartão" : "Conta"}</Label>
+            <Select
+              items={itensOrigem}
+              value={origemId ?? "nenhuma"}
+              onValueChange={(v) => setOrigemId(!v || v === "nenhuma" ? null : String(v))}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(itensOrigem).map(([id, nome]) => (
+                  <SelectItem key={id} value={id}>
+                    {nome}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-xs text-muted-foreground">
+              {tipoOrigem === "cartao" ? "Cartão de crédito" : "Conta"} do Despezzas por onde passou.
+              {recorrente && !editando && " Vale para todas as parcelas."}
+            </span>
+          </div>
+        )}
 
         <div className="flex items-center justify-between rounded-lg border p-3">
           <div className="grid gap-0.5">
@@ -360,7 +416,7 @@ function Formulario({
           <label className="flex items-start gap-2 text-sm">
             <Checkbox checked={aplicarNaSerie} onCheckedChange={(v) => setAplicarNaSerie(v === true)} className="mt-0.5" />
             <span>
-              Aplicar descrição, categoria, valor, competência, forma de pagamento, observação, tags e “sem efeito” também às próximas parcelas
+              Aplicar descrição, categoria, valor, competência, forma de pagamento, conta/cartão, observação, tags e “sem efeito” também às próximas parcelas
               <span className="block text-xs text-muted-foreground">
                 Datas e status de pagamento não mudam; a competência mantém a mesma distância da data.
               </span>

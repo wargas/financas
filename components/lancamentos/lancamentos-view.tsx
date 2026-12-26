@@ -60,7 +60,10 @@ import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -69,6 +72,7 @@ import { formatarCompetencia, formatarData } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import {
   alterarCategoriaEmLote,
+  definirOrigemEmLote,
   alterarTagsEmLote,
   alternarPago,
   definirSemEfeitoEmLote,
@@ -77,8 +81,10 @@ import {
 import {
   chaveTag,
   FORMAS_PAGAMENTO_ROTULO,
+  nomeDaOrigem,
   TAG_MAX_CARACTERES,
   type LancamentoLinha,
+  type OrigemLancamento,
   type VisaoMes,
 } from "@/lib/lancamentos/tipos";
 import {
@@ -137,12 +143,73 @@ function Segmentos<T extends string>({
   );
 }
 
+/** Filtro por conta ou cartão do Despezzas (ou pelos sem vínculo). */
+function FiltroConta({
+  valor,
+  onChange,
+  origens,
+  origemPorId,
+}: {
+  valor: string;
+  onChange: (v: string) => void;
+  origens: OrigemLancamento[];
+  origemPorId: Map<string, OrigemLancamento>;
+}) {
+  // O Select não aceita "" como valor: "todas" representa o filtro vazio.
+  const itens: Record<string, string> = {
+    todas: "Todas as contas",
+    sem: "Sem conta/cartão",
+    ...Object.fromEntries(origens.map((o) => [o.id, o.nome])),
+  };
+  // Filtro da URL com uma conta que não está mais no Despezzas.
+  if (valor && !itens[valor])
+    itens[valor] = nomeDaOrigem(valor, origemPorId) ?? valor;
+  return (
+    <Select
+      items={itens}
+      value={valor || "todas"}
+      onValueChange={(v) => onChange(!v || v === "todas" ? "" : String(v))}
+    >
+      <SelectTrigger
+        size="sm"
+        aria-label="Conta ou cartão"
+        className={cn("max-w-56 gap-1.5", valor && "border-primary")}
+      >
+        <Landmark className="size-4 text-muted-foreground" />
+        <SelectValue className="truncate" />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="todas">Todas as contas</SelectItem>
+        {(["conta", "cartao"] as const).map((tipo) => {
+          const grupo = origens.filter((o) => o.tipo === tipo);
+          if (!grupo.length) return null;
+          return (
+            <SelectGroup key={tipo}>
+              <SelectLabel>
+                {tipo === "conta" ? "Contas" : "Cartões"}
+              </SelectLabel>
+              {grupo.map((o) => (
+                <SelectItem key={o.id} value={o.id}>
+                  {o.nome}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          );
+        })}
+        <SelectSeparator />
+        <SelectItem value="sem">Sem conta/cartão</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+}
+
 export function LancamentosView({
   visao,
   varios = false,
   lancamentos,
   categorias,
   tagsExistentes,
+  origens,
   dataPadrao,
   filtros,
   metas,
@@ -153,6 +220,8 @@ export function LancamentosView({
   lancamentos: LancamentoLinha[];
   categorias: OpcaoCategoria[];
   tagsExistentes: string[];
+  /** Contas e cartões do Despezzas (para o vínculo, o filtro e o agrupamento). */
+  origens: OrigemLancamento[];
   dataPadrao: string;
   /** Filtros vindos da URL (mantidos ao trocar de mês ou de visão). */
   filtros: FiltrosLancamentos;
@@ -169,7 +238,12 @@ export function LancamentosView({
   const [pagamento, setPagamento] = useState<FiltroPagamento>(
     filtros.pagamento,
   );
+  const [conta, setConta] = useState(filtros.conta);
   const [agrupar, setAgrupar] = useState<Agrupamento>(filtros.agrupar);
+  const origemPorId = useMemo(
+    () => new Map(origens.map((o) => [o.id, o])),
+    [origens],
+  );
   const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set());
   const alternarGrupo = (chave: string) =>
     setRecolhidos((atual) => {
@@ -195,6 +269,7 @@ export function LancamentosView({
       status,
       origem,
       pagamento,
+      conta,
       agrupar,
       categoriaIds: categoriasFiltro,
       tags: tagsFiltro,
@@ -208,6 +283,7 @@ export function LancamentosView({
     status,
     origem,
     pagamento,
+    conta,
     agrupar,
     categoriasFiltro,
     tagsFiltro,
@@ -219,6 +295,8 @@ export function LancamentosView({
   // No celular a grade dá lugar a uma lista de cartões (mesma seleção e ações).
   const celular = useIsMobile();
   const [categoriaLote, setCategoriaLote] = useState("");
+  const [origemLote, setOrigemLote] = useState("");
+  const [aplicandoOrigem, startOrigem] = useTransition();
   const [aplicando, startAplicar] = useTransition();
   const [tagLote, setTagLote] = useState("");
   const [alterandoTags, startTags] = useTransition();
@@ -262,7 +340,7 @@ export function LancamentosView({
       atual.includes(t) ? atual.filter((x) => x !== t) : [...atual, t],
     );
 
-  // Filtros de origem, pagamento, categoria, tags e busca valem também para os totais; tipo/status só para a lista.
+  // Filtros de origem, pagamento, conta, categoria, tags e busca valem também para os totais; tipo/status só para a lista.
   // Com várias tags, mostra o que tiver qualquer uma delas.
   const daCategoria = useMemo(() => {
     // Busca sem diferenciar maiúsculas nem acentos, em descrição, categoria, observação e tags.
@@ -271,6 +349,7 @@ export function LancamentosView({
       (l) =>
         (origem === "todos" || l.importado === (origem === "importado")) &&
         (pagamento === "todos" || l.formaPagamento === pagamento) &&
+        (!conta || (conta === "sem" ? !l.origemId : l.origemId === conta)) &&
         (!categoriasFiltro.length ||
           categoriasFiltro.includes(String(l.categoriaId))) &&
         (!tagsFiltro.length || l.tags.some((t) => tagsFiltro.includes(t))) &&
@@ -281,7 +360,15 @@ export function LancamentosView({
             ),
           ).includes(termo)),
     );
-  }, [lancamentos, origem, pagamento, categoriasFiltro, tagsFiltro, busca]);
+  }, [
+    lancamentos,
+    origem,
+    pagamento,
+    conta,
+    categoriasFiltro,
+    tagsFiltro,
+    busca,
+  ]);
 
   const linhas = useMemo(
     () =>
@@ -300,12 +387,12 @@ export function LancamentosView({
     () =>
       agrupar === "nenhum"
         ? null
-        : agruparLancamentos(linhas, agrupar).map((g) => {
+        : agruparLancamentos(linhas, agrupar, origemPorId).map((g) => {
             if (agrupar !== "categoria") return g;
             const m = metas[g.lancamentos[0].categoriaId];
             return { ...g, meta: m?.meta ? m : null };
           }),
-    [linhas, agrupar, metas],
+    [linhas, agrupar, metas, origemPorId],
   );
   const todosRecolhidos =
     !!grupos?.length && grupos.every((g) => recolhidos.has(g.chave));
@@ -432,6 +519,32 @@ export function LancamentosView({
       );
       limparSelecao();
       setCategoriaLote("");
+    });
+  }
+
+  function aplicarOrigem() {
+    if (!origemLote) return void toast.error("Escolha a conta ou o cartão");
+    const id = origemLote === "nenhuma" ? null : origemLote;
+    startOrigem(async () => {
+      const r = await definirOrigemEmLote(idsSelecionados, id);
+      if (!r.ok) return void toast.error(r.erro);
+      const n = r.dados.alterados;
+      const qtd = `${n} ${n === 1 ? "lançamento" : "lançamentos"}`;
+      toast.success(
+        r.dados.origem
+          ? `${qtd} em ${r.dados.origem.nome}`
+          : `${qtd} sem conta/cartão`,
+        r.dados.origem
+          ? {
+              description:
+                r.dados.origem.tipo === "cartao"
+                  ? "Forma de pagamento: cartão"
+                  : "Forma de pagamento: à vista",
+            }
+          : undefined,
+      );
+      limparSelecao();
+      setOrigemLote("");
     });
   }
 
@@ -581,7 +694,8 @@ export function LancamentosView({
     {
       field: "tipo",
       headerName: "Tipo",
-      headerTooltip: "Tipo e forma de pagamento (cartão ou à vista)",
+      headerTooltip:
+        "Tipo e forma de pagamento (cartão ou à vista); a conta ou o cartão aparece ao passar o mouse no ícone",
       width: 120,
       valueFormatter: (p) => (p.value === "receita" ? "Receita" : "Despesa"),
       // Ao lado do tipo, o ícone da forma de pagamento (uma coluna a mais não cabe na tela).
@@ -589,7 +703,10 @@ export function LancamentosView({
         if (!p.data) return null;
         const cartao = p.data.formaPagamento === "cartao";
         const Icone = cartao ? CreditCard : Banknote;
-        const forma = FORMAS_PAGAMENTO_ROTULO[p.data.formaPagamento];
+        const nome = nomeDaOrigem(p.data.origemId, origemPorId);
+        const forma = [FORMAS_PAGAMENTO_ROTULO[p.data.formaPagamento], nome]
+          .filter(Boolean)
+          .join(" · ");
         return (
           <span className="inline-flex items-center gap-2">
             {p.valueFormatted}
@@ -710,6 +827,14 @@ export function LancamentosView({
             ["cartao", "Cartão"],
           ]}
         />
+        {origens.length > 0 && (
+          <FiltroConta
+            valor={conta}
+            onChange={setConta}
+            origens={origens}
+            origemPorId={origemPorId}
+          />
+        )}
         <Select
           items={AGRUPAMENTOS_ROTULO}
           value={agrupar}
@@ -1022,6 +1147,59 @@ export function LancamentosView({
                 </span>
               )}
             </div>
+            {origens.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 max-md:w-full max-md:flex-nowrap">
+                <span className="text-muted-foreground max-md:sr-only">
+                  Conta/cartão:
+                </span>
+                <Select
+                  items={{
+                    nenhuma: "Sem conta/cartão",
+                    ...Object.fromEntries(origens.map((o) => [o.id, o.nome])),
+                  }}
+                  value={origemLote || null}
+                  onValueChange={(v) => setOrigemLote(String(v ?? ""))}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    className="w-52 bg-background max-md:w-auto max-md:min-w-0 max-md:flex-1"
+                    aria-label="Nova conta ou cartão"
+                  >
+                    <SelectValue placeholder="Conta ou cartão…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(["conta", "cartao"] as const).map((t) => {
+                      const grupo = origens.filter((o) => o.tipo === t);
+                      if (!grupo.length) return null;
+                      return (
+                        <SelectGroup key={t}>
+                          <SelectLabel>
+                            {t === "conta" ? "Contas" : "Cartões"}
+                          </SelectLabel>
+                          {grupo.map((o) => (
+                            <SelectItem key={o.id} value={o.id}>
+                              {o.nome}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      );
+                    })}
+                    <SelectSeparator />
+                    <SelectItem value="nenhuma">Sem conta/cartão</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button
+                  size="sm"
+                  onClick={aplicarOrigem}
+                  disabled={!origemLote || aplicandoOrigem}
+                  title="A forma de pagamento acompanha: cartão de crédito → cartão; conta → à vista"
+                >
+                  {aplicandoOrigem && <Loader2 className="animate-spin" />}
+                  <span className="md:hidden">Alterar</span>
+                  <span className="max-md:hidden">Alterar conta/cartão</span>
+                </Button>
+              </div>
+            )}
             <form
               className="flex flex-wrap items-center gap-2 max-md:w-full"
               onSubmit={(e) => {
@@ -1105,6 +1283,7 @@ export function LancamentosView({
           tagsFiltro={tagsFiltro}
           onTag={alternarTagFiltro}
           mostrarCompetencia={varios}
+          origemPorId={origemPorId}
           grupos={grupos}
           recolhidos={recolhidos}
           onAlternarGrupo={alternarGrupo}
@@ -1175,6 +1354,7 @@ export function LancamentosView({
         lancamento={editando}
         categorias={categorias}
         tagsExistentes={tagsExistentes}
+        origens={origens}
         dataPadrao={dataPadrao}
         onClose={() => setEditando(undefined)}
       />

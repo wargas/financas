@@ -42,6 +42,15 @@ export async function alterarCategoriaEmLote(ids: number[], categoriaId: number)
   });
 }
 
+export async function definirOrigemEmLote(ids: number[], origemId: string | null) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.definirOrigemEmLote(user.id, ids, origemId);
+    refresh();
+    return r;
+  });
+}
+
 export async function alterarTagsEmLote(ids: number[], alteracao: { adicionar?: string[]; remover?: string[] }) {
   return executar(async () => {
     const user = await requireUser();
