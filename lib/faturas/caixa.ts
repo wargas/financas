@@ -6,7 +6,15 @@ import { db } from "@/lib/db";
 import { caixaMovimento } from "@/lib/db/schema";
 import { intervaloDoMes, lerMes, mesValido } from "@/lib/datas";
 import { ErroDeUsuario } from "@/lib/resultado";
-import { faturaGuardada, type CartaoFatura } from "./despezzas";
+import { totaisNoApp } from "./compras";
+import {
+  cartoesDoDespezzas,
+  faturaGuardada,
+  type CartaoFatura,
+} from "./despezzas";
+
+/** De onde vem o valor lançado no caixa: a fatura do banco ou a soma das compras no app. */
+export type FonteValorFatura = "banco" | "app";
 
 const origemFatura = (cartaoId: string, mes: string) =>
   `fatura:${cartaoId}:${mes}`;
@@ -40,8 +48,16 @@ export async function faturasNoCaixa(userId: string, ano: number) {
   );
 }
 
+/** Dia do vencimento no mês (YYYY-MM), sem passar do último dia do mês. */
+function vencimentoNoMes(mes: string, dia: number) {
+  const [a, m] = mes.split("-").map(Number);
+  const ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  return `${mes}-${String(Math.min(Math.max(dia, 1), ultimo)).padStart(2, "0")}`;
+}
+
 /**
- * Lança a fatura no fluxo de caixa como saída no vencimento. Se o pagamento dela
+ * Lança a fatura no fluxo de caixa como saída no vencimento, com o valor do banco
+ * ou o apurado no app (soma das compras ligadas à fatura). Se o pagamento dela
  * já está no caixa (exportado antes, ou lançado à mão no mesmo mês com "fatura" e
  * o nome do cartão ou do banco na descrição), só atualiza o valor.
  */
@@ -49,16 +65,36 @@ export async function exportarFaturaParaCaixa(
   userId: string,
   cartaoId: string,
   mes: string,
+  fonte: FonteValorFatura = "banco",
 ) {
   const id = z.string().min(1).max(60).parse(cartaoId);
   const m = mesValido(mes);
   if (!m) throw new ErroDeUsuario("Mês inválido");
-  const { cartao, fatura } = await faturaGuardada(userId, id, m);
-  if (!cartao || !fatura || !fatura.valor)
-    throw new ErroDeUsuario("Fatura não encontrada");
+  const guardada = await faturaGuardada(userId, id, m);
+  const { fatura } = guardada;
+  const cartao =
+    guardada.cartao ??
+    (fonte === "app"
+      ? (await cartoesDoDespezzas(userId)).find((c) => c.id === id)
+      : undefined);
+  if (!cartao) throw new ErroDeUsuario("Cartão não encontrado");
+
+  let valor: number;
+  if (fonte === "app") {
+    valor = (await totaisNoApp(userId, [m]))[`${id}:${m}`]?.valor ?? 0;
+    if (valor <= 0)
+      throw new ErroDeUsuario("Não há compras no app para lançar nesta fatura");
+  } else {
+    if (!fatura || !fatura.valor)
+      throw new ErroDeUsuario("Fatura não encontrada");
+    valor = fatura.valor;
+  }
+  // Sem a fatura do banco, vence no dia de vencimento do cartão naquele mês.
+  const vencimento =
+    fatura?.vencimento ?? vencimentoNoMes(m, cartao.diaVencimento);
 
   const origem = origemFatura(id, m);
-  const valorCentavos = Math.round(fatura.valor * 100);
+  const valorCentavos = Math.round(valor * 100);
   const [vinculado] = await db
     .select({
       id: caixaMovimento.id,
@@ -72,9 +108,7 @@ export async function exportarFaturaParaCaixa(
   let existente = vinculado;
   if (!existente) {
     // Pagamento lançado à mão: saída do mês do vencimento que fala da fatura deste cartão.
-    const { inicio, fim } = intervaloDoMes(
-      lerMes(fatura.vencimento.slice(0, 7)),
-    );
+    const { inicio, fim } = intervaloDoMes(lerMes(vencimento.slice(0, 7)));
     const candidatos = await db
       .select({
         id: caixaMovimento.id,
@@ -120,23 +154,23 @@ export async function exportarFaturaParaCaixa(
     return {
       acao: "atualizado" as const,
       anterior: existente.valorCentavos / 100,
-      valor: fatura.valor,
-      mes: fatura.vencimento.slice(0, 7),
+      valor,
+      mes: vencimento.slice(0, 7),
     };
   }
   await db.insert(caixaMovimento).values({
     userId,
-    data: fatura.vencimento,
+    data: vencimento,
     descricao: descricaoFatura(cartao),
     tipo: "saida",
     valorCentavos,
-    competencia: `${fatura.vencimento.slice(0, 7)}-01`,
+    competencia: `${vencimento.slice(0, 7)}-01`,
     origem,
   });
   return {
     acao: "adicionado" as const,
     anterior: null,
-    valor: fatura.valor,
-    mes: fatura.vencimento.slice(0, 7),
+    valor,
+    mes: vencimento.slice(0, 7),
   };
 }

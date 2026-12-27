@@ -23,11 +23,23 @@ export async function atualizarFaturas(ano: number) {
   });
 }
 
-/** Lança a fatura no fluxo de caixa, ou atualiza o valor se o pagamento já estiver lá. */
-export async function exportarFaturaParaCaixa(cartaoId: string, mes: string) {
+/**
+ * Lança a fatura no fluxo de caixa, ou atualiza o valor se o pagamento já estiver lá,
+ * com o valor do banco ou o apurado no app.
+ */
+export async function exportarFaturaParaCaixa(
+  cartaoId: string,
+  mes: string,
+  fonte: caixa.FonteValorFatura = "banco",
+) {
   return executar(async () => {
     const user = await requireUser();
-    const r = await caixa.exportarFaturaParaCaixa(user.id, cartaoId, mes);
+    const r = await caixa.exportarFaturaParaCaixa(
+      user.id,
+      cartaoId,
+      mes,
+      z.enum(["banco", "app"]).parse(fonte),
+    );
     refresh();
     return r;
   });

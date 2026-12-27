@@ -4,11 +4,13 @@ import { notFound } from "next/navigation";
 import { ChevronLeft, ChevronRight, List } from "lucide-react";
 import { ComprasNoApp } from "@/components/faturas/compras-no-app";
 import { ComprasNoDespezzas } from "@/components/faturas/compras-no-despezzas";
+import { ExportarFatura } from "@/components/faturas/exportar-fatura";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { listarCategorias } from "@/lib/categorias/queries";
 import { formatarCompetencia, hojeISO, mesValido } from "@/lib/datas";
 import { somarMesesFatura } from "@/lib/faturas/ciclo";
+import { faturasNoCaixa } from "@/lib/faturas/caixa";
 import { comprasNoApp } from "@/lib/faturas/compras";
 import {
   cartoesDoDespezzas,
@@ -60,13 +62,15 @@ async function Conteudo({
   const cartaoId = decodeURIComponent(p.cartaoId);
   if (!mes || !/^[0-9a-f-]{36}$/i.test(cartaoId)) notFound();
 
-  const [guardada, compras, categorias, tags, origens] = await Promise.all([
-    faturaGuardada(user.id, cartaoId, mes),
-    comprasNoApp(user.id, cartaoId, mes),
-    listarCategorias(user.id),
-    listarTags(user.id),
-    listarOrigensDosLancamentos(user.id),
-  ]);
+  const [guardada, compras, categorias, tags, origens, noCaixa] =
+    await Promise.all([
+      faturaGuardada(user.id, cartaoId, mes),
+      comprasNoApp(user.id, cartaoId, mes),
+      listarCategorias(user.id),
+      listarTags(user.id),
+      listarOrigensDosLancamentos(user.id),
+      faturasNoCaixa(user.id, Number(mes.slice(0, 4))),
+    ]);
   const cartao =
     guardada.cartao ??
     (await cartoesDoDespezzas(user.id)).find((c) => c.id === cartaoId);
@@ -118,6 +122,20 @@ async function Conteudo({
           noApp={noApp}
           compras={compras.length}
           cartao={cartao}
+          lancar={
+            noApp > 0 ? (
+              <ExportarFatura
+                cartaoId={cartaoId}
+                mes={mes}
+                cartao={cartao.nome}
+                valor={noApp}
+                noCaixa={noCaixa[`${cartaoId}:${mes}`]}
+                fonte="app"
+                texto="Lançar no caixa"
+                className="-ml-2"
+              />
+            ) : null
+          }
         />
         <ComprasNoApp
           compras={compras}
@@ -140,10 +158,13 @@ function Resumo({
   noApp,
   compras,
   cartao,
+  lancar,
 }: {
   fatura: Fatura | null;
   noApp: number;
   compras: number;
+  /** Botão de lançar no fluxo de caixa o valor apurado no app. */
+  lancar: React.ReactNode;
   cartao: {
     banco: string | null;
     diaFechamento: number;
@@ -162,11 +183,13 @@ function Resumo({
     rotulo: string;
     valor: React.ReactNode;
     dica: React.ReactNode;
+    acao?: React.ReactNode;
   }[] = [
     {
       rotulo: "No app",
       valor: formatarBRL(noApp),
       dica: `${compras} ${compras === 1 ? "compra" : "compras"}`,
+      acao: lancar,
     },
     {
       rotulo: "No banco (Despezzas)",
@@ -220,6 +243,7 @@ function Resumo({
             {i.valor}
           </dd>
           <dd className="text-xs text-muted-foreground">{i.dica}</dd>
+          {i.acao && <dd className="mt-1">{i.acao}</dd>}
         </div>
       ))}
     </dl>
