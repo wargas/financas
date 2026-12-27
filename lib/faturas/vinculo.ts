@@ -209,7 +209,7 @@ export async function moverParcelas(
     );
     if (naoDepois.length)
       throw new ErroDeUsuario(
-        `Adiar é levar para uma fatura seguinte; a parcela ${naoDepois.map((a) => a.parcela).join(", ")} já está nessa fatura ou depois`,
+        `Avançar é levar para uma fatura seguinte; a parcela ${naoDepois.map((a) => a.parcela).join(", ")} já está nessa fatura ou depois`,
       );
   }
   await db
@@ -293,7 +293,7 @@ export async function deslocarParcelas(
       d.meses ?? indiceMes(d.ate!) - indiceMes(base.mes.slice(0, 7));
     if (d.ate && meses <= 0)
       throw new ErroDeUsuario(
-        `Adiar é levar para uma fatura seguinte; a parcela ${d.aPartirDe} já está nessa fatura ou depois`,
+        `Avançar é levar para uma fatura seguinte; a parcela ${d.aPartirDe} já está nessa fatura ou depois`,
       );
     const novas = atuais.map((a) => ({
       ...a,

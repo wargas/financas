@@ -643,11 +643,11 @@ export function criarServidor(userId: string) {
   );
 
   servidor.registerTool(
-    "adiar_parcelas",
+    "avancar_parcelas",
     {
-      title: "Adiar parcelas",
+      title: "Avançar parcelas",
       description:
-        "Leva parcelas de uma compra no cartão para faturas seguintes (ex.: o banco lançou a compra na fatura do mês seguinte). Com seguintes=false, as parcelas indicadas vão para a fatura informada, juntando-se às que já estão lá. Com seguintes=true, a parcela indicada (a menor de parcelas) e todas as depois dela avançam juntas o número de faturas que separa a fatura atual dela da fatura informada, mantendo o espaçamento. Os valores das parcelas não mudam. Devolve a fatura de cada parcela.",
+        "Avança (adia) compras ou parcelas de uma compra no cartão para faturas seguintes (ex.: o banco lançou a compra na fatura do mês seguinte). Com seguintes=false, as parcelas indicadas vão para a fatura informada, juntando-se às que já estão lá. Com seguintes=true, a parcela indicada (a menor de parcelas) e todas as depois dela avançam juntas o número de faturas que separa a fatura atual dela da fatura informada, mantendo o espaçamento. Compra à vista no cartão tem uma parcela só (parcelas=[1]). Para desfazer, use antecipar_parcelas. Os valores das parcelas não mudam. Devolve a fatura de cada parcela.",
       inputSchema: z.object({
         id: z.number().int().positive().describe("Id do lançamento (a compra)"),
         parcelas: z
