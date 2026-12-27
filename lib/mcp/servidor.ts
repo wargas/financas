@@ -25,6 +25,8 @@ import {
 import { diaValido, hojeISO, lerMes, lerMeses } from "@/lib/datas";
 import { emprestimosDoUsuario } from "@/lib/emprestimos/queries";
 import { comprasNoApp } from "@/lib/faturas/compras";
+import { rotuloParcelas } from "@/lib/faturas/ciclo";
+import { alterarFaturasDasCompras, moverParcelas } from "@/lib/faturas/vinculo";
 import { comprasDaFatura, faturasDoAno } from "@/lib/faturas/despezzas";
 import {
   buscarLancamento,
@@ -352,7 +354,7 @@ export function criarServidor(userId: string) {
             valorDaCompra: l.naFatura.totalParcelas > 1 ? l.valor : undefined,
             parcela:
               l.naFatura.totalParcelas > 1
-                ? `${l.naFatura.parcela}/${l.naFatura.totalParcelas}`
+                ? rotuloParcelas(l.naFatura.parcelas, l.naFatura.totalParcelas)
                 : undefined,
             semEfeito: l.semEfeito || undefined,
           })),
@@ -571,6 +573,68 @@ export function criarServidor(userId: string) {
     },
     async ({ ids, adicionar, remover }) =>
       gravar(() => alterarTagsEmLote(userId, ids, { adicionar, remover })),
+  );
+
+  servidor.registerTool(
+    "alterar_faturas_das_compras",
+    {
+      title: "Alterar faturas das compras",
+      description:
+        "Troca as faturas do cartão em que compras entram (ex.: compra parcelada no cartão = uma fatura por parcela, ou mudar a compra para outra fatura). O lançamento mantém o valor inteiro, dividido igualmente entre as faturas (centavos que sobram vão na 1ª). Para cada compra, informe faturas (a fatura de cada parcela, em ordem; um mês pode repetir, como em parcelas antecipadas) ou primeira + parcelas (faturas seguidas). Só compras no cartão com o cartão informado. Devolve a divisão de cada uma.",
+      inputSchema: z.object({
+        compras: z
+          .array(
+            z.object({
+              id: z.number().int().positive(),
+              faturas: z
+                .array(mes)
+                .min(1)
+                .max(48)
+                .optional()
+                .describe("Meses de vencimento (YYYY-MM)"),
+              primeira: mes
+                .optional()
+                .describe("Fatura da 1ª parcela, no lugar de faturas"),
+              parcelas: z
+                .number()
+                .int()
+                .min(1)
+                .max(48)
+                .optional()
+                .describe("Com primeira: quantas faturas seguidas (padrão 1)"),
+            }),
+          )
+          .min(1)
+          .max(100),
+      }),
+      ...comEscrita,
+      annotations: { ...escrita, idempotentHint: true },
+    },
+    async ({ compras }) =>
+      gravar(() => alterarFaturasDasCompras(userId, compras)),
+  );
+
+  servidor.registerTool(
+    "antecipar_parcelas",
+    {
+      title: "Antecipar parcelas",
+      description:
+        "Antecipa parcelas de uma compra parcelada no cartão para uma fatura anterior (ex.: as duas últimas para a fatura atual): elas passam a entrar nessa fatura junto com as que já estão lá. Os valores das parcelas não mudam. As parcelas e as faturas de cada uma vêm em listar_lancamentos (faturas, na ordem das parcelas) e em compras_da_fatura. Devolve a fatura de cada parcela.",
+      inputSchema: z.object({
+        id: z.number().int().positive().describe("Id do lançamento (a compra)"),
+        parcelas: z
+          .array(z.number().int().positive())
+          .min(1)
+          .max(48)
+          .describe("Números das parcelas (1 = a primeira)"),
+        fatura: mes.describe(
+          "Mês de vencimento da fatura para onde vão (anterior à de cada parcela)",
+        ),
+      }),
+      ...comEscrita,
+      annotations: { ...escrita, idempotentHint: true },
+    },
+    async (a) => gravar(() => moverParcelas(userId, a, { soAntecipar: true })),
   );
 
   servidor.registerTool(

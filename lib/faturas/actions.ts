@@ -6,6 +6,7 @@ import { mesValido } from "@/lib/datas";
 import { ErroDeUsuario, executar } from "@/lib/resultado";
 import { requireUser } from "@/lib/session";
 import * as caixa from "./caixa";
+import { moverParcelas } from "./vinculo";
 import {
   atualizarFatura as atualizarUma,
   comprasDaFatura,
@@ -53,5 +54,23 @@ export async function verComprasDaFatura(cartaoId: string, mes: string) {
     const m = mesValido(mes);
     if (!m) throw new ErroDeUsuario("Mês inválido");
     return comprasDaFatura(user.id, id, m);
+  });
+}
+
+/** Antecipa parcelas de uma compra no cartão para uma fatura anterior. */
+export async function anteciparParcelas(
+  id: number,
+  parcelas: number[],
+  fatura: string,
+) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await moverParcelas(
+      user.id,
+      { id, parcelas, fatura },
+      { soAntecipar: true },
+    );
+    refresh();
+    return r;
   });
 }

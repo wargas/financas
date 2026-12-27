@@ -169,7 +169,6 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
       faturas = padrao ? [padrao] : [];
     }
   }
-  faturas = [...new Set(faturas)].sort();
   await db.transaction(async (tx) => {
     if (atual) {
       // Campos desta parcela.

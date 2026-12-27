@@ -175,16 +175,19 @@ function Formulario({
   const noCartao = cartao?.tipo === "cartao";
   const faturas = noCartao ? (faturasEscolhidas ?? (faturaAuto ? [faturaAuto] : [])) : [];
   // Meses à escolha: dois antes e treze depois da primeira fatura, mais as marcadas e a aberta.
-  const baseFatura = faturas[0] ?? (dataValida ? data.slice(0, 7) : null);
+  const baseFatura = (faturas.length ? [...faturas].sort()[0] : null) ?? (dataValida ? data.slice(0, 7) : null);
   const mesesFatura = baseFatura
     ? [...new Set([...Array.from({ length: 16 }, (_, i) => somarMesesFatura(baseFatura, i - 2)), ...faturas, ...(cartao?.faturaAberta ? [cartao.faturaAberta] : [])])].sort()
     : [];
+  // `faturas` é a fatura de cada parcela, em ordem; um mês pode repetir (parcelas
+  // antecipadas). Desmarcar tira todas as parcelas daquele mês.
   function alternarFatura(m: string) {
     const novas = faturas.includes(m) ? faturas.filter((f) => f !== m) : [...faturas, m].sort();
     if (novas.length) setFaturasEscolhidas(novas); // ao menos uma
   }
+  const parcelasNoMes = (m: string) => faturas.filter((f) => f === m).length;
   function parcelarEm(n: number) {
-    const primeira = faturas[0] ?? faturaAuto;
+    const primeira = (faturas.length ? [...faturas].sort()[0] : null) ?? faturaAuto;
     if (primeira && n >= 1 && n <= 48) setFaturasEscolhidas(faturasSeguidas(primeira, n));
   }
   // Prévia da divisão do valor entre as faturas.
@@ -455,6 +458,7 @@ function Formulario({
                     )}
                   >
                     {formatarCompetencia(m)}
+                    {parcelasNoMes(m) > 1 && ` ×${parcelasNoMes(m)}`}
                     {m === cartao?.faturaAberta && <span className="sr-only"> (aberta)</span>}
                     {m === cartao?.faturaAberta && (
                       <span
@@ -470,7 +474,8 @@ function Formulario({
               })}
             </div>
             <span id="l-faturas-ajuda" className="text-xs text-muted-foreground">
-              Meses de vencimento das faturas em que a compra entra; o ponto marca a aberta. Parcelada: marque uma fatura por
+              Meses de vencimento das faturas em que a compra entra; o ponto marca a aberta e “×2” uma fatura com
+              parcelas antecipadas (antecipe pela página da fatura). Parcelada: marque uma fatura por
               parcela (ou informe as parcelas) e o valor é dividido entre elas{divisao ? ` (${divisao})` : ""}.
               {recorrente && !editando && " Cada parcela seguinte da recorrência vai para as faturas dos meses seguintes."}
               {daSerie && " Com “aplicar às próximas”, as seguintes vão para as faturas dos meses seguintes."}

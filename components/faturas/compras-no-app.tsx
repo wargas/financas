@@ -11,7 +11,9 @@ import {
 import type { OpcaoCategoria } from "@/lib/categorias/tipos";
 import { formatarCompetencia } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
+import { rotuloParcelas } from "@/lib/faturas/ciclo";
 import type { CompraNaFatura } from "@/lib/faturas/compras";
+import { AnteciparParcelas } from "./antecipar-parcelas";
 import type { OrigemLancamento } from "@/lib/lancamentos/tipos";
 import { cn } from "@/lib/utils";
 
@@ -126,10 +128,16 @@ export function ComprasNoApp({
                       {formatarBRL(c.naFatura.valor)}
                     </p>
                     {c.naFatura.totalParcelas > 1 ? (
-                      <p className="text-xs text-muted-foreground">
-                        parcela {c.naFatura.parcela}/{c.naFatura.totalParcelas}{" "}
-                        de {formatarBRL(c.valor)}
-                      </p>
+                      <>
+                        <p className="text-xs text-muted-foreground">
+                          {rotuloParcelas(
+                            c.naFatura.parcelas,
+                            c.naFatura.totalParcelas,
+                          )}{" "}
+                          de {formatarBRL(c.valor)}
+                        </p>
+                        <AnteciparParcelas compra={c} mes={mes} />
+                      </>
                     ) : (
                       c.parcela &&
                       c.totalParcelas && (

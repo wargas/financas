@@ -60,3 +60,10 @@ export const deslocarFaturas = (faturas: string[], n: number) =>
 /** `n` faturas seguidas a partir de `primeira` (YYYY-MM). */
 export const faturasSeguidas = (primeira: string, n: number) =>
   Array.from({ length: n }, (_, i) => somarMesesFatura(primeira, i));
+
+/** "parcela 2/3", "parcelas 9 e 10/10", "parcelas 7, 8 e 9/10". */
+export function rotuloParcelas(parcelas: number[], total: number) {
+  if (parcelas.length === 1) return `parcela ${parcelas[0]}/${total}`;
+  const lista = `${parcelas.slice(0, -1).join(", ")} e ${parcelas.at(-1)}`;
+  return `parcelas ${lista}/${total}`;
+}

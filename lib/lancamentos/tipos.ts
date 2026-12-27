@@ -20,9 +20,10 @@ export type LancamentoLinha = {
   /** Conta ou cartão do Despezzas por onde passou (id dele); null = não informado. */
   origemId: string | null;
   /**
-   * Faturas do cartão em que a compra entra (YYYY-MM do vencimento, em ordem); mais
-   * de uma = compra parcelada, com o valor dividido entre elas. Vazio = não
-   * informada ou fora do cartão.
+   * Fatura do cartão (YYYY-MM do vencimento) de cada parcela da compra, na ordem das
+   * parcelas; mais de uma = compra parcelada, com o valor dividido entre elas. Um mês
+   * repetido = parcelas antecipadas para a mesma fatura. Vazio = não informada ou
+   * fora do cartão.
    */
   faturas: string[];
   /** Veio da importação do Despezzas (tem externo_id). */
@@ -47,8 +48,8 @@ export type LancamentoInput = {
   formaPagamento?: FormaPagamento; // ausente = mantém (na edição) / à vista (na criação)
   origemId?: string | null; // conta ou cartão do Despezzas; ausente = mantém (na edição) / nenhum (na criação)
   /**
-   * Faturas do cartão (YYYY-MM do vencimento) em que a compra entra, com o valor
-   * dividido igualmente entre elas. Na criação recorrente, as da 1ª parcela (cada
+   * Fatura do cartão (YYYY-MM do vencimento) de cada parcela, em ordem (pode repetir
+   * mês), com o valor dividido igualmente entre as parcelas. Na criação recorrente, as da 1ª parcela (cada
    * parcela seguinte vai para as dos meses seguintes). Ausente = a sugerida pelo
    * ciclo do cartão (ou mantém, na edição); null ou vazio = nenhuma. Só vale com cartão.
    */

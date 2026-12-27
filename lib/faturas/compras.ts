@@ -31,7 +31,8 @@ const noCartao = (userId: string, cartaoId?: string) =>
 export type NaFatura = {
   /** Em reais; negativo nas receitas (estornos, reembolsos), que abatem. */
   valor: number;
-  parcela: number;
+  /** As parcelas da compra nesta fatura (mais de uma = antecipadas). */
+  parcelas: number[];
   totalParcelas: number;
 };
 
@@ -61,14 +62,26 @@ export async function comprasNoApp(
         eq(lancamentoFatura.faturaMes, `${mes}-01`),
       ),
     )
-    .orderBy(asc(lancamento.data), asc(lancamento.id));
-  const linhas = await comTags(rows.map((r) => paraLinha(r.l)));
+    .orderBy(
+      asc(lancamento.data),
+      asc(lancamento.id),
+      asc(lancamentoFatura.parcela),
+    );
+  // Parcelas da mesma compra nesta fatura (antecipadas) viram uma linha só.
+  const porLancamento = new Map<number, (typeof rows)[number][]>();
+  for (const r of rows)
+    porLancamento.set(r.l.id, [...(porLancamento.get(r.l.id) ?? []), r]);
+  const grupos = [...porLancamento.values()];
+  const linhas = await comTags(grupos.map((g) => paraLinha(g[0].l)));
   return linhas.map((l, i) => ({
     ...l,
     naFatura: {
-      valor: ((l.tipo === "receita" ? -1 : 1) * rows[i].parte.centavos) / 100,
-      parcela: rows[i].parte.parcela,
-      totalParcelas: rows[i].parte.total,
+      valor:
+        ((l.tipo === "receita" ? -1 : 1) *
+          grupos[i].reduce((s, r) => s + r.parte.centavos, 0)) /
+        100,
+      parcelas: grupos[i].map((r) => r.parte.parcela).sort((a, b) => a - b),
+      totalParcelas: grupos[i][0].parte.total,
     },
   }));
 }
@@ -85,7 +98,7 @@ export async function totaisNoApp(userId: string, meses: string[]) {
       cartaoId: lancamento.origemId,
       fatura: lancamentoFatura.faturaMes,
       total: sql<string>`sum(case when ${categoria.tipo} = 'receita' then -${lancamentoFatura.valorCentavos} else ${lancamentoFatura.valorCentavos} end)`,
-      qtd: sql<number>`count(*)`,
+      qtd: sql<number>`count(distinct ${lancamento.id})`,
     })
     .from(lancamentoFatura)
     .innerJoin(lancamento, eq(lancamento.id, lancamentoFatura.lancamentoId))

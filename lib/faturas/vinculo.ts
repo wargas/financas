@@ -1,9 +1,11 @@
 import "server-only";
 
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "@/lib/db";
-import { lancamentoFatura } from "@/lib/db/schema";
-import { dividirValor } from "./ciclo";
+import { lancamento, lancamentoFatura } from "@/lib/db/schema";
+import { ErroDeUsuario } from "@/lib/resultado";
+import { dividirValor, faturasSeguidas } from "./ciclo";
 
 // Faturas do cartão em que cada lançamento entra (lancamento_fatura): uma linha por
 // parcela, com o valor do lançamento dividido igualmente entre elas.
@@ -11,8 +13,10 @@ import { dividirValor } from "./ciclo";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
- * Substitui as faturas dos lançamentos. `faturas` (YYYY-MM) vazio ou null = nenhuma.
- * O valor (centavos) é dividido entre elas, em ordem de mês.
+ * Substitui as faturas dos lançamentos. `faturas` (YYYY-MM) traz a fatura de cada
+ * parcela, em ordem (a 1ª é a da parcela 1); um mês pode repetir (parcelas
+ * antecipadas). Vazio ou null = nenhuma. O valor (centavos) é dividido igualmente
+ * entre as parcelas.
  */
 export async function gravarFaturas(
   tx: Tx | typeof db,
@@ -30,7 +34,7 @@ export async function gravarFaturas(
     ),
   );
   const linhas = itens.flatMap(({ lancamentoId, faturas, valorCentavos }) => {
-    const meses = [...new Set(faturas ?? [])].sort();
+    const meses = faturas ?? [];
     const partes = dividirValor(valorCentavos, meses.length);
     return meses.map((mes, i) => ({
       lancamentoId,
@@ -44,7 +48,7 @@ export async function gravarFaturas(
     await tx.insert(lancamentoFatura).values(linhas.slice(i, i + 1000));
 }
 
-/** Faturas (YYYY-MM, em ordem) de um lançamento. */
+/** Fatura (YYYY-MM) de cada parcela de um lançamento, na ordem das parcelas. */
 export async function faturasDoLancamento(
   tx: Tx | typeof db,
   lancamentoId: number,
@@ -53,6 +57,166 @@ export async function faturasDoLancamento(
     .select({ mes: lancamentoFatura.faturaMes })
     .from(lancamentoFatura)
     .where(eq(lancamentoFatura.lancamentoId, lancamentoId))
-    .orderBy(asc(lancamentoFatura.faturaMes));
+    .orderBy(asc(lancamentoFatura.parcela));
   return rows.map((r) => r.mes.slice(0, 7));
+}
+
+export type AlteracaoFaturas = {
+  id: number;
+  /** Faturas (YYYY-MM); ou `primeira` + `parcelas` para N faturas seguidas. */
+  faturas?: string[];
+  primeira?: string;
+  parcelas?: number;
+};
+
+/**
+ * Troca as faturas de compras no cartão (o valor de cada uma é dividido igualmente
+ * entre as novas faturas). Só lançamentos do usuário, no cartão e com o cartão
+ * informado. Devolve a divisão de cada um.
+ */
+export async function alterarFaturasDasCompras(
+  userId: string,
+  alteracoes: AlteracaoFaturas[],
+) {
+  const mes = z.string().regex(/^\d{4}-\d{2}$/, "Fatura inválida (YYYY-MM)");
+  const lista = z
+    .array(
+      z
+        .object({
+          id: z.number().int().positive(),
+          faturas: z.array(mes).min(1).max(48).optional(),
+          primeira: mes.optional(),
+          parcelas: z.number().int().min(1).max(48).optional(),
+        })
+        .refine((a) => !!a.faturas !== !!a.primeira, {
+          message: "Informe as faturas ou a primeira fatura (com as parcelas)",
+        }),
+    )
+    .min(1, "Informe ao menos uma compra")
+    .max(100)
+    .parse(alteracoes);
+  const ids = [...new Set(lista.map((a) => a.id))];
+  if (ids.length !== lista.length)
+    throw new ErroDeUsuario("Cada compra pode aparecer uma vez só");
+
+  const linhas = await db
+    .select({
+      id: lancamento.id,
+      descricao: lancamento.descricao,
+      valorCentavos: lancamento.valorCentavos,
+      forma: lancamento.formaPagamento,
+      origemId: lancamento.origemId,
+    })
+    .from(lancamento)
+    .where(and(eq(lancamento.userId, userId), inArray(lancamento.id, ids)));
+  const porId = new Map(linhas.map((l) => [l.id, l]));
+  const faltam = ids.filter((id) => !porId.has(id));
+  if (faltam.length)
+    throw new ErroDeUsuario(
+      `Lançamentos não encontrados: ${faltam.join(", ")}`,
+    );
+  const foraDoCartao = linhas.filter(
+    (l) => l.forma !== "cartao" || !l.origemId,
+  );
+  if (foraDoCartao.length)
+    throw new ErroDeUsuario(
+      `Só compras no cartão (com o cartão informado) têm fatura: ${foraDoCartao.map((l) => l.id).join(", ")}`,
+    );
+
+  const itens = lista.map((a) => {
+    const l = porId.get(a.id)!;
+    const faturas = a.faturas ?? faturasSeguidas(a.primeira!, a.parcelas ?? 1);
+    return { lancamentoId: l.id, faturas, valorCentavos: l.valorCentavos };
+  });
+  await db.transaction((tx) => gravarFaturas(tx, itens));
+  return itens.map((i) => {
+    const partes = dividirValor(i.valorCentavos, i.faturas.length);
+    return {
+      id: i.lancamentoId,
+      descricao: porId.get(i.lancamentoId)!.descricao,
+      valor: i.valorCentavos / 100,
+      faturas: i.faturas.map((mes, k) => ({
+        mes,
+        valor: partes[k] / 100,
+        parcela: `${k + 1}/${i.faturas.length}`,
+      })),
+    };
+  });
+}
+
+/**
+ * Move parcelas de uma compra no cartão para outra fatura (YYYY-MM), por exemplo
+ * antecipando as últimas para a fatura atual. Os valores das parcelas não mudam.
+ * Com `soAntecipar`, só vale para uma fatura anterior à de cada parcela. Devolve a
+ * fatura de cada parcela depois da mudança.
+ */
+export async function moverParcelas(
+  userId: string,
+  entrada: { id: number; parcelas: number[]; fatura: string },
+  { soAntecipar = false }: { soAntecipar?: boolean } = {},
+) {
+  const d = z
+    .object({
+      id: z.number().int().positive(),
+      parcelas: z
+        .array(z.number().int().positive())
+        .min(1, "Escolha ao menos uma parcela")
+        .max(48),
+      fatura: z.string().regex(/^\d{4}-\d{2}$/, "Fatura inválida (YYYY-MM)"),
+    })
+    .parse(entrada);
+  const [l] = await db
+    .select({
+      id: lancamento.id,
+      forma: lancamento.formaPagamento,
+      origemId: lancamento.origemId,
+    })
+    .from(lancamento)
+    .where(and(eq(lancamento.userId, userId), eq(lancamento.id, d.id)));
+  if (!l) throw new ErroDeUsuario("Lançamento não encontrado");
+  if (l.forma !== "cartao" || !l.origemId)
+    throw new ErroDeUsuario("Só compras no cartão têm parcelas em faturas");
+
+  const atuais = await db
+    .select({
+      parcela: lancamentoFatura.parcela,
+      mes: lancamentoFatura.faturaMes,
+      valorCentavos: lancamentoFatura.valorCentavos,
+    })
+    .from(lancamentoFatura)
+    .where(eq(lancamentoFatura.lancamentoId, l.id))
+    .orderBy(asc(lancamentoFatura.parcela));
+  const pedidas = [...new Set(d.parcelas)];
+  const faltam = pedidas.filter((p) => !atuais.some((a) => a.parcela === p));
+  if (faltam.length)
+    throw new ErroDeUsuario(
+      `A compra não tem a parcela ${faltam.join(", ")} (tem ${atuais.length})`,
+    );
+  const destino = `${d.fatura}-01`;
+  if (soAntecipar) {
+    const naoAntes = atuais.filter(
+      (a) => pedidas.includes(a.parcela) && a.mes <= destino,
+    );
+    if (naoAntes.length)
+      throw new ErroDeUsuario(
+        `Antecipar é levar para uma fatura anterior; a parcela ${naoAntes.map((a) => a.parcela).join(", ")} já está nessa fatura ou antes`,
+      );
+  }
+  await db
+    .update(lancamentoFatura)
+    .set({ faturaMes: destino })
+    .where(
+      and(
+        eq(lancamentoFatura.lancamentoId, l.id),
+        inArray(lancamentoFatura.parcela, pedidas),
+      ),
+    );
+  return {
+    id: l.id,
+    parcelas: atuais.map((a) => ({
+      parcela: `${a.parcela}/${atuais.length}`,
+      fatura: pedidas.includes(a.parcela) ? d.fatura : a.mes.slice(0, 7),
+      valor: a.valorCentavos / 100,
+    })),
+  };
 }

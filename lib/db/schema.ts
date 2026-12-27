@@ -406,7 +406,8 @@ export const lancamentoExterno = mysqlTable(
 
 // Faturas do cartão (o origem_id do lançamento) em que uma compra entra: uma linha
 // por parcela, com o mês do vencimento (sempre dia 01) e a parte do valor. O
-// lançamento continua com o valor inteiro; as partes somam esse valor.
+// lançamento continua com o valor inteiro; as partes somam esse valor. Parcelas
+// antecipadas ficam numa fatura anterior, junto com outras da mesma compra.
 export const lancamentoFatura = mysqlTable(
   "lancamento_fatura",
   {
@@ -420,7 +421,8 @@ export const lancamentoFatura = mysqlTable(
     totalParcelas: smallint("total_parcelas").notNull(),
   },
   (t) => [
-    uniqueIndex("lancamento_fatura_uq").on(t.lancamentoId, t.faturaMes),
+    // Uma fatura pode ter mais de uma parcela da compra (parcelas antecipadas).
+    uniqueIndex("lancamento_fatura_parcela_uq").on(t.lancamentoId, t.parcela),
     index("lancamento_fatura_mes_idx").on(t.faturaMes),
   ],
 );

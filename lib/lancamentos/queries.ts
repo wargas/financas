@@ -63,7 +63,7 @@ export async function comTags(linhas: LancamentoLinha[]) {
       .select({ lancamentoId: lancamentoFatura.lancamentoId, mes: lancamentoFatura.faturaMes })
       .from(lancamentoFatura)
       .where(inArray(lancamentoFatura.lancamentoId, ids))
-      .orderBy(asc(lancamentoFatura.faturaMes)),
+      .orderBy(asc(lancamentoFatura.parcela)),
   ]);
   const porLancamento = new Map<number, string[]>();
   for (const r of rows) porLancamento.set(r.lancamentoId, [...(porLancamento.get(r.lancamentoId) ?? []), r.nome]);
