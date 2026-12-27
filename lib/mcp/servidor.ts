@@ -3,10 +3,15 @@ import { McpServer, requireScopes } from "@modelcontextprotocol/server";
 import { z, ZodError } from "zod";
 import { ESCOPO_MCP_ESCRITA } from "@/lib/auth";
 import { assinaturasDoUsuario } from "@/lib/assinaturas/queries";
-import { alterarMovimentosEmLote, salvarMovimento } from "@/lib/caixa/servico";
+import {
+  alterarMovimentosEmLote,
+  excluirMovimentos,
+  salvarMovimento,
+} from "@/lib/caixa/servico";
 import {
   caixaDoPeriodo,
   caixaMinimoFuturo,
+  movimentosPorIds,
   saldoNoDia,
 } from "@/lib/caixa/queries";
 import { periodoDoMes } from "@/lib/caixa/periodo";
@@ -40,7 +45,7 @@ import { relatorioMetas } from "@/lib/relatorio/queries";
 import { ErroDeUsuario } from "@/lib/resultado";
 
 const INSTRUCOES = `Finanças pessoais do usuário (planejador anual com metas mensais de gasto por categoria).
-- As ferramentas de leitura consultam; as de escrita criam e alteram, e excluir_lancamentos apaga lançamentos (sem desfazer). Antes de gravar, confirme com o usuário o que vai mudar; antes de excluir, sempre.
+- As ferramentas de leitura consultam; as de escrita criam e alteram, e excluir_lancamentos e excluir_movimentos_caixa apagam (sem desfazer). Antes de gravar, confirme com o usuário o que vai mudar; antes de excluir, sempre.
 - Valores em reais (R$), números decimais; datas em YYYY-MM-DD e meses em YYYY-MM, no fuso de São Paulo.
 - "Competência" é o mês a que um lançamento se refere (pode diferir do mês da data).
 - Lançamentos "sem efeito" ficam fora de todos os totais.
@@ -648,6 +653,45 @@ export function criarServidor(userId: string) {
             observacao:
               "As próximas parcelas da série de cada um também foram excluídas.",
           }),
+        };
+      }),
+  );
+
+  servidor.registerTool(
+    "excluir_movimentos_caixa",
+    {
+      title: "Excluir movimentações do caixa",
+      description:
+        "Exclui movimentações do fluxo de caixa de vez (não dá para desfazer). Confirme com o usuário antes. Devolve o que foi excluído.",
+      inputSchema: z.object({
+        ids: z.array(z.number().int().positive()).min(1).max(100),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+      scopeChallenge: requireScopes(ESCOPO_MCP_ESCRITA),
+    },
+    async ({ ids }) =>
+      gravar(async () => {
+        const achados = await movimentosPorIds(userId, ids);
+        if (!achados.length)
+          throw new ErroDeUsuario("Movimentações não encontradas");
+        await excluirMovimentos(
+          userId,
+          achados.map((m) => m.id),
+        );
+        return {
+          excluidos: achados.map((m) => ({
+            id: m.id,
+            data: m.data,
+            descricao: m.descricao,
+            tipo: m.tipo,
+            valor: m.valor,
+          })),
+          naoEncontrados: ids.filter((id) => !achados.some((m) => m.id === id)),
         };
       }),
   );

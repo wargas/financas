@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gt, gte, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { caixaMovimento } from "@/lib/db/schema";
 import {
@@ -163,6 +163,22 @@ export async function movimentosDoMes(
           ? eq(caixaMovimento.competencia, inicio)
           : and(gte(caixaMovimento.data, inicio), lt(caixaMovimento.data, fim)),
       ),
+    )
+    .orderBy(asc(caixaMovimento.data), asc(caixaMovimento.id));
+  return rows.map(paraMovimento);
+}
+
+/** As movimentações do usuário com esses ids (as que não existem ficam de fora). */
+export async function movimentosPorIds(
+  userId: string,
+  ids: number[],
+): Promise<MovimentoCaixa[]> {
+  if (!ids.length) return [];
+  const rows = await db
+    .select(colunasMovimento)
+    .from(caixaMovimento)
+    .where(
+      and(eq(caixaMovimento.userId, userId), inArray(caixaMovimento.id, ids)),
     )
     .orderBy(asc(caixaMovimento.data), asc(caixaMovimento.id));
   return rows.map(paraMovimento);
