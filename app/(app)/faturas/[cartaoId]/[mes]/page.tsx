@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, List } from "lucide-react";
 import { ComprasNoApp } from "@/components/faturas/compras-no-app";
 import { ComprasNoDespezzas } from "@/components/faturas/compras-no-despezzas";
 import { ExportarFatura } from "@/components/faturas/exportar-fatura";
+import { SeletorCartao } from "@/components/faturas/seletor-cartao";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { listarCategorias } from "@/lib/categorias/queries";
@@ -62,7 +63,7 @@ async function Conteudo({
   const cartaoId = decodeURIComponent(p.cartaoId);
   if (!mes || !/^[0-9a-f-]{36}$/i.test(cartaoId)) notFound();
 
-  const [guardada, compras, categorias, tags, origens, noCaixa] =
+  const [guardada, compras, categorias, tags, origens, noCaixa, cartoes] =
     await Promise.all([
       faturaGuardada(user.id, cartaoId, mes),
       comprasNoApp(user.id, cartaoId, mes),
@@ -70,10 +71,9 @@ async function Conteudo({
       listarTags(user.id),
       listarOrigensDosLancamentos(user.id),
       faturasNoCaixa(user.id, Number(mes.slice(0, 4))),
+      cartoesDoDespezzas(user.id),
     ]);
-  const cartao =
-    guardada.cartao ??
-    (await cartoesDoDespezzas(user.id)).find((c) => c.id === cartaoId);
+  const cartao = guardada.cartao ?? cartoes.find((c) => c.id === cartaoId);
   if (!cartao) notFound();
   const { fatura } = guardada;
 
@@ -87,6 +87,16 @@ async function Conteudo({
   return (
     <>
       <PageHeader titulo={titulo}>
+        {cartoes.length > 1 && (
+          <SeletorCartao
+            cartoes={(cartoes.some((c) => c.id === cartaoId)
+              ? cartoes
+              : [cartao, ...cartoes]
+            ).map((c) => ({ id: c.id, nome: c.nome }))}
+            cartaoId={cartaoId}
+            mes={mes}
+          />
+        )}
         <Button
           variant="ghost"
           size="sm"
