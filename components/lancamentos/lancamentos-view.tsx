@@ -655,6 +655,12 @@ export function LancamentosView({
                 {p.data.parcela}/{p.data.totalParcelas}
               </Badge>
             )}
+            {/* A conta ou o cartão, à direita (uma coluna a mais não cabe na tela). */}
+            {p.data.origemId && (
+              <span className="ml-auto max-w-40 shrink-0 truncate pl-2 text-xs text-muted-foreground">
+                {nomeDaOrigem(p.data.origemId, origemPorId)}
+              </span>
+            )}
           </div>
         ),
     },
@@ -695,7 +701,7 @@ export function LancamentosView({
       field: "tipo",
       headerName: "Tipo",
       headerTooltip:
-        "Tipo e forma de pagamento (cartão ou à vista); a conta ou o cartão aparece ao passar o mouse no ícone",
+        "Tipo e forma de pagamento (cartão ou à vista); a conta ou o cartão aparece na descrição e ao passar o mouse no ícone",
       width: 120,
       valueFormatter: (p) => (p.value === "receita" ? "Receita" : "Despesa"),
       // Ao lado do tipo, o ícone da forma de pagamento (uma coluna a mais não cabe na tela).
