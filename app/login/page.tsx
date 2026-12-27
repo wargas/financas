@@ -27,8 +27,14 @@ export default function LoginPage() {
         ? await signIn.email({ email, password })
         : await signUp.email({ email, password, name: String(form.get("name")) });
 
+    if (error) {
+      setLoading(false);
+      return setError(error.message ?? "Falha na autenticação");
+    }
+    // Vindo de um app OAuth (ex.: o Claude), o próprio login redireciona para
+    // continuar a autorização.
+    if (new URLSearchParams(window.location.search).has("sig")) return;
     setLoading(false);
-    if (error) return setError(error.message ?? "Falha na autenticação");
     router.push("/");
     router.refresh();
   }

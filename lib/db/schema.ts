@@ -77,6 +77,211 @@ export const verification = mysqlTable("verification", {
 });
 
 // ---------------------------------------------------------------------------
+// OAuth para o servidor MCP (plugins jwt e mcp do better-auth). Listas e JSON
+// ficam em texto: no MySQL o adaptador do better-auth grava como string.
+// ---------------------------------------------------------------------------
+
+const ts = (nome: string) => timestamp(nome, { fsp: 3 });
+const refUser = (nome: string) =>
+  varchar(nome, { length: 36 }).references(() => user.id, {
+    onDelete: "cascade",
+  });
+
+// Chaves que assinam os tokens de acesso (plugin jwt).
+export const jwks = mysqlTable("jwks", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  publicKey: text("public_key").notNull(),
+  privateKey: text("private_key").notNull(),
+  createdAt: ts("created_at").notNull(),
+  expiresAt: ts("expires_at"),
+  alg: varchar("alg", { length: 32 }),
+  crv: varchar("crv", { length: 32 }),
+});
+
+// Aplicativo cliente (ex.: o conector do Claude).
+export const oauthClient = mysqlTable(
+  "oauth_client",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    clientId: varchar("client_id", { length: 255 }).notNull().unique(),
+    clientSecret: text("client_secret"),
+    clientDiscoveryId: varchar("client_discovery_id", { length: 255 }),
+    disabled: boolean("disabled").default(false),
+    skipConsent: boolean("skip_consent"),
+    enableEndSession: boolean("enable_end_session"),
+    subjectType: varchar("subject_type", { length: 32 }),
+    scopes: text("scopes"),
+    clientCredentialsScopes: text("client_credentials_scopes"),
+    userId: refUser("user_id"),
+    createdAt: ts("created_at"),
+    updatedAt: ts("updated_at"),
+    name: text("name"),
+    uri: text("uri"),
+    icon: text("icon"),
+    contacts: text("contacts"),
+    tos: text("tos"),
+    policy: text("policy"),
+    softwareId: text("software_id"),
+    softwareVersion: text("software_version"),
+    softwareStatement: text("software_statement"),
+    redirectUris: text("redirect_uris").notNull(),
+    postLogoutRedirectUris: text("post_logout_redirect_uris"),
+    backchannelLogoutUri: text("backchannel_logout_uri"),
+    backchannelLogoutSessionRequired: boolean(
+      "backchannel_logout_session_required",
+    ),
+    tokenEndpointAuthMethod: varchar("token_endpoint_auth_method", {
+      length: 64,
+    }),
+    applicationType: varchar("application_type", { length: 32 }),
+    jwks: text("jwks"),
+    jwksUri: text("jwks_uri"),
+    grantTypes: text("grant_types"),
+    responseTypes: text("response_types"),
+    requirePKCE: boolean("require_pkce"),
+    dpopBoundAccessTokens: boolean("dpop_bound_access_tokens").default(false),
+    referenceId: varchar("reference_id", { length: 255 }),
+    metadata: text("metadata"),
+  },
+  (t) => [index("oauth_client_user_idx").on(t.userId)],
+);
+
+// Recurso protegido (o próprio servidor MCP).
+export const oauthResource = mysqlTable("oauth_resource", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  identifier: varchar("identifier", { length: 255 }).notNull().unique(),
+  name: text("name").notNull(),
+  accessTokenTtl: int("access_token_ttl"),
+  refreshTokenTtl: int("refresh_token_ttl"),
+  signingAlgorithm: varchar("signing_algorithm", { length: 32 }),
+  signingKeyId: varchar("signing_key_id", { length: 255 }),
+  allowedScopes: text("allowed_scopes"),
+  customClaims: text("custom_claims"),
+  dpopBoundAccessTokensRequired: boolean(
+    "dpop_bound_access_tokens_required",
+  ).default(false),
+  disabled: boolean("disabled").default(false),
+  createdAt: ts("created_at"),
+  updatedAt: ts("updated_at"),
+  policyVersion: int("policy_version").default(1),
+  metadata: text("metadata"),
+});
+
+const refClient = (nome: string) =>
+  varchar(nome, { length: 255 })
+    .notNull()
+    .references(() => oauthClient.clientId, { onDelete: "cascade" });
+const refSession = (nome: string) =>
+  varchar(nome, { length: 36 }).references(() => session.id, {
+    onDelete: "set null",
+  });
+
+// Quais clientes podem pedir quais recursos.
+export const oauthClientResource = mysqlTable(
+  "oauth_client_resource",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    clientId: refClient("client_id"),
+    resourceId: varchar("resource_id", { length: 255 })
+      .notNull()
+      .references(() => oauthResource.identifier, { onDelete: "cascade" }),
+    metadata: text("metadata"),
+    createdAt: ts("created_at"),
+  },
+  (t) => [
+    uniqueIndex("oauth_client_resource_uq").on(t.clientId, t.resourceId),
+    index("oauth_client_resource_resource_idx").on(t.resourceId),
+  ],
+);
+
+export const oauthRefreshToken = mysqlTable(
+  "oauth_refresh_token",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    token: varchar("token", { length: 255 }).notNull().unique(),
+    clientId: refClient("client_id"),
+    sessionId: refSession("session_id"),
+    userId: refUser("user_id").notNull(),
+    referenceId: varchar("reference_id", { length: 255 }),
+    authorizationCodeId: varchar("authorization_code_id", { length: 255 }),
+    resources: text("resources"),
+    requestedUserInfoClaims: text("requested_user_info_claims"),
+    expiresAt: ts("expires_at"),
+    createdAt: ts("created_at"),
+    revoked: ts("revoked"),
+    rotatedAt: ts("rotated_at"),
+    rotationReplayResponse: text("rotation_replay_response"),
+    rotationReplayExpiresAt: ts("rotation_replay_expires_at"),
+    authTime: ts("auth_time"),
+    confirmation: text("confirmation"),
+    scopes: text("scopes").notNull(),
+  },
+  (t) => [
+    index("oauth_refresh_token_client_idx").on(t.clientId),
+    index("oauth_refresh_token_session_idx").on(t.sessionId),
+    index("oauth_refresh_token_user_idx").on(t.userId),
+    index("oauth_refresh_token_code_idx").on(t.authorizationCodeId),
+  ],
+);
+
+export const oauthAccessToken = mysqlTable(
+  "oauth_access_token",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    token: varchar("token", { length: 255 }).unique(),
+    clientId: refClient("client_id"),
+    sessionId: refSession("session_id"),
+    userId: refUser("user_id"),
+    referenceId: varchar("reference_id", { length: 255 }),
+    authorizationCodeId: varchar("authorization_code_id", { length: 255 }),
+    resources: text("resources"),
+    requestedUserInfoClaims: text("requested_user_info_claims"),
+    refreshId: varchar("refresh_id", { length: 36 }).references(
+      () => oauthRefreshToken.id,
+      { onDelete: "cascade" },
+    ),
+    expiresAt: ts("expires_at"),
+    createdAt: ts("created_at"),
+    revoked: ts("revoked"),
+    confirmation: text("confirmation"),
+    scopes: text("scopes").notNull(),
+  },
+  (t) => [
+    index("oauth_access_token_client_idx").on(t.clientId),
+    index("oauth_access_token_session_idx").on(t.sessionId),
+    index("oauth_access_token_user_idx").on(t.userId),
+    index("oauth_access_token_code_idx").on(t.authorizationCodeId),
+    index("oauth_access_token_refresh_idx").on(t.refreshId),
+  ],
+);
+
+// O que o usuário já autorizou para cada cliente.
+export const oauthConsent = mysqlTable(
+  "oauth_consent",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    clientId: refClient("client_id"),
+    userId: refUser("user_id"),
+    referenceId: varchar("reference_id", { length: 255 }),
+    resources: text("resources"),
+    requestedUserInfoClaims: text("requested_user_info_claims"),
+    scopes: text("scopes").notNull(),
+    createdAt: ts("created_at"),
+    updatedAt: ts("updated_at"),
+  },
+  (t) => [
+    index("oauth_consent_client_idx").on(t.clientId),
+    index("oauth_consent_user_idx").on(t.userId),
+  ],
+);
+
+// `jti` já usados em asserções de cliente (o id é um digest).
+export const oauthClientAssertion = mysqlTable("oauth_client_assertion", {
+  id: varchar("id", { length: 255 }).primaryKey(),
+  expiresAt: ts("expires_at").notNull(),
+});
+
+// ---------------------------------------------------------------------------
 // Planejamento anual
 // ---------------------------------------------------------------------------
 

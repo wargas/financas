@@ -1,14 +1,49 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
-import { bearer } from "better-auth/plugins";
+import { bearer, jwt } from "better-auth/plugins";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
 import { db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
+
+/** Endereço do servidor MCP: os tokens do OAuth valem só para ele. */
+export const RECURSO_MCP = new URL(
+  "/api/mcp",
+  process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
+).href;
+
+/** Escopo que dá acesso (só leitura) às finanças pelo MCP. */
+export const ESCOPO_MCP = "financas:ler";
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "mysql", schema }),
   emailAndPassword: { enabled: true },
-  // bearer: o app iOS recebe o token no header `set-auth-token` do login e o envia
-  // em `Authorization: Bearer <token>`. nextCookies deve ser o último plugin.
-  plugins: [bearer(), nextCookies()],
+  // /token do plugin jwt emitiria JWT de sessão com a mesma chave dos tokens do MCP.
+  disabledPaths: ["/token"],
+  plugins: [
+    // bearer: o app iOS recebe o token no header `set-auth-token` do login e o envia
+    // em `Authorization: Bearer <token>`.
+    bearer(),
+    // Assina os tokens de acesso do OAuth (o MCP confere pela chave pública).
+    jwt({ disableSettingJwtHeader: true }),
+    // Servidor OAuth para o MCP: o Claude abre /login e /consentimento, e o
+    // token sai preso ao endereço do MCP.
+    mcp({
+      loginPage: "/login",
+      consentPage: "/consentimento",
+      resource: RECURSO_MCP,
+      scopes: ["openid", "profile", "email", "offline_access", ESCOPO_MCP],
+      // Clientes se identificam por documento de metadados (CIMD) ou, nos que
+      // ainda não usam, por registro dinâmico; nos dois casos o usuário entra e
+      // autoriza antes de qualquer token.
+      allowDynamicClientRegistration: true,
+      allowUnauthenticatedClientRegistration: true,
+      clientRegistrationDefaultApplicationType: "infer",
+    }),
+    cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+    // nextCookies deve ser o último plugin.
+    nextCookies(),
+  ],
 });
