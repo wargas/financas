@@ -40,12 +40,12 @@ import {
 } from "@/lib/lancamentos/servico";
 import { comprasParceladasDoUsuario } from "@/lib/parceladas/queries";
 import { carregarPlano } from "@/lib/planejamento/queries";
-import { salvarMetas } from "@/lib/planejamento/servico";
+import { excluirMetas, salvarMetas } from "@/lib/planejamento/servico";
 import { relatorioMetas } from "@/lib/relatorio/queries";
 import { ErroDeUsuario } from "@/lib/resultado";
 
 const INSTRUCOES = `Finanças pessoais do usuário (planejador anual com metas mensais de gasto por categoria).
-- As ferramentas de leitura consultam; as de escrita criam e alteram, e excluir_lancamentos e excluir_movimentos_caixa apagam (sem desfazer). Antes de gravar, confirme com o usuário o que vai mudar; antes de excluir, sempre.
+- As ferramentas de leitura consultam; as de escrita criam e alteram, e excluir_lancamentos, excluir_movimentos_caixa e excluir_metas apagam (sem desfazer). Antes de gravar, confirme com o usuário o que vai mudar; antes de excluir, sempre.
 - Valores em reais (R$), números decimais; datas em YYYY-MM-DD e meses em YYYY-MM, no fuso de São Paulo.
 - "Competência" é o mês a que um lançamento se refere (pode diferir do mês da data).
 - Lançamentos "sem efeito" ficam fora de todos os totais.
@@ -550,6 +550,39 @@ export function criarServidor(userId: string) {
     },
     async ({ categoriaId, ano, meses, valor }) =>
       gravar(() => salvarMetas(userId, categoriaId, ano, meses, valor)),
+  );
+
+  servidor.registerTool(
+    "excluir_metas",
+    {
+      title: "Excluir metas",
+      description:
+        "Exclui a meta mensal de uma categoria nos meses escolhidos do ano; sem meses, o ano todo (não dá para desfazer). Confirme com o usuário antes. Sem meta, o mês fica sem planejamento (0). Devolve as metas excluídas.",
+      inputSchema: z.object({
+        categoriaId: z.number().int().positive(),
+        ano,
+        meses: z
+          .array(z.number().int().min(1).max(12))
+          .min(1)
+          .max(12)
+          .optional()
+          .describe("1 = janeiro … 12 = dezembro; sem eles, o ano todo"),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+      scopeChallenge: requireScopes(ESCOPO_MCP_ESCRITA),
+    },
+    async ({ categoriaId, ano, meses }) =>
+      gravar(async () => {
+        const excluidas = await excluirMetas(userId, categoriaId, ano, meses);
+        if (!excluidas.length)
+          throw new ErroDeUsuario("Nenhuma meta nesses meses");
+        return { categoriaId, ano, excluidas };
+      }),
   );
 
   servidor.registerTool(

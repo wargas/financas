@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { categoria, metaMensal } from "@/lib/db/schema";
@@ -28,6 +28,34 @@ export async function salvarMetas(
       meses.map((mes) => ({ categoriaId: cat.id, ano, mes, valorCentavos })),
     )
     .onDuplicateKeyUpdate({ set: { valorCentavos } });
+}
+
+/**
+ * Exclui as metas de uma categoria nos meses do ano (sem meses, o ano todo).
+ * Devolve as que existiam, com o valor em reais.
+ */
+export async function excluirMetas(
+  userId: string,
+  categoriaId: number,
+  ano: number,
+  meses?: number[],
+) {
+  const cat = await categoriaDoUsuario(userId, categoriaId);
+  anoSchema.parse(ano);
+  if (meses)
+    z.array(z.number().int().min(1).max(12)).min(1).max(12).parse(meses);
+  const filtro = and(
+    eq(metaMensal.categoriaId, cat.id),
+    eq(metaMensal.ano, ano),
+    meses && inArray(metaMensal.mes, meses),
+  );
+  const existentes = await db
+    .select({ mes: metaMensal.mes, valorCentavos: metaMensal.valorCentavos })
+    .from(metaMensal)
+    .where(filtro)
+    .orderBy(asc(metaMensal.mes));
+  if (existentes.length) await db.delete(metaMensal).where(filtro);
+  return existentes.map((m) => ({ mes: m.mes, valor: m.valorCentavos / 100 }));
 }
 
 /** Copia as metas de um ano para outro, sem sobrescrever o que já existe no destino. */
