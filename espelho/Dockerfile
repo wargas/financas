@@ -1,7 +1,7 @@
 # Serviço de sincronização do espelho do Despezzas (espelho/worker.ts).
 # Build a partir da raiz do repositório:
 #   docker build -f espelho/Dockerfile -t financas-espelho .
-FROM oven/bun:1.4.5-slim
+FROM oven/bun:1.5.0-slim
 
 WORKDIR /app
 
