@@ -16,7 +16,7 @@ export const RECURSO_MCP = new URL(
 
 /** Escopo que dá acesso (leitura) às finanças pelo MCP. */
 export const ESCOPO_MCP = "financas:ler";
-/** Escopo extra das ferramentas que gravam (criar e alterar; nada é excluído). */
+/** Escopo extra das ferramentas que gravam (criar, alterar e excluir lançamentos). */
 export const ESCOPO_MCP_ESCRITA = "financas:escrever";
 
 export const auth = betterAuth({

@@ -18,7 +18,7 @@ const DESCRICAO_ESCOPO: Record<string, string> = {
   "financas:ler":
     "Ver suas finanças: lançamentos, metas, planejamento, fluxo de caixa, faturas, parcelas, empréstimos e assinaturas.",
   "financas:escrever":
-    "Criar e alterar lançamentos, metas e movimentações do caixa (marcar como pago, trocar categoria, tags…). Nada é excluído.",
+    "Criar e alterar lançamentos, metas e movimentações do caixa (marcar como pago, trocar categoria, tags…). Também pode excluir lançamentos.",
   openid: "Saber qual é a sua conta",
   profile: "Ver seu nome",
   email: "Ver seu e-mail",

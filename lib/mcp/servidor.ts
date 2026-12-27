@@ -29,6 +29,8 @@ import {
   alterarCategoriaEmLote,
   alterarTagsEmLote,
   alternarPago,
+  excluirEmLote,
+  excluirLancamento,
   salvarLancamento,
 } from "@/lib/lancamentos/servico";
 import { comprasParceladasDoUsuario } from "@/lib/parceladas/queries";
@@ -38,7 +40,7 @@ import { relatorioMetas } from "@/lib/relatorio/queries";
 import { ErroDeUsuario } from "@/lib/resultado";
 
 const INSTRUCOES = `Finanças pessoais do usuário (planejador anual com metas mensais de gasto por categoria).
-- As ferramentas de leitura consultam; as de escrita criam e alteram (nada é excluído). Antes de gravar, confirme com o usuário o que vai mudar.
+- As ferramentas de leitura consultam; as de escrita criam e alteram, e excluir_lancamentos apaga lançamentos (sem desfazer). Antes de gravar, confirme com o usuário o que vai mudar; antes de excluir, sempre.
 - Valores em reais (R$), números decimais; datas em YYYY-MM-DD e meses em YYYY-MM, no fuso de São Paulo.
 - "Competência" é o mês a que um lançamento se refere (pode diferir do mês da data).
 - Lançamentos "sem efeito" ficam fora de todos os totais.
@@ -367,7 +369,7 @@ export function criarServidor(userId: string) {
     async () => json(await listarOrigensDosLancamentos(userId)),
   );
 
-  // ---- Escrita (cria e altera; nada é excluído) ----
+  // ---- Escrita (cria, altera e exclui lançamentos) ----
 
   const formaPagamento = z
     .enum(["a_vista", "cartao"])
@@ -594,6 +596,60 @@ export function criarServidor(userId: string) {
           ...(competencia && { competencia: { mes: competencia } }),
         }),
       ),
+  );
+
+  servidor.registerTool(
+    "excluir_lancamentos",
+    {
+      title: "Excluir lançamentos",
+      description:
+        "Exclui lançamentos de vez (não dá para desfazer). Confirme com o usuário antes. Com incluirProximasDaSerie=true, cada um leva junto as próximas parcelas da série dele. Devolve o que foi excluído.",
+      inputSchema: z.object({
+        ids: z.array(z.number().int().positive()).min(1).max(100),
+        incluirProximasDaSerie: z.boolean().optional(),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+      scopeChallenge: requireScopes(ESCOPO_MCP_ESCRITA),
+    },
+    async ({ ids, incluirProximasDaSerie }) =>
+      gravar(async () => {
+        const achados = (
+          await Promise.all(ids.map((id) => buscarLancamento(userId, id)))
+        ).filter((l) => l !== null);
+        if (!achados.length)
+          throw new ErroDeUsuario("Lançamentos não encontrados");
+        if (incluirProximasDaSerie) {
+          for (const l of achados) {
+            // Uma anterior da mesma série pode já ter levado esta junto.
+            if (await buscarLancamento(userId, l.id))
+              await excluirLancamento(userId, l.id, "proximos");
+          }
+        } else {
+          await excluirEmLote(
+            userId,
+            achados.map((l) => l.id),
+          );
+        }
+        return {
+          excluidos: achados.map((l) => ({
+            id: l.id,
+            data: l.data,
+            descricao: l.descricao,
+            valor: l.valor,
+            parcela: l.parcela ? `${l.parcela}/${l.totalParcelas}` : undefined,
+          })),
+          naoEncontrados: ids.filter((id) => !achados.some((l) => l.id === id)),
+          ...(incluirProximasDaSerie && {
+            observacao:
+              "As próximas parcelas da série de cada um também foram excluídas.",
+          }),
+        };
+      }),
   );
 
   return servidor;
