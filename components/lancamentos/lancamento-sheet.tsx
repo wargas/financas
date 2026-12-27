@@ -30,6 +30,8 @@ import { cn } from "@/lib/utils";
 import { competenciaDe, deslocamentoCompetencia, formatarCompetencia } from "@/lib/datas";
 import type { OpcaoCategoria } from "@/lib/categorias/tipos";
 import type { FormaPagamento, TipoCategoria } from "@/lib/db/schema";
+import { dividirValor, faturaSugerida, faturasSeguidas, mesDaFatura, somarMesesFatura } from "@/lib/faturas/ciclo";
+import { formatarBRL } from "@/lib/format";
 import { excluirLancamento, salvarLancamento } from "@/lib/lancamentos/actions";
 import {
   FORMAS_PAGAMENTO_ROTULO,
@@ -118,6 +120,10 @@ function Formulario({
   const [semEfeito, setSemEfeito] = useState(inicial.semEfeito ?? false);
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamento>(inicial.formaPagamento ?? "a_vista");
   const [origemId, setOrigemId] = useState<string | null>(inicial.origemId ?? null);
+  // Faturas escolhidas à mão; null = a sugerida pelo ciclo do cartão (acompanha data e cartão).
+  const [faturasEscolhidas, setFaturasEscolhidas] = useState<string[] | null>(
+    inicial.faturas?.length ? inicial.faturas : null,
+  );
   const [observacao, setObservacao] = useState(inicial.observacao ?? "");
   const [tags, setTags] = useState<string[]>(inicial.tags ?? []);
   const [aplicarNaSerie, setAplicarNaSerie] = useState(false);
@@ -155,6 +161,40 @@ function Formulario({
     return itens;
   }, [origens, origemPorId, tipoOrigem, origemId]);
 
+  // Fatura do cartão: numa compra nova, a sugerida (ciclo da data, nunca antes da
+  // aberta); num lançamento que já existia sem fatura, a do ciclo da data.
+  const cartao = formaPagamento === "cartao" && origemId ? origemPorId.get(origemId) : undefined;
+  const faturaAuto =
+    cartao?.tipo === "cartao" && dataValida
+      ? editando
+        ? cartao.ciclo
+          ? mesDaFatura(data, cartao.ciclo)
+          : (cartao.faturaAberta ?? null)
+        : faturaSugerida(data, cartao)
+      : null;
+  const noCartao = cartao?.tipo === "cartao";
+  const faturas = noCartao ? (faturasEscolhidas ?? (faturaAuto ? [faturaAuto] : [])) : [];
+  // Meses à escolha: dois antes e treze depois da primeira fatura, mais as marcadas e a aberta.
+  const baseFatura = faturas[0] ?? (dataValida ? data.slice(0, 7) : null);
+  const mesesFatura = baseFatura
+    ? [...new Set([...Array.from({ length: 16 }, (_, i) => somarMesesFatura(baseFatura, i - 2)), ...faturas, ...(cartao?.faturaAberta ? [cartao.faturaAberta] : [])])].sort()
+    : [];
+  function alternarFatura(m: string) {
+    const novas = faturas.includes(m) ? faturas.filter((f) => f !== m) : [...faturas, m].sort();
+    if (novas.length) setFaturasEscolhidas(novas); // ao menos uma
+  }
+  function parcelarEm(n: number) {
+    const primeira = faturas[0] ?? faturaAuto;
+    if (primeira && n >= 1 && n <= 48) setFaturasEscolhidas(faturasSeguidas(primeira, n));
+  }
+  // Prévia da divisão do valor entre as faturas.
+  const partes = faturas.length > 1 && valor ? dividirValor(Math.round(valor * 100), faturas.length) : [];
+  const divisao = !partes.length
+    ? null
+    : partes[0] === partes.at(-1)
+      ? `${partes.length}× ${formatarBRL(partes[0] / 100)}`
+      : `${formatarBRL(partes[0] / 100)} na 1ª e ${formatarBRL(partes.at(-1)! / 100)} nas outras`;
+
   function trocarForma(nova: FormaPagamento) {
     setFormaPagamento(nova);
     // Conta não serve para compra no cartão (nem cartão para à vista).
@@ -185,6 +225,8 @@ function Formulario({
         semEfeito,
         formaPagamento,
         origemId,
+        // Cartão que saiu do Despezzas: mantém a fatura que estiver guardada.
+        faturas: formaPagamento === "cartao" && origemId ? (cartao ? faturas : undefined) : null,
         observacao,
         tags,
         aplicarNaSerie: daSerie && aplicarNaSerie,
@@ -358,7 +400,10 @@ function Formulario({
             <Select
               items={itensOrigem}
               value={origemId ?? "nenhuma"}
-              onValueChange={(v) => setOrigemId(!v || v === "nenhuma" ? null : String(v))}
+              onValueChange={(v) => {
+                setOrigemId(!v || v === "nenhuma" ? null : String(v));
+                setFaturasEscolhidas(null); // outro cartão: volta para a fatura sugerida
+              }}
             >
               <SelectTrigger className="w-full">
                 <SelectValue />
@@ -374,6 +419,61 @@ function Formulario({
             <span className="text-xs text-muted-foreground">
               {tipoOrigem === "cartao" ? "Cartão de crédito" : "Conta"} do Despezzas por onde passou.
               {recorrente && !editando && " Vale para todas as parcelas."}
+            </span>
+          </div>
+        )}
+
+        {noCartao && mesesFatura.length > 0 && (
+          <div className="grid gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label id="l-faturas">{recorrente && !editando ? "Faturas da 1ª parcela" : "Faturas"}</Label>
+              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                Parcelas
+                <Input
+                  type="number"
+                  min={1}
+                  max={48}
+                  value={faturas.length || 1}
+                  onChange={(e) => parcelarEm(Number(e.target.value))}
+                  className="h-7 w-14"
+                  aria-describedby="l-faturas-ajuda"
+                />
+              </label>
+            </div>
+            <div role="group" aria-labelledby="l-faturas" className="grid grid-cols-4 gap-1">
+              {mesesFatura.map((m) => {
+                const marcada = faturas.includes(m);
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={marcada}
+                    onClick={() => alternarFatura(m)}
+                    className={cn(
+                      "relative rounded-md border py-1 text-xs tabular-nums transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                      marcada && "border-primary bg-primary text-primary-foreground hover:bg-primary/90",
+                    )}
+                  >
+                    {formatarCompetencia(m)}
+                    {m === cartao?.faturaAberta && <span className="sr-only"> (aberta)</span>}
+                    {m === cartao?.faturaAberta && (
+                      <span
+                        className={cn(
+                          "absolute top-0.5 right-0.5 size-1.5 rounded-full",
+                          marcada ? "bg-primary-foreground" : "bg-amber-500",
+                        )}
+                        aria-hidden
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <span id="l-faturas-ajuda" className="text-xs text-muted-foreground">
+              Meses de vencimento das faturas em que a compra entra; o ponto marca a aberta. Parcelada: marque uma fatura por
+              parcela (ou informe as parcelas) e o valor é dividido entre elas{divisao ? ` (${divisao})` : ""}.
+              {recorrente && !editando && " Cada parcela seguinte da recorrência vai para as faturas dos meses seguintes."}
+              {daSerie && " Com “aplicar às próximas”, as seguintes vão para as faturas dos meses seguintes."}
             </span>
           </div>
         )}
@@ -416,7 +516,7 @@ function Formulario({
           <label className="flex items-start gap-2 text-sm">
             <Checkbox checked={aplicarNaSerie} onCheckedChange={(v) => setAplicarNaSerie(v === true)} className="mt-0.5" />
             <span>
-              Aplicar descrição, categoria, valor, competência, forma de pagamento, conta/cartão, observação, tags e “sem efeito” também às próximas parcelas
+              Aplicar descrição, categoria, valor, competência, forma de pagamento, conta/cartão, fatura, observação, tags e “sem efeito” também às próximas parcelas
               <span className="block text-xs text-muted-foreground">
                 Datas e status de pagamento não mudam; a competência mantém a mesma distância da data.
               </span>

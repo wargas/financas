@@ -6,6 +6,9 @@ import { db } from "@/lib/db";
 import { categoria, lancamento } from "@/lib/db/schema";
 import { buscarTransacoes, mensagemErroDespezzas } from "@/lib/despezzas";
 import { somarDiasISO } from "@/lib/datas";
+import { faturasSeguidas, mesDaFatura } from "@/lib/faturas/ciclo";
+import { gravarFaturas } from "@/lib/faturas/vinculo";
+import { ciclosDosCartoes, faturasDoBanco } from "@/lib/faturas/despezzas";
 import { ErroDeUsuario } from "@/lib/resultado";
 import { chavesJaImportadas } from "./chaves";
 import { chavesRelacionadas, montarItens } from "./despezzas";
@@ -127,23 +130,56 @@ export async function conciliarLancamento(
     throw new ErroDeUsuario(
       "Esse item do Despezzas não serve mais para conciliar. Abra a conciliação de novo.",
     );
-  const [r] = await db
-    .update(lancamento)
-    .set({
-      externoId: item.chave,
-      conciliado: true,
-      // O Despezzas sabe se foi no cartão ou na conta, e qual.
-      formaPagamento: item.formaPagamento,
-      ...(item.origemId ? { origemId: item.origemId } : {}),
-      ...(item.pago ? { pago: true } : {}),
-    })
-    .where(
-      and(
-        eq(lancamento.id, d.lancamentoId),
-        eq(lancamento.userId, userId),
-        isNull(lancamento.externoId),
-      ),
-    );
+  // No cartão, a fatura é a em que o banco pôs a compra ou, sem ela, a do ciclo na
+  // data do item do Despezzas. Compra parcelada inteira (à vista): as faturas das
+  // parcelas a partir dessa, com o valor dividido entre elas.
+  const ciclo =
+    item.formaPagamento === "cartao" && item.origemId
+      ? (await ciclosDosCartoes(userId).catch(() => null))?.get(item.origemId)
+      : undefined;
+  const estimada = ciclo && mesDaFatura(item.data, ciclo.ciclo);
+  const fatura =
+    estimada &&
+    ((
+      await faturasDoBanco(userId, [
+        { chave: item.chave, cartaoId: item.origemId!, mes: estimada },
+      ])
+    ).get(item.chave) ??
+      estimada);
+  const faturas = fatura
+    ? faturasSeguidas(
+        fatura,
+        item.aVista ? parseInt(item.parcela ?? "1") || 1 : 1,
+      )
+    : null;
+  const r = await db.transaction(async (tx) => {
+    const [r] = await tx
+      .update(lancamento)
+      .set({
+        externoId: item.chave,
+        conciliado: true,
+        // O Despezzas sabe se foi no cartão ou na conta, e qual.
+        formaPagamento: item.formaPagamento,
+        ...(item.origemId ? { origemId: item.origemId } : {}),
+        ...(item.pago ? { pago: true } : {}),
+      })
+      .where(
+        and(
+          eq(lancamento.id, d.lancamentoId),
+          eq(lancamento.userId, userId),
+          isNull(lancamento.externoId),
+        ),
+      );
+    if (r.affectedRows && (item.formaPagamento !== "cartao" || faturas))
+      await gravarFaturas(tx, [
+        {
+          lancamentoId: d.lancamentoId,
+          faturas,
+          valorCentavos: Math.round(item.valor * 100),
+        },
+      ]);
+    return r;
+  });
   if (!r.affectedRows) throw new ErroDeUsuario("Lançamento não encontrado");
   return item;
 }

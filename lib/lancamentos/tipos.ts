@@ -1,4 +1,5 @@
 import type { FormaPagamento, TipoCategoria } from "@/lib/db/schema";
+import type { CicloCartao } from "@/lib/faturas/ciclo";
 
 export type LancamentoLinha = {
   id: number;
@@ -18,6 +19,12 @@ export type LancamentoLinha = {
   formaPagamento: FormaPagamento;
   /** Conta ou cartão do Despezzas por onde passou (id dele); null = não informado. */
   origemId: string | null;
+  /**
+   * Faturas do cartão em que a compra entra (YYYY-MM do vencimento, em ordem); mais
+   * de uma = compra parcelada, com o valor dividido entre elas. Vazio = não
+   * informada ou fora do cartão.
+   */
+  faturas: string[];
   /** Veio da importação do Despezzas (tem externo_id). */
   importado: boolean;
   /** Cadastrado à mão e conciliado com um item do Despezzas (pode ser desfeito). */
@@ -39,6 +46,13 @@ export type LancamentoInput = {
   semEfeito?: boolean; // ausente = mantém (na edição) / falso (na criação)
   formaPagamento?: FormaPagamento; // ausente = mantém (na edição) / à vista (na criação)
   origemId?: string | null; // conta ou cartão do Despezzas; ausente = mantém (na edição) / nenhum (na criação)
+  /**
+   * Faturas do cartão (YYYY-MM do vencimento) em que a compra entra, com o valor
+   * dividido igualmente entre elas. Na criação recorrente, as da 1ª parcela (cada
+   * parcela seguinte vai para as dos meses seguintes). Ausente = a sugerida pelo
+   * ciclo do cartão (ou mantém, na edição); null ou vazio = nenhuma. Só vale com cartão.
+   */
+  faturas?: string[] | null;
   observacao?: string;
   aplicarNaSerie?: boolean; // edição: aplicar às próximas parcelas da série
   tags?: string[]; // ausente = mantém as tags atuais (na edição)
@@ -79,6 +93,10 @@ export type OrigemLancamento = {
   nome: string;
   banco: string | null;
   tipo: "conta" | "cartao";
+  /** Só nos cartões: dias de fechamento e vencimento (sem eles, não dá para sugerir a fatura). */
+  ciclo?: CicloCartao | null;
+  /** Só nos cartões: fatura aberta (YYYY-MM do vencimento), se estiver guardada. */
+  faturaAberta?: string | null;
 };
 
 /** Nome para mostrar da conta/cartão do lançamento (null = sem vínculo). */

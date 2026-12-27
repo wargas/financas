@@ -24,6 +24,7 @@ import {
 } from "@/lib/dashboard/queries";
 import { diaValido, hojeISO, lerMes, lerMeses } from "@/lib/datas";
 import { emprestimosDoUsuario } from "@/lib/emprestimos/queries";
+import { comprasNoApp } from "@/lib/faturas/compras";
 import { comprasDaFatura, faturasDoAno } from "@/lib/faturas/despezzas";
 import {
   buscarLancamento,
@@ -218,6 +219,7 @@ export function criarServidor(userId: string) {
           semEfeito: l.semEfeito || undefined,
           forma: l.formaPagamento,
           origemId: l.origemId ?? undefined,
+          faturas: l.faturas.length ? l.faturas : undefined,
           contaOuCartao: l.origemId
             ? (nomeOrigem.get(l.origemId) ?? null)
             : null,
@@ -322,15 +324,42 @@ export function criarServidor(userId: string) {
     {
       title: "Compras de uma fatura",
       description:
-        "Compras de uma fatura de cartão (consulta o Despezzas na hora). Use o id do cartão que vem em faturas_dos_cartoes.",
+        "Compras de uma fatura de cartão: as do app (lançamentos no cartão com essa fatura; ids para editar) e as do Despezzas (consultado na hora; noApp diz em que fatura do app cada uma está). Use o id do cartão que vem em faturas_dos_cartoes.",
       inputSchema: z.object({
         cartaoId: z.string().describe("Id do cartão no Despezzas"),
         mes: mes.describe("Mês de vencimento da fatura (YYYY-MM)"),
       }),
       annotations: { ...somenteLeitura, openWorldHint: true },
     },
-    async ({ cartaoId, mes }) =>
-      json(await comprasDaFatura(userId, cartaoId, mes)),
+    async ({ cartaoId, mes }) => {
+      const [app, despezzas] = await Promise.all([
+        comprasNoApp(userId, cartaoId, mes),
+        comprasDaFatura(userId, cartaoId, mes).catch((e: unknown) => ({
+          erro: e instanceof Error ? e.message : "Falha ao consultar",
+        })),
+      ]);
+      const contam = app.filter((l) => !l.semEfeito);
+      return json({
+        noApp: {
+          soma: contam.reduce((s, l) => s + l.naFatura.valor, 0),
+          compras: app.map((l) => ({
+            id: l.id,
+            data: l.data,
+            descricao: l.descricao,
+            categoria: l.categoriaNome,
+            // Parte da compra nesta fatura (negativa nos créditos) e o valor inteiro.
+            valor: l.naFatura.valor,
+            valorDaCompra: l.naFatura.totalParcelas > 1 ? l.valor : undefined,
+            parcela:
+              l.naFatura.totalParcelas > 1
+                ? `${l.naFatura.parcela}/${l.naFatura.totalParcelas}`
+                : undefined,
+            semEfeito: l.semEfeito || undefined,
+          })),
+        },
+        despezzas,
+      });
+    },
   );
 
   servidor.registerTool(
@@ -414,6 +443,13 @@ export function criarServidor(userId: string) {
           .describe("Parcelas da recorrência"),
         formaPagamento: formaPagamento.optional(),
         origemId: origemId.optional(),
+        faturas: z
+          .array(mes)
+          .max(48)
+          .optional()
+          .describe(
+            "No cartão: meses de vencimento das faturas em que a compra entra. O lançamento fica com o valor inteiro e ele é dividido igualmente entre as faturas (compra parcelada no cartão = uma fatura por parcela). Na recorrência, as da 1ª parcela (as seguintes vão para as dos meses seguintes). Sem elas, a sugerida pelo ciclo do cartão, nunca antes da fatura aberta",
+          ),
         observacao: z.string().max(500).optional(),
         tags: z.array(z.string()).max(10).optional(),
         semEfeito: z.boolean().optional().describe("Registrar fora dos totais"),
@@ -447,6 +483,13 @@ export function criarServidor(userId: string) {
         pago: z.boolean().optional(),
         formaPagamento: formaPagamento.optional(),
         origemId: origemId.optional(),
+        faturas: z
+          .array(mes)
+          .max(48)
+          .optional()
+          .describe(
+            "No cartão: meses de vencimento das faturas em que a compra entra, com o valor dividido igualmente entre elas (substitui as atuais; com aplicarNaSerie, as próximas parcelas vão para as dos meses seguintes)",
+          ),
         observacao: z.string().max(500).optional(),
         tags: z
           .array(z.string())
@@ -474,6 +517,7 @@ export function criarServidor(userId: string) {
           semEfeito: a.semEfeito,
           formaPagamento: a.formaPagamento,
           origemId: a.origemId,
+          faturas: a.faturas,
           observacao: a.observacao ?? atual.observacao ?? "",
           tags: a.tags,
           aplicarNaSerie: a.aplicarNaSerie,

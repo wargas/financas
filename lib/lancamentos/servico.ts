@@ -9,6 +9,7 @@ import {
   FORMAS_PAGAMENTO,
   lancamento,
   lancamentoExterno,
+  lancamentoFatura,
   lancamentoTag,
   tag,
 } from "@/lib/db/schema";
@@ -18,6 +19,9 @@ import {
   deslocamentoCompetencia,
   somarMesesISO,
 } from "@/lib/datas";
+import { deslocarFaturas, faturaSugerida, mesDaFatura } from "@/lib/faturas/ciclo";
+import { ciclosDosCartoes } from "@/lib/faturas/despezzas";
+import { faturasDoLancamento, gravarFaturas } from "@/lib/faturas/vinculo";
 import { ErroDeUsuario } from "@/lib/resultado";
 import { listarOrigensDosLancamentos } from "./queries";
 import {
@@ -50,6 +54,11 @@ const schema = z
     origemId: z
       .string()
       .regex(/^[0-9a-f-]{36}$/i, "Conta ou cartão inválido")
+      .nullable()
+      .optional(),
+    faturas: z
+      .array(z.string().regex(/^\d{4}-\d{2}$/, "Fatura inválida"))
+      .max(48, "Escolha no máximo 48 faturas")
       .nullable()
       .optional(),
     tags: z
@@ -125,6 +134,17 @@ async function lancamentoDoUsuario(userId: string, id: number) {
   return l;
 }
 
+/**
+ * Fatura (YYYY-MM) de uma compra no cartão sem fatura informada: numa compra nova,
+ * a sugerida (o ciclo da data, nunca antes da fatura aberta); num lançamento que já
+ * existia, a do ciclo da data. Sem o ciclo do cartão, null.
+ */
+async function faturaPadrao(userId: string, cartaoId: string, data: string, nova: boolean) {
+  const c = (await ciclosDosCartoes(userId).catch(() => null))?.get(cartaoId);
+  if (!c) return null;
+  return nova ? faturaSugerida(data, c) : mesDaFatura(data, c.ciclo);
+}
+
 export async function salvarLancamento(userId: string, input: LancamentoInput) {
   const d = schema.parse(input);
   const cat = await categoriaDoUsuario(userId, d.categoriaId);
@@ -135,6 +155,21 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
   const competencia = `${d.competencia}-01`;
 
   const atual = d.id ? await lancamentoDoUsuario(userId, d.id) : null;
+  // Faturas só nas compras no cartão: as informadas; na edição sem elas, as que já
+  // tinha (se o cartão é o mesmo); senão a do ciclo do cartão.
+  const forma = d.formaPagamento ?? atual?.formaPagamento ?? "a_vista";
+  const cartaoId = forma === "cartao" ? (d.origemId === undefined ? (atual?.origemId ?? null) : d.origemId) : null;
+  let faturas: string[] = [];
+  if (cartaoId) {
+    const anteriores = atual && atual.origemId === cartaoId ? await faturasDoLancamento(db, atual.id) : [];
+    if (d.faturas !== undefined) faturas = d.faturas ?? [];
+    else if (anteriores.length) faturas = anteriores;
+    else {
+      const padrao = await faturaPadrao(userId, cartaoId, d.data, !atual);
+      faturas = padrao ? [padrao] : [];
+    }
+  }
+  faturas = [...new Set(faturas)].sort();
   await db.transaction(async (tx) => {
     if (atual) {
       // Campos desta parcela.
@@ -153,6 +188,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
           observacao,
         })
         .where(eq(lancamento.id, atual.id));
+      await gravarFaturas(tx, [{ lancamentoId: atual.id, faturas, valorCentavos }]);
       // Campos compartilhados nas próximas parcelas da série (datas e status ficam como estão;
       // a competência guarda a mesma distância da data de cada parcela).
       let ids = [atual.id];
@@ -175,9 +211,19 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
             competencia: sql`date_add(date_format(${lancamento.data}, '%Y-%m-01'), interval ${deslocamento} month)`,
           })
           .where(daSerie);
-        ids = (
-          await tx.select({ id: lancamento.id }).from(lancamento).where(daSerie)
-        ).map((l) => l.id);
+        const serie = await tx.select({ id: lancamento.id, parcela: lancamento.parcela }).from(lancamento).where(daSerie);
+        ids = serie.map((l) => l.id);
+        // Cada parcela seguinte nas faturas dos meses seguintes às desta.
+        await gravarFaturas(
+          tx,
+          serie
+            .filter((l) => l.id !== atual.id)
+            .map((l) => ({
+              lancamentoId: l.id,
+              faturas: deslocarFaturas(faturas, (l.parcela ?? atual.parcela!) - atual.parcela!),
+              valorCentavos,
+            })),
+        );
       }
       if (d.tags) await definirTags(tx, userId, ids, d.tags);
     } else if (d.recorrente) {
@@ -203,7 +249,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
         })),
       );
       const ids = await tx
-        .select({ id: lancamento.id })
+        .select({ id: lancamento.id, parcela: lancamento.parcela })
         .from(lancamento)
         .where(
           and(
@@ -216,6 +262,15 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
         userId,
         ids.map((l) => l.id),
         d.tags ?? [],
+      );
+      // Cada parcela nas faturas dos meses seguintes às da primeira.
+      await gravarFaturas(
+        tx,
+        ids.map((l) => ({
+          lancamentoId: l.id,
+          faturas: deslocarFaturas(faturas, (l.parcela ?? 1) - 1),
+          valorCentavos,
+        })),
       );
     } else {
       const [{ id }] = await tx
@@ -235,6 +290,7 @@ export async function salvarLancamento(userId: string, input: LancamentoInput) {
         })
         .$returningId();
       await definirTags(tx, userId, [id], d.tags ?? []);
+      await gravarFaturas(tx, [{ lancamentoId: id, faturas, valorCentavos }]);
     }
   });
 }
@@ -299,17 +355,47 @@ export async function definirOrigemEmLote(userId: string, ids: number[], origemI
   const lista = z.array(z.number().int().positive()).min(1, "Selecione ao menos um lançamento").max(5000).parse(ids);
   const id = z.string().regex(/^[0-9a-f-]{36}$/i, "Conta ou cartão inválido").nullable().parse(origemId);
   const doUsuario = and(eq(lancamento.userId, userId), inArray(lancamento.id, lista));
+  // Sem cartão, sem faturas.
+  const semFaturas = async (tx: Tx) => {
+    const meus = await tx.select({ id: lancamento.id }).from(lancamento).where(doUsuario);
+    if (meus.length)
+      await tx.delete(lancamentoFatura).where(inArray(lancamentoFatura.lancamentoId, meus.map((l) => l.id)));
+  };
   if (!id) {
-    const [r] = await db.update(lancamento).set({ origemId: null }).where(doUsuario);
+    const [r] = await db.transaction(async (tx) => {
+      await semFaturas(tx);
+      return tx.update(lancamento).set({ origemId: null }).where(doUsuario);
+    });
     return { alterados: r.affectedRows, origem: null };
   }
   const origem = (await listarOrigensDosLancamentos(userId)).find((o) => o.id === id);
   if (!origem) throw new ErroDeUsuario("Conta ou cartão não encontrado no Despezzas");
-  const [r] = await db
-    .update(lancamento)
-    .set({ origemId: id, formaPagamento: origem.tipo === "cartao" ? "cartao" : "a_vista" })
+  if (origem.tipo !== "cartao") {
+    const [r] = await db.transaction(async (tx) => {
+      await semFaturas(tx);
+      return tx.update(lancamento).set({ origemId: id, formaPagamento: "a_vista" }).where(doUsuario);
+    });
+    return { alterados: r.affectedRows, origem };
+  }
+  // No cartão, cada um vai para a fatura do ciclo da sua data (os que já estavam
+  // neste cartão ficam nas faturas que tinham).
+  const linhas = await db
+    .select({ id: lancamento.id, data: lancamento.data, origemId: lancamento.origemId, valorCentavos: lancamento.valorCentavos })
+    .from(lancamento)
     .where(doUsuario);
-  return { alterados: r.affectedRows, origem };
+  const mudam = linhas.filter((l) => l.origemId !== id);
+  await db.transaction(async (tx) => {
+    await tx.update(lancamento).set({ origemId: id, formaPagamento: "cartao" }).where(doUsuario);
+    await gravarFaturas(
+      tx,
+      mudam.map((l) => ({
+        lancamentoId: l.id,
+        faturas: origem.ciclo ? [mesDaFatura(l.data, origem.ciclo)] : null,
+        valorCentavos: l.valorCentavos,
+      })),
+    );
+  });
+  return { alterados: linhas.length, origem };
 }
 
 /**

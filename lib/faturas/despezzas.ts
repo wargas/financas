@@ -9,9 +9,12 @@ import {
   mensagemErroDespezzas,
 } from "@/lib/despezzas";
 import { cartoesDoEspelho } from "@/lib/espelho/leitura";
-import { somarMesesISO } from "@/lib/datas";
+import { hojeISO, somarMesesISO } from "@/lib/datas";
+import { mesDaFatura, type CicloCartao } from "./ciclo";
 import type { DespezzasTransacao } from "@/lib/despezzas";
 import { ErroDeUsuario } from "@/lib/erros";
+import { chaveExterna } from "@/lib/importacao/despezzas";
+import { faturasDasChaves } from "./compras";
 
 // Faturas de cartão do Despezzas. Não há listagem: é uma consulta por cartão e mês
 // (o mês do vencimento). As respostas ficam guardadas no banco (despezzas_cache) e
@@ -244,6 +247,61 @@ export async function cartoesDoDespezzas(
   return r.dados;
 }
 
+/**
+ * Fatura aberta (mês YYYY-MM do vencimento) de cada cartão, pelo que está guardado:
+ * a de status "aberta" entre o mês passado e daqui a dois meses. Cartões sem fatura
+ * aberta guardada ficam de fora.
+ */
+export async function faturasAbertas(userId: string, cartaoIds: string[]) {
+  const mesAtual = hojeISO().slice(0, 7);
+  const pares = cartaoIds.flatMap((id) =>
+    [-1, 0, 1, 2].map((n) => ({
+      id,
+      mes: somarMesesISO(`${mesAtual}-01`, n).slice(0, 7),
+    })),
+  );
+  const guardadas = await lerCache<{ fatura: Fatura | null }>(
+    userId,
+    pares.map((p) => chaveFatura(p.id, p.mes)),
+  );
+  const abertas = new Map<string, string>();
+  for (const p of pares)
+    if (
+      !abertas.has(p.id) &&
+      guardadas.get(chaveFatura(p.id, p.mes))?.dados.fatura?.status === "OPEN"
+    )
+      abertas.set(p.id, p.mes);
+  return abertas;
+}
+
+export type CicloDoCartao = {
+  ciclo: CicloCartao;
+  faturaAberta: string | null;
+};
+
+/** Ciclo (fechamento e vencimento) e fatura aberta de cada cartão do Despezzas. */
+export async function ciclosDosCartoes(
+  userId: string,
+): Promise<Map<string, CicloDoCartao>> {
+  const cartoes = await cartoesDoDespezzas(userId);
+  const abertas = await faturasAbertas(
+    userId,
+    cartoes.map((c) => c.id),
+  );
+  return new Map(
+    cartoes.map((c) => [
+      c.id,
+      {
+        ciclo: {
+          diaFechamento: c.diaFechamento,
+          diaVencimento: c.diaVencimento,
+        },
+        faturaAberta: abertas.get(c.id) ?? null,
+      },
+    ]),
+  );
+}
+
 /** Como faturasDoAno, para meses quaisquer (YYYY-MM). */
 export async function faturasDosMeses(
   userId: string,
@@ -358,25 +416,40 @@ export async function atualizarFatura(
 }
 
 /**
- * Mês (YYYY-MM, o do vencimento) da fatura em que entra uma compra feita em `data`
- * (YYYY-MM-DD): fecha no dia de fechamento do mês da compra, ou do seguinte se a
- * compra foi no dia do fechamento ou depois; vence no mesmo mês do fechamento se o
- * dia do vencimento vier depois, senão no seguinte.
+ * Fatura (YYYY-MM do vencimento) em que o banco pôs cada compra do Despezzas, pelas
+ * transações das faturas do cartão, consultadas na hora: a estimada (pelo ciclo) e
+ * as vizinhas, porque o banco às vezes lança a compra depois do fechamento na fatura
+ * que fechou. `itens` traz a chave de importação (despezzas:<id>:<data>), o cartão e
+ * o mês estimado; as chaves não achadas ficam de fora. Falhas de consulta são
+ * ignoradas (vale a estimativa).
  */
-export function mesDaFatura(
-  data: string,
-  cartao: Pick<CartaoFatura, "diaFechamento" | "diaVencimento">,
-) {
-  const dia = Number(data.slice(8, 10));
-  const fechamento =
-    dia < cartao.diaFechamento
-      ? data
-      : somarMesesISO(`${data.slice(0, 7)}-01`, 1);
-  const vencimento =
-    cartao.diaVencimento > cartao.diaFechamento
-      ? fechamento
-      : somarMesesISO(`${fechamento.slice(0, 7)}-01`, 1);
-  return vencimento.slice(0, 7);
+export async function faturasDoBanco(
+  userId: string,
+  itens: { chave: string; cartaoId: string; mes: string }[],
+): Promise<Map<string, string>> {
+  const pares = new Map<string, { cartaoId: string; mes: string }>();
+  for (const i of itens)
+    for (const n of [-1, 0, 1]) {
+      const mes = somarMesesISO(`${i.mes}-01`, n).slice(0, 7);
+      pares.set(`${i.cartaoId}:${mes}`, { cartaoId: i.cartaoId, mes });
+    }
+  const lista = [...pares.values()];
+  const respostas = await emLotes(
+    lista.map(
+      (p) => () => buscarFatura(userId, p.cartaoId, p.mes).catch(() => null),
+    ),
+    4,
+  );
+  const procuradas = new Set(itens.map((i) => i.chave));
+  const r = new Map<string, string>();
+  respostas.forEach((resp, k) => {
+    for (const t of resp?.transactions ?? []) {
+      const chave = chaveExterna(t);
+      if (procuradas.has(chave) && !t.is_hidden_duplicate)
+        r.set(chave, lista[k].mes);
+    }
+  });
+  return r;
 }
 
 /** Dias antes do fechamento cadastrado em que o banco pode já ter fechado a fatura. */
@@ -486,6 +559,8 @@ export type CompraDaFatura = {
   parcela: string | null;
   /** Em reais; negativo nos créditos (estornos, reembolsos). */
   valor: number;
+  /** Já está no app: as faturas (YYYY-MM) do lançamento ligado a ela (vazio = sem fatura). Ausente = não está ligada a nenhum. */
+  noApp?: { faturas: string[] };
 };
 
 export type ComprasDaFatura = {
@@ -514,8 +589,9 @@ export async function comprasDaFatura(
   const transacoes = (dados.transactions ?? []).filter(
     (t) => !t.is_hidden_duplicate,
   );
-  const compras = transacoes
-    .filter((t) => !t.is_bill_payment)
+  const doCartao = transacoes.filter((t) => !t.is_bill_payment);
+  const noApp = await faturasDasChaves(userId, doCartao.map(chaveExterna));
+  const compras = doCartao
     .map((t) => ({
       id: t.id,
       data: t.date.slice(0, 10),
@@ -526,6 +602,9 @@ export async function comprasDaFatura(
           ? `${t.installment_number}/${t.installments}`
           : null,
       valor: (t.is_expense ? t.amount : -t.amount) / 100,
+      ...(noApp.has(chaveExterna(t)) && {
+        noApp: { faturas: noApp.get(chaveExterna(t)) ?? [] },
+      }),
     }))
     .sort((a, b) => b.data.localeCompare(a.data));
   const pagamentos =

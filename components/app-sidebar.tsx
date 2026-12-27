@@ -63,10 +63,6 @@ export function AppSidebar({
   /** Lançamentos do Despezzas ainda não importados: viram aviso no item Lançamentos. */
   pendentes?: Pendencias;
 }) {
-  const pathname = usePathname();
-  const ativo = (href: string) =>
-    href === "/" ? pathname === "/" : pathname.startsWith(href);
-
   return (
     <>
       {pendentes && (
@@ -95,44 +91,15 @@ export function AppSidebar({
         <SidebarContent>
           <SidebarGroup>
             <SidebarGroupContent>
-              <SidebarMenu>
-                {itens.slice(0, 1).map((item) => (
-                  <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton
-                      isActive={ativo(item.href)}
-                      tooltip={item.titulo}
-                      render={<Link href={item.href} />}
-                    >
-                      <item.icone />
-                      <span>{item.titulo}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-                {pendentes ? (
-                  <Suspense
-                    fallback={<ItemLancamentos ativo={ativo("/lancamentos")} />}
-                  >
-                    <ItemLancamentosComAviso
-                      pendentes={pendentes}
-                      ativo={ativo("/lancamentos")}
-                    />
-                  </Suspense>
-                ) : (
-                  <ItemLancamentos ativo={ativo("/lancamentos")} />
-                )}
-                {itens.slice(1).map((item) => (
-                  <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton
-                      isActive={ativo(item.href)}
-                      tooltip={item.titulo}
-                      render={<Link href={item.href} />}
-                    >
-                      <item.icone />
-                      <span>{item.titulo}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
+              {/* O caminho só é conhecido na requisição em rotas dinâmicas
+                  (ex.: /faturas/[cartão]/[mês]): até lá, o menu sem item ativo. */}
+              <Suspense
+                fallback={
+                  <MenuPrincipal pathname={null} pendentes={pendentes} />
+                }
+              >
+                <MenuDoCaminho pendentes={pendentes} />
+              </Suspense>
             </SidebarGroupContent>
           </SidebarGroup>
         </SidebarContent>
@@ -140,6 +107,61 @@ export function AppSidebar({
         <SidebarRail />
       </Sidebar>
     </>
+  );
+}
+
+function MenuDoCaminho({ pendentes }: { pendentes?: Pendencias }) {
+  return <MenuPrincipal pathname={usePathname()} pendentes={pendentes} />;
+}
+
+/** Itens do menu; `pathname` null = nenhum destacado como ativo. */
+function MenuPrincipal({
+  pathname,
+  pendentes,
+}: {
+  pathname: string | null;
+  pendentes?: Pendencias;
+}) {
+  const ativo = (href: string) =>
+    pathname !== null &&
+    (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  return (
+    <SidebarMenu>
+      {itens.slice(0, 1).map((item) => (
+        <SidebarMenuItem key={item.href}>
+          <SidebarMenuButton
+            isActive={ativo(item.href)}
+            tooltip={item.titulo}
+            render={<Link href={item.href} />}
+          >
+            <item.icone />
+            <span>{item.titulo}</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      ))}
+      {pendentes ? (
+        <Suspense fallback={<ItemLancamentos ativo={ativo("/lancamentos")} />}>
+          <ItemLancamentosComAviso
+            pendentes={pendentes}
+            ativo={ativo("/lancamentos")}
+          />
+        </Suspense>
+      ) : (
+        <ItemLancamentos ativo={ativo("/lancamentos")} />
+      )}
+      {itens.slice(1).map((item) => (
+        <SidebarMenuItem key={item.href}>
+          <SidebarMenuButton
+            isActive={ativo(item.href)}
+            tooltip={item.titulo}
+            render={<Link href={item.href} />}
+          >
+            <item.icone />
+            <span>{item.titulo}</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      ))}
+    </SidebarMenu>
   );
 }
 

@@ -1,9 +1,10 @@
 import "server-only";
 import { and, asc, eq, gte, inArray, lt, or } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { categoria, lancamento, lancamentoTag, tag } from "@/lib/db/schema";
+import { categoria, lancamento, lancamentoFatura, lancamentoTag, tag } from "@/lib/db/schema";
 import { intervalosDosMeses, type AnoMes } from "@/lib/datas";
 import { listarOrigens } from "@/lib/despezzas";
+import { ciclosDosCartoes, type CicloDoCartao } from "@/lib/faturas/despezzas";
 import type { LancamentoLinha, OrigemLancamento, VisaoMes } from "./tipos";
 
 export const colunasLancamento = {
@@ -35,29 +36,41 @@ export function paraLinha({
   ...l
 }: { valorCentavos: number; externoId: string | null } & Omit<
   LancamentoLinha,
-  "valor" | "tags" | "importado"
+  "valor" | "tags" | "importado" | "faturas"
 >): LancamentoLinha {
   return {
     ...l,
     competencia: competencia.slice(0, 7),
+    faturas: [],
     valor: valorCentavos / 100,
     importado: externoId !== null,
     tags: [],
   };
 }
 
-/** Preenche as tags das linhas (em ordem alfabética). */
+/** Preenche as tags (em ordem alfabética) e as faturas do cartão (em ordem) das linhas. */
 export async function comTags(linhas: LancamentoLinha[]) {
   if (!linhas.length) return linhas;
-  const rows = await db
-    .select({ lancamentoId: lancamentoTag.lancamentoId, nome: tag.nome })
-    .from(lancamentoTag)
-    .innerJoin(tag, eq(tag.id, lancamentoTag.tagId))
-    .where(inArray(lancamentoTag.lancamentoId, linhas.map((l) => l.id)))
-    .orderBy(asc(tag.nome));
+  const ids = linhas.map((l) => l.id);
+  const [rows, faturas] = await Promise.all([
+    db
+      .select({ lancamentoId: lancamentoTag.lancamentoId, nome: tag.nome })
+      .from(lancamentoTag)
+      .innerJoin(tag, eq(tag.id, lancamentoTag.tagId))
+      .where(inArray(lancamentoTag.lancamentoId, ids))
+      .orderBy(asc(tag.nome)),
+    db
+      .select({ lancamentoId: lancamentoFatura.lancamentoId, mes: lancamentoFatura.faturaMes })
+      .from(lancamentoFatura)
+      .where(inArray(lancamentoFatura.lancamentoId, ids))
+      .orderBy(asc(lancamentoFatura.faturaMes)),
+  ]);
   const porLancamento = new Map<number, string[]>();
   for (const r of rows) porLancamento.set(r.lancamentoId, [...(porLancamento.get(r.lancamentoId) ?? []), r.nome]);
-  return linhas.map((l) => ({ ...l, tags: porLancamento.get(l.id) ?? [] }));
+  const faturasPor = new Map<number, string[]>();
+  for (const f of faturas)
+    faturasPor.set(f.lancamentoId, [...(faturasPor.get(f.lancamentoId) ?? []), f.mes.slice(0, 7)]);
+  return linhas.map((l) => ({ ...l, tags: porLancamento.get(l.id) ?? [], faturas: faturasPor.get(l.id) ?? [] }));
 }
 
 /** Todas as tags do usuário, para sugerir ao digitar. */
@@ -104,10 +117,18 @@ export function listarLancamentosDoMes(userId: string, am: AnoMes, visao: VisaoM
  */
 export async function listarOrigensDosLancamentos(userId: string): Promise<OrigemLancamento[]> {
   try {
-    const { contas, cartoes } = await listarOrigens(userId);
+    const [{ contas, cartoes }, ciclos] = await Promise.all([
+      listarOrigens(userId),
+      ciclosDosCartoes(userId).catch(() => new Map<string, CicloDoCartao>()),
+    ]);
     return [
       ...contas.map((c) => ({ ...c, tipo: "conta" as const })),
-      ...cartoes.map((c) => ({ ...c, tipo: "cartao" as const })),
+      ...cartoes.map((c) => ({
+        ...c,
+        tipo: "cartao" as const,
+        ciclo: ciclos.get(c.id)?.ciclo ?? null,
+        faturaAberta: ciclos.get(c.id)?.faturaAberta ?? null,
+      })),
     ];
   } catch {
     return [];

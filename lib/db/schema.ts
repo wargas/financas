@@ -404,6 +404,27 @@ export const lancamentoExterno = mysqlTable(
   ],
 );
 
+// Faturas do cartão (o origem_id do lançamento) em que uma compra entra: uma linha
+// por parcela, com o mês do vencimento (sempre dia 01) e a parte do valor. O
+// lançamento continua com o valor inteiro; as partes somam esse valor.
+export const lancamentoFatura = mysqlTable(
+  "lancamento_fatura",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    lancamentoId: int("lancamento_id")
+      .notNull()
+      .references(() => lancamento.id, { onDelete: "cascade" }),
+    faturaMes: date("fatura_mes", { mode: "string" }).notNull(),
+    valorCentavos: bigint("valor_centavos", { mode: "number" }).notNull(),
+    parcela: smallint("parcela").notNull(),
+    totalParcelas: smallint("total_parcelas").notNull(),
+  },
+  (t) => [
+    uniqueIndex("lancamento_fatura_uq").on(t.lancamentoId, t.faturaMes),
+    index("lancamento_fatura_mes_idx").on(t.faturaMes),
+  ],
+);
+
 // Tags livres do usuário (ex.: "viagem-2026", "reembolsável"); um lançamento pode ter várias.
 export const tag = mysqlTable(
   "tag",

@@ -12,6 +12,13 @@ import { adicionarLancamentosAoCaixa } from "@/lib/caixa/servico";
 import { listarCategorias } from "@/lib/categorias/queries";
 import { buscarTransacoes, mensagemErroDespezzas } from "@/lib/despezzas";
 import { competenciaDe, deslocamentoCompetencia } from "@/lib/datas";
+import {
+  faturasSeguidas,
+  mesDaFatura,
+  somarMesesFatura,
+} from "@/lib/faturas/ciclo";
+import { gravarFaturas } from "@/lib/faturas/vinculo";
+import { ciclosDosCartoes, faturasDoBanco } from "@/lib/faturas/despezzas";
 import { formatarBRL } from "@/lib/format";
 import { ErroDeUsuario } from "@/lib/resultado";
 import { chavesJaImportadas } from "./chaves";
@@ -167,6 +174,18 @@ export async function importarDoDespezzas(
   const valores = new Map<string, typeof lancamento.$inferInsert>();
   // Chaves (externoId) dos que também vão para o fluxo de caixa.
   const paraCaixa = new Set<string>();
+  // Compras no cartão, para achar as faturas: a chave de uma transação do Despezzas
+  // (a parcela escolhida, na compra à vista), em que parcela ela está e quantas são.
+  const doCartao = new Map<
+    string,
+    {
+      cartaoId: string;
+      data: string;
+      chave: string;
+      parcela: number;
+      parcelas: number;
+    }
+  >();
   for (const { item, cat, compra, competencia, noCaixa } of linhas) {
     const dados = compra
       ? {
@@ -189,6 +208,15 @@ export async function importarDoDespezzas(
           externoId: item.chave,
         };
     if (noCaixa) paraCaixa.add(dados.externoId);
+    if (item.formaPagamento === "cartao" && item.origemId)
+      doCartao.set(dados.externoId, {
+        cartaoId: item.origemId,
+        data: item.data,
+        chave: item.chave,
+        // "3/10" → 3ª parcela; à vista, a compra se espalha pelas faturas das parcelas.
+        parcela: compra ? Number(item.parcela?.split("/")[0]) || 1 : 1,
+        parcelas: compra ? compra.parcelas : 1,
+      });
     valores.set(dados.externoId, {
       userId,
       categoriaId: cat.id,
@@ -204,12 +232,71 @@ export async function importarDoDespezzas(
   for (const chave of await chavesJaImportadas(userId, [...valores.keys()]))
     valores.delete(chave);
 
+  // Compras no cartão: a fatura em que o banco pôs a transação (o banco às vezes
+  // lança depois do fechamento na fatura que fechou), ou a do ciclo da data. Na
+  // compra à vista, as faturas das parcelas, a partir da 1ª, com o valor dividido.
+  const faturasPorChave = new Map<string, string[]>();
+  const noCartao = [...doCartao].filter(([chave]) => valores.has(chave));
+  if (noCartao.length) {
+    const ciclos = await ciclosDosCartoes(userId).catch(() => null);
+    const estimadas = new Map<string, string>();
+    for (const [chave, c] of noCartao) {
+      const ciclo = ciclos?.get(c.cartaoId);
+      if (ciclo) estimadas.set(chave, mesDaFatura(c.data, ciclo.ciclo));
+    }
+    const doBanco = await faturasDoBanco(
+      userId,
+      noCartao.flatMap(([chave, c]) =>
+        estimadas.has(chave)
+          ? [
+              {
+                chave: c.chave,
+                cartaoId: c.cartaoId,
+                mes: estimadas.get(chave)!,
+              },
+            ]
+          : [],
+      ),
+    );
+    for (const [chave, c] of noCartao) {
+      const mes = doBanco.get(c.chave) ?? estimadas.get(chave);
+      if (!mes) continue;
+      faturasPorChave.set(
+        chave,
+        faturasSeguidas(somarMesesFatura(mes, -(c.parcela - 1)), c.parcelas),
+      );
+    }
+  }
+
   await db.transaction(async (tx) => {
     if (valores.size)
       await tx
         .insert(lancamento)
         .values([...valores.values()])
         .onDuplicateKeyUpdate({ set: { id: sql`id` } }); // já importado: mantém como está
+    if (faturasPorChave.size) {
+      const novos = await tx
+        .select({
+          id: lancamento.id,
+          chave: lancamento.externoId,
+          valorCentavos: lancamento.valorCentavos,
+        })
+        .from(lancamento)
+        .where(
+          and(
+            eq(lancamento.userId, userId),
+            inArray(lancamento.externoId, [...faturasPorChave.keys()]),
+          ),
+        );
+      await gravarFaturas(
+        tx,
+        novos.map((n) => ({
+          lancamentoId: n.id,
+          faturas: faturasPorChave.get(n.chave!) ?? null,
+          valorCentavos: n.valorCentavos,
+        })),
+      );
+    }
 
     // Lembra o vínculo de categoria para as próximas importações.
     const vinculos = new Map<string, number>();
