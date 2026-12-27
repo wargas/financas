@@ -83,6 +83,16 @@ export async function listarLancamentosDosMeses(
   return comTags(rows.map(paraLinha));
 }
 
+/** Um lançamento do usuário (com tags); null se não existir ou for de outro. */
+export async function buscarLancamento(userId: string, id: number): Promise<LancamentoLinha | null> {
+  const [row] = await db
+    .select(colunasLancamento)
+    .from(lancamento)
+    .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
+    .where(and(eq(lancamento.userId, userId), eq(lancamento.id, id)));
+  return row ? (await comTags([paraLinha(row)]))[0] : null;
+}
+
 export function listarLancamentosDoMes(userId: string, am: AnoMes, visao: VisaoMes = "competencia") {
   return listarLancamentosDosMeses(userId, [am], visao);
 }

@@ -14,8 +14,10 @@ export const RECURSO_MCP = new URL(
   process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
 ).href;
 
-/** Escopo que dá acesso (só leitura) às finanças pelo MCP. */
+/** Escopo que dá acesso (leitura) às finanças pelo MCP. */
 export const ESCOPO_MCP = "financas:ler";
+/** Escopo extra das ferramentas que gravam (criar e alterar; nada é excluído). */
+export const ESCOPO_MCP_ESCRITA = "financas:escrever";
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "mysql", schema }),
@@ -34,7 +36,14 @@ export const auth = betterAuth({
       loginPage: "/login",
       consentPage: "/consentimento",
       resource: RECURSO_MCP,
-      scopes: ["openid", "profile", "email", "offline_access", ESCOPO_MCP],
+      scopes: [
+        "openid",
+        "profile",
+        "email",
+        "offline_access",
+        ESCOPO_MCP,
+        ESCOPO_MCP_ESCRITA,
+      ],
       // Clientes se identificam por documento de metadados (CIMD) ou, nos que
       // ainda não usam, por registro dinâmico; nos dois casos o usuário entra e
       // autoriza antes de qualquer token.

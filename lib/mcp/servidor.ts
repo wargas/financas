@@ -1,7 +1,9 @@
 import "server-only";
-import { McpServer } from "@modelcontextprotocol/server";
-import { z } from "zod";
+import { McpServer, requireScopes } from "@modelcontextprotocol/server";
+import { z, ZodError } from "zod";
+import { ESCOPO_MCP_ESCRITA } from "@/lib/auth";
 import { assinaturasDoUsuario } from "@/lib/assinaturas/queries";
+import { alterarMovimentosEmLote, salvarMovimento } from "@/lib/caixa/servico";
 import {
   caixaDoPeriodo,
   caixaMinimoFuturo,
@@ -19,25 +21,73 @@ import { diaValido, hojeISO, lerMes, lerMeses } from "@/lib/datas";
 import { emprestimosDoUsuario } from "@/lib/emprestimos/queries";
 import { comprasDaFatura, faturasDoAno } from "@/lib/faturas/despezzas";
 import {
+  buscarLancamento,
   listarLancamentosDosMeses,
   listarOrigensDosLancamentos,
 } from "@/lib/lancamentos/queries";
+import {
+  alterarCategoriaEmLote,
+  alterarTagsEmLote,
+  alternarPago,
+  salvarLancamento,
+} from "@/lib/lancamentos/servico";
 import { comprasParceladasDoUsuario } from "@/lib/parceladas/queries";
 import { carregarPlano } from "@/lib/planejamento/queries";
+import { salvarMetas } from "@/lib/planejamento/servico";
 import { relatorioMetas } from "@/lib/relatorio/queries";
+import { ErroDeUsuario } from "@/lib/resultado";
 
-const INSTRUCOES = `Finanças pessoais do usuário (planejador anual com metas mensais de gasto por categoria). Só leitura.
+const INSTRUCOES = `Finanças pessoais do usuário (planejador anual com metas mensais de gasto por categoria).
+- As ferramentas de leitura consultam; as de escrita criam e alteram (nada é excluído). Antes de gravar, confirme com o usuário o que vai mudar.
 - Valores em reais (R$), números decimais; datas em YYYY-MM-DD e meses em YYYY-MM, no fuso de São Paulo.
 - "Competência" é o mês a que um lançamento se refere (pode diferir do mês da data).
 - Lançamentos "sem efeito" ficam fora de todos os totais.
-- Sem mês ou ano informado, as ferramentas usam o mês/ano atual.`;
+- Sem mês ou ano informado, as ferramentas usam o mês/ano atual.
+- Para gravar, use os ids que as ferramentas de leitura devolvem (lançamento, categoria, conta/cartão, movimentação do caixa).`;
 
 const mes = z
   .string()
   .regex(/^\d{4}-\d{2}$/)
   .describe("Mês no formato YYYY-MM");
 const ano = z.number().int().min(2000).max(2100).describe("Ano, ex.: 2026");
+const dia = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .describe("Data no formato YYYY-MM-DD");
+const valor = z.number().positive().describe("Valor em reais, positivo");
+const ids = z.array(z.number().int().positive()).min(1).max(500);
 const somenteLeitura = { readOnlyHint: true, openWorldHint: false } as const;
+const escrita = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: false,
+} as const;
+/** Ferramentas que gravam pedem também o escopo de escrita. */
+const comEscrita = {
+  annotations: escrita,
+  scopeChallenge: requireScopes(ESCOPO_MCP_ESCRITA),
+};
+
+/**
+ * Roda uma escrita e devolve o resultado; erros de validação ou do usuário
+ * voltam como erro da ferramenta, com a mensagem, para o modelo corrigir.
+ */
+async function gravar(fn: () => Promise<unknown>) {
+  try {
+    return json((await fn()) ?? { ok: true });
+  } catch (e) {
+    const mensagem =
+      e instanceof ErroDeUsuario
+        ? e.message
+        : e instanceof ZodError
+          ? e.issues
+              .map((i) => `${i.path.join(".") || "dados"}: ${i.message}`)
+              .join("; ")
+          : null;
+    if (!mensagem) throw e;
+    return { ...json({ erro: mensagem }), isError: true };
+  }
+}
 
 const json = (dados: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(dados) }],
@@ -154,11 +204,13 @@ export function criarServidor(userId: string) {
           competencia: l.competencia,
           descricao: l.descricao,
           categoria: l.categoriaNome,
+          categoriaId: l.categoriaId,
           tipo: l.tipo,
           valor: l.valor,
           pago: l.pago,
           semEfeito: l.semEfeito || undefined,
           forma: l.formaPagamento,
+          origemId: l.origemId ?? undefined,
           contaOuCartao: l.origemId
             ? (nomeOrigem.get(l.origemId) ?? null)
             : null,
@@ -302,6 +354,246 @@ export function criarServidor(userId: string) {
       annotations: somenteLeitura,
     },
     async () => json(await assinaturasDoUsuario(userId)),
+  );
+
+  servidor.registerTool(
+    "contas_e_cartoes",
+    {
+      title: "Contas e cartões",
+      description:
+        "Contas e cartões do Despezzas, com o id para ligar a um lançamento (origemId).",
+      annotations: somenteLeitura,
+    },
+    async () => json(await listarOrigensDosLancamentos(userId)),
+  );
+
+  // ---- Escrita (cria e altera; nada é excluído) ----
+
+  const formaPagamento = z
+    .enum(["a_vista", "cartao"])
+    .describe("a_vista (conta, Pix, dinheiro…) ou cartao (cartão de crédito)");
+  const origemId = z
+    .string()
+    .nullable()
+    .describe(
+      "Id da conta ou do cartão (de contas_e_cartoes); null tira o vínculo",
+    );
+
+  servidor.registerTool(
+    "criar_lancamento",
+    {
+      title: "Criar lançamento",
+      description:
+        "Cria uma receita ou despesa. O tipo vem da categoria. Com recorrente=true e meses, cria uma parcela por mês a partir da data.",
+      inputSchema: z.object({
+        descricao: z.string().min(1).max(200),
+        categoriaId: z.number().int().positive(),
+        valor,
+        data: dia,
+        competencia: mes
+          .optional()
+          .describe("Mês de referência; sem ele, o mês da data"),
+        pago: z
+          .boolean()
+          .optional()
+          .describe("Já pago/recebido? Padrão: false"),
+        recorrente: z.boolean().optional(),
+        meses: z
+          .number()
+          .int()
+          .min(2)
+          .max(120)
+          .optional()
+          .describe("Parcelas da recorrência"),
+        formaPagamento: formaPagamento.optional(),
+        origemId: origemId.optional(),
+        observacao: z.string().max(500).optional(),
+        tags: z.array(z.string()).max(10).optional(),
+        semEfeito: z.boolean().optional().describe("Registrar fora dos totais"),
+      }),
+      ...comEscrita,
+    },
+    async (a) =>
+      gravar(() =>
+        salvarLancamento(userId, {
+          ...a,
+          competencia: a.competencia ?? a.data.slice(0, 7),
+          pago: a.pago ?? false,
+          recorrente: a.recorrente ?? false,
+        }),
+      ),
+  );
+
+  servidor.registerTool(
+    "editar_lancamento",
+    {
+      title: "Editar lançamento",
+      description:
+        "Altera um lançamento: só os campos informados mudam. Numa série (parcelas/recorrente), aplicarNaSerie=true aplica também às próximas.",
+      inputSchema: z.object({
+        id: z.number().int().positive(),
+        descricao: z.string().min(1).max(200).optional(),
+        categoriaId: z.number().int().positive().optional(),
+        valor: valor.optional(),
+        data: dia.optional(),
+        competencia: mes.optional(),
+        pago: z.boolean().optional(),
+        formaPagamento: formaPagamento.optional(),
+        origemId: origemId.optional(),
+        observacao: z.string().max(500).optional(),
+        tags: z
+          .array(z.string())
+          .max(10)
+          .optional()
+          .describe("Substitui as tags"),
+        semEfeito: z.boolean().optional(),
+        aplicarNaSerie: z.boolean().optional(),
+      }),
+      ...comEscrita,
+    },
+    async ({ id, ...a }) =>
+      gravar(async () => {
+        const atual = await buscarLancamento(userId, id);
+        if (!atual) throw new ErroDeUsuario("Lançamento não encontrado");
+        await salvarLancamento(userId, {
+          id,
+          descricao: a.descricao ?? atual.descricao,
+          categoriaId: a.categoriaId ?? atual.categoriaId,
+          valor: a.valor ?? atual.valor,
+          data: a.data ?? atual.data,
+          competencia: a.competencia ?? atual.competencia,
+          recorrente: atual.recorrente,
+          pago: a.pago ?? atual.pago,
+          semEfeito: a.semEfeito,
+          formaPagamento: a.formaPagamento,
+          origemId: a.origemId,
+          observacao: a.observacao ?? atual.observacao ?? "",
+          tags: a.tags,
+          aplicarNaSerie: a.aplicarNaSerie,
+        });
+        return buscarLancamento(userId, id);
+      }),
+  );
+
+  servidor.registerTool(
+    "marcar_lancamentos_pagos",
+    {
+      title: "Marcar lançamentos como pagos",
+      description:
+        "Marca um ou mais lançamentos como pagos/recebidos (ou não).",
+      inputSchema: z.object({ ids, pago: z.boolean() }),
+      ...comEscrita,
+      annotations: { ...escrita, idempotentHint: true },
+    },
+    async ({ ids, pago }) =>
+      gravar(async () => {
+        for (const id of ids) await alternarPago(userId, id, pago);
+        return { alterados: ids.length };
+      }),
+  );
+
+  servidor.registerTool(
+    "alterar_categoria_dos_lancamentos",
+    {
+      title: "Trocar categoria",
+      description: "Troca a categoria de vários lançamentos de uma vez.",
+      inputSchema: z.object({ ids, categoriaId: z.number().int().positive() }),
+      ...comEscrita,
+      annotations: { ...escrita, idempotentHint: true },
+    },
+    async ({ ids, categoriaId }) =>
+      gravar(() => alterarCategoriaEmLote(userId, ids, categoriaId)),
+  );
+
+  servidor.registerTool(
+    "alterar_tags_dos_lancamentos",
+    {
+      title: "Adicionar ou remover tags",
+      description: "Adiciona e/ou remove tags de vários lançamentos.",
+      inputSchema: z.object({
+        ids,
+        adicionar: z.array(z.string()).max(10).optional(),
+        remover: z.array(z.string()).max(10).optional(),
+      }),
+      ...comEscrita,
+      annotations: { ...escrita, idempotentHint: true },
+    },
+    async ({ ids, adicionar, remover }) =>
+      gravar(() => alterarTagsEmLote(userId, ids, { adicionar, remover })),
+  );
+
+  servidor.registerTool(
+    "definir_meta",
+    {
+      title: "Definir meta",
+      description:
+        "Define a meta mensal de uma categoria nos meses escolhidos do ano (substitui o valor que houver).",
+      inputSchema: z.object({
+        categoriaId: z.number().int().positive(),
+        ano,
+        meses: z
+          .array(z.number().int().min(1).max(12))
+          .min(1)
+          .max(12)
+          .describe("1 = janeiro … 12 = dezembro"),
+        valor: z.number().min(0).describe("Meta em reais"),
+      }),
+      ...comEscrita,
+      annotations: { ...escrita, idempotentHint: true },
+    },
+    async ({ categoriaId, ano, meses, valor }) =>
+      gravar(() => salvarMetas(userId, categoriaId, ano, meses, valor)),
+  );
+
+  servidor.registerTool(
+    "registrar_movimento_caixa",
+    {
+      title: "Registrar no caixa",
+      description: "Registra uma entrada ou saída no fluxo de caixa.",
+      inputSchema: z.object({
+        data: dia,
+        descricao: z.string().min(1).max(200),
+        tipo: z.enum(["entrada", "saida"]),
+        valor,
+        competencia: mes.optional().describe("Sem ela, o mês da data"),
+        pago: z
+          .boolean()
+          .optional()
+          .describe("Padrão: pago se a data já chegou"),
+      }),
+      ...comEscrita,
+    },
+    async (a) =>
+      gravar(() =>
+        salvarMovimento(userId, { ...a, pago: a.pago ?? a.data <= hojeISO() }),
+      ),
+  );
+
+  servidor.registerTool(
+    "alterar_movimentos_caixa",
+    {
+      title: "Alterar movimentações do caixa",
+      description:
+        "Altera uma ou mais movimentações do caixa: só os campos informados mudam (ex.: marcar como pagas, trocar data ou valor).",
+      inputSchema: z.object({
+        ids,
+        tipo: z.enum(["entrada", "saida"]).optional(),
+        data: dia.optional(),
+        descricao: z.string().min(1).max(200).optional(),
+        valor: valor.optional(),
+        pago: z.boolean().optional(),
+        competencia: mes.optional(),
+      }),
+      ...comEscrita,
+      annotations: { ...escrita, idempotentHint: true },
+    },
+    async ({ ids, competencia, ...campos }) =>
+      gravar(() =>
+        alterarMovimentosEmLote(userId, ids, {
+          ...campos,
+          ...(competencia && { competencia: { mes: competencia } }),
+        }),
+      ),
   );
 
   return servidor;

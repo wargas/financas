@@ -16,7 +16,9 @@ import { authClient } from "@/lib/auth-client";
 /** O que cada escopo deixa o app fazer, em palavras do dia a dia. */
 const DESCRICAO_ESCOPO: Record<string, string> = {
   "financas:ler":
-    "Ver suas finanças: lançamentos, metas, planejamento, fluxo de caixa, faturas, parcelas, empréstimos e assinaturas. Só leitura, nada é alterado.",
+    "Ver suas finanças: lançamentos, metas, planejamento, fluxo de caixa, faturas, parcelas, empréstimos e assinaturas.",
+  "financas:escrever":
+    "Criar e alterar lançamentos, metas e movimentações do caixa (marcar como pago, trocar categoria, tags…). Nada é excluído.",
   openid: "Saber qual é a sua conta",
   profile: "Ver seu nome",
   email: "Ver seu e-mail",
