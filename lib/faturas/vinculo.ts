@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { lancamento, lancamentoFatura } from "@/lib/db/schema";
 import { ErroDeUsuario } from "@/lib/resultado";
-import { dividirValor, faturasSeguidas } from "./ciclo";
+import { dividirValor, faturasSeguidas, somarMesesFatura } from "./ciclo";
 
 // Faturas do cartão em que cada lançamento entra (lancamento_fatura): uma linha por
 // parcela, com o valor do lançamento dividido igualmente entre elas.
@@ -153,7 +153,8 @@ export async function alterarFaturasDasCompras(
 export async function moverParcelas(
   userId: string,
   entrada: { id: number; parcelas: number[]; fatura: string },
-  { soAntecipar = false }: { soAntecipar?: boolean } = {},
+  /** "antecipar": só para uma fatura anterior à de cada parcela; "adiar": só para uma posterior. */
+  { sentido }: { sentido?: "antecipar" | "adiar" } = {},
 ) {
   const d = z
     .object({
@@ -193,13 +194,22 @@ export async function moverParcelas(
       `A compra não tem a parcela ${faltam.join(", ")} (tem ${atuais.length})`,
     );
   const destino = `${d.fatura}-01`;
-  if (soAntecipar) {
+  if (sentido === "antecipar") {
     const naoAntes = atuais.filter(
       (a) => pedidas.includes(a.parcela) && a.mes <= destino,
     );
     if (naoAntes.length)
       throw new ErroDeUsuario(
         `Antecipar é levar para uma fatura anterior; a parcela ${naoAntes.map((a) => a.parcela).join(", ")} já está nessa fatura ou antes`,
+      );
+  }
+  if (sentido === "adiar") {
+    const naoDepois = atuais.filter(
+      (a) => pedidas.includes(a.parcela) && a.mes >= destino,
+    );
+    if (naoDepois.length)
+      throw new ErroDeUsuario(
+        `Adiar é levar para uma fatura seguinte; a parcela ${naoDepois.map((a) => a.parcela).join(", ")} já está nessa fatura ou depois`,
       );
   }
   await db
@@ -219,4 +229,97 @@ export async function moverParcelas(
       valor: a.valorCentavos / 100,
     })),
   };
+}
+
+const indiceMes = (mes: string) =>
+  Number(mes.slice(0, 4)) * 12 + Number(mes.slice(5, 7));
+
+/**
+ * Desloca uma parcela e todas as seguintes da compra no cartão `meses` faturas
+ * (positivo = para frente), ou até a parcela `aPartirDe` chegar à fatura `ate`
+ * (só para frente). Cada uma anda o mesmo tanto, mantendo o espaçamento.
+ */
+export async function deslocarParcelas(
+  userId: string,
+  entrada: { id: number; aPartirDe: number } & (
+    { meses: number; ate?: undefined } | { ate: string; meses?: undefined }
+  ),
+) {
+  const d = z
+    .object({
+      id: z.number().int().positive(),
+      aPartirDe: z.number().int().positive(),
+      meses: z
+        .number()
+        .int()
+        .min(-24)
+        .max(24)
+        .refine((n) => n !== 0, "Informe quantas faturas deslocar")
+        .optional(),
+      ate: z
+        .string()
+        .regex(/^\d{4}-\d{2}$/, "Fatura inválida (YYYY-MM)")
+        .optional(),
+    })
+    .refine(
+      (x) => (x.meses == null) !== (x.ate == null),
+      "Informe meses ou ate",
+    )
+    .parse(entrada);
+  const [l] = await db
+    .select({ forma: lancamento.formaPagamento, origemId: lancamento.origemId })
+    .from(lancamento)
+    .where(and(eq(lancamento.userId, userId), eq(lancamento.id, d.id)));
+  if (!l) throw new ErroDeUsuario("Lançamento não encontrado");
+  if (l.forma !== "cartao" || !l.origemId)
+    throw new ErroDeUsuario("Só compras no cartão têm parcelas em faturas");
+
+  return db.transaction(async (tx) => {
+    const atuais = await tx
+      .select({
+        parcela: lancamentoFatura.parcela,
+        mes: lancamentoFatura.faturaMes,
+        valorCentavos: lancamentoFatura.valorCentavos,
+      })
+      .from(lancamentoFatura)
+      .where(eq(lancamentoFatura.lancamentoId, d.id))
+      .orderBy(asc(lancamentoFatura.parcela));
+    const base = atuais.find((a) => a.parcela === d.aPartirDe);
+    if (!base)
+      throw new ErroDeUsuario(
+        `A compra não tem a parcela ${d.aPartirDe} (tem ${atuais.length})`,
+      );
+    const meses =
+      d.meses ?? indiceMes(d.ate!) - indiceMes(base.mes.slice(0, 7));
+    if (d.ate && meses <= 0)
+      throw new ErroDeUsuario(
+        `Adiar é levar para uma fatura seguinte; a parcela ${d.aPartirDe} já está nessa fatura ou depois`,
+      );
+    const novas = atuais.map((a) => ({
+      ...a,
+      fatura:
+        a.parcela >= d.aPartirDe
+          ? somarMesesFatura(a.mes.slice(0, 7), meses)
+          : a.mes.slice(0, 7),
+    }));
+    for (const n of novas)
+      if (n.parcela >= d.aPartirDe)
+        await tx
+          .update(lancamentoFatura)
+          .set({ faturaMes: `${n.fatura}-01` })
+          .where(
+            and(
+              eq(lancamentoFatura.lancamentoId, d.id),
+              eq(lancamentoFatura.parcela, n.parcela),
+            ),
+          );
+    return {
+      id: d.id,
+      parcelas: novas.map((n) => ({
+        parcela: `${n.parcela}/${novas.length}`,
+        fatura: n.fatura,
+        valor: n.valorCentavos / 100,
+      })),
+    };
+  });
 }

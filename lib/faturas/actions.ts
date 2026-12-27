@@ -6,7 +6,7 @@ import { mesValido } from "@/lib/datas";
 import { ErroDeUsuario, executar } from "@/lib/resultado";
 import { requireUser } from "@/lib/session";
 import * as caixa from "./caixa";
-import { moverParcelas } from "./vinculo";
+import { deslocarParcelas, moverParcelas } from "./vinculo";
 import {
   atualizarFatura as atualizarUma,
   comprasDaFatura,
@@ -80,8 +80,40 @@ export async function anteciparParcelas(
     const r = await moverParcelas(
       user.id,
       { id, parcelas, fatura },
-      { soAntecipar: true },
+      { sentido: "antecipar" },
     );
+    refresh();
+    return r;
+  });
+}
+
+/** Adia parcelas de uma compra no cartão para uma fatura seguinte. */
+export async function adiarParcelas(
+  id: number,
+  parcelas: number[],
+  fatura: string,
+) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await moverParcelas(
+      user.id,
+      { id, parcelas, fatura },
+      { sentido: "adiar" },
+    );
+    refresh();
+    return r;
+  });
+}
+
+/** Desloca uma parcela e as seguintes da compra `meses` faturas (positivo = para frente). */
+export async function deslocarParcelasDaCompra(
+  id: number,
+  aPartirDe: number,
+  meses: number,
+) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await deslocarParcelas(user.id, { id, aPartirDe, meses });
     refresh();
     return r;
   });

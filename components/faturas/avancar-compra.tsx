@@ -1,0 +1,124 @@
+"use client";
+
+import { useTransition } from "react";
+import { ChevronDown, Loader2, Redo2 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { formatarCompetencia } from "@/lib/datas";
+import {
+  adiarParcelas,
+  anteciparParcelas,
+  deslocarParcelasDaCompra,
+} from "@/lib/faturas/actions";
+import { somarMesesFatura } from "@/lib/faturas/ciclo";
+
+const classeBotao =
+  "inline-flex items-center gap-1 rounded text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+
+/**
+ * Leva a compra (as parcelas dela nesta fatura) para a fatura seguinte. Se a compra
+ * tem parcelas em faturas depois desta, pergunta se avança só esta ou também as
+ * seguintes (deslocando a série toda uma fatura). Oferece desfazer no aviso.
+ */
+export function AvancarParcelas({
+  compra,
+  mes,
+  parcelas,
+}: {
+  compra: { id: number; descricao: string; faturas: string[] };
+  /** YYYY-MM desta fatura. */
+  mes: string;
+  /** Parcelas da compra nesta fatura. */
+  parcelas: number[];
+}) {
+  const [pendente, startTransition] = useTransition();
+  const proxima = somarMesesFatura(mes, 1);
+  const primeira = Math.min(...parcelas);
+  const temSeguintes = compra.faturas.some(
+    (f, i) => i + 1 > primeira && f > mes,
+  );
+  const nomeProxima = formatarCompetencia(proxima);
+
+  function avisar(texto: string, desfazer: () => Promise<{ ok: boolean }>) {
+    toast.success(texto, {
+      action: {
+        label: "Desfazer",
+        onClick: () =>
+          startTransition(async () => {
+            const r = await desfazer();
+            if (!r.ok) toast.error("Não foi possível desfazer");
+          }),
+      },
+    });
+  }
+
+  function soEsta() {
+    startTransition(async () => {
+      const r = await adiarParcelas(compra.id, parcelas, proxima);
+      if (!r.ok) return void toast.error(r.erro);
+      avisar(`${compra.descricao} foi para a fatura de ${nomeProxima}`, () =>
+        anteciparParcelas(compra.id, parcelas, mes),
+      );
+    });
+  }
+  function comSeguintes() {
+    startTransition(async () => {
+      const r = await deslocarParcelasDaCompra(compra.id, primeira, 1);
+      if (!r.ok) return void toast.error(r.erro);
+      avisar(
+        `${compra.descricao}: parcela ${primeira} e as seguintes avançaram uma fatura`,
+        () => deslocarParcelasDaCompra(compra.id, primeira, -1),
+      );
+    });
+  }
+
+  const icone = pendente ? (
+    <Loader2 className="size-3 animate-spin" aria-hidden />
+  ) : (
+    <Redo2 className="size-3" aria-hidden />
+  );
+  if (!temSeguintes)
+    return (
+      <button
+        type="button"
+        disabled={pendente}
+        title={`Levar para a fatura de ${nomeProxima}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          soEsta();
+        }}
+        className={classeBotao}
+      >
+        {icone} Avançar
+      </button>
+    );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={pendente}
+        onClick={(e) => e.stopPropagation()}
+        className={classeBotao}
+      >
+        {icone} Avançar <ChevronDown className="size-3" aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-64"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <DropdownMenuItem onClick={soEsta}>
+          Só {parcelas.length > 1 ? "estas parcelas" : "esta parcela"} para{" "}
+          {nomeProxima}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={comSeguintes}>
+          Esta e as seguintes, uma fatura cada
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

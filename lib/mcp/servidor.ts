@@ -26,7 +26,11 @@ import { diaValido, hojeISO, lerMes, lerMeses } from "@/lib/datas";
 import { emprestimosDoUsuario } from "@/lib/emprestimos/queries";
 import { comprasNoApp } from "@/lib/faturas/compras";
 import { rotuloParcelas } from "@/lib/faturas/ciclo";
-import { alterarFaturasDasCompras, moverParcelas } from "@/lib/faturas/vinculo";
+import {
+  alterarFaturasDasCompras,
+  deslocarParcelas,
+  moverParcelas,
+} from "@/lib/faturas/vinculo";
 import { comprasDaFatura, faturasDoAno } from "@/lib/faturas/despezzas";
 import {
   buscarLancamento,
@@ -634,7 +638,44 @@ export function criarServidor(userId: string) {
       ...comEscrita,
       annotations: { ...escrita, idempotentHint: true },
     },
-    async (a) => gravar(() => moverParcelas(userId, a, { soAntecipar: true })),
+    async (a) =>
+      gravar(() => moverParcelas(userId, a, { sentido: "antecipar" })),
+  );
+
+  servidor.registerTool(
+    "adiar_parcelas",
+    {
+      title: "Adiar parcelas",
+      description:
+        "Leva parcelas de uma compra no cartão para faturas seguintes (ex.: o banco lançou a compra na fatura do mês seguinte). Com seguintes=false, as parcelas indicadas vão para a fatura informada, juntando-se às que já estão lá. Com seguintes=true, a parcela indicada (a menor de parcelas) e todas as depois dela avançam juntas o número de faturas que separa a fatura atual dela da fatura informada, mantendo o espaçamento. Os valores das parcelas não mudam. Devolve a fatura de cada parcela.",
+      inputSchema: z.object({
+        id: z.number().int().positive().describe("Id do lançamento (a compra)"),
+        parcelas: z
+          .array(z.number().int().positive())
+          .min(1)
+          .max(48)
+          .describe("Números das parcelas (1 = a primeira)"),
+        fatura: mes.describe(
+          "Mês de vencimento da fatura para onde vão (posterior à de cada parcela)",
+        ),
+        seguintes: z
+          .boolean()
+          .default(false)
+          .describe("Avançar também todas as parcelas depois da indicada"),
+      }),
+      ...comEscrita,
+      annotations: { ...escrita, idempotentHint: true },
+    },
+    async ({ seguintes, ...a }) =>
+      gravar(() =>
+        seguintes
+          ? deslocarParcelas(userId, {
+              id: a.id,
+              aPartirDe: Math.min(...a.parcelas),
+              ate: a.fatura,
+            })
+          : moverParcelas(userId, a, { sentido: "adiar" }),
+      ),
   );
 
   servidor.registerTool(
