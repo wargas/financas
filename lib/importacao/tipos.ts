@@ -99,6 +99,8 @@ export type CandidatoConciliacao = {
   parcela: string | null;
   /** A compra parcelada inteira (o lançamento tem o valor total da compra). */
   aVista: boolean;
+  /** Na compra inteira: uma parcela dela no Despezzas (chave, data e número), para achar as faturas. */
+  parcelaDespezzas?: { chave: string; data: string; numero: number };
   /** Dias entre a data do lançamento e a do item (positivo = item depois). */
   dias: number;
 };

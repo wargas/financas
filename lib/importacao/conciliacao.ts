@@ -6,7 +6,11 @@ import { db } from "@/lib/db";
 import { categoria, lancamento } from "@/lib/db/schema";
 import { buscarTransacoes, mensagemErroDespezzas } from "@/lib/despezzas";
 import { somarDiasISO } from "@/lib/datas";
-import { faturasSeguidas, mesDaFatura } from "@/lib/faturas/ciclo";
+import {
+  faturasSeguidas,
+  mesDaFatura,
+  somarMesesFatura,
+} from "@/lib/faturas/ciclo";
 import { gravarFaturas } from "@/lib/faturas/vinculo";
 import { ciclosDosCartoes, faturasDoBanco } from "@/lib/faturas/despezzas";
 import { ErroDeUsuario } from "@/lib/resultado";
@@ -97,6 +101,11 @@ export async function candidatosConciliacao(
         valor: c.valor,
         parcela: `${c.parcelas}x`,
         aVista: true,
+        parcelaDespezzas: {
+          chave: i.chave,
+          data: i.data,
+          numero: Number(i.parcela?.split("/")[0]) || 1,
+        },
         dias: diasEntre(l.data, c.data),
       });
   }
@@ -137,15 +146,22 @@ export async function conciliarLancamento(
     item.formaPagamento === "cartao" && item.origemId
       ? (await ciclosDosCartoes(userId).catch(() => null))?.get(item.origemId)
       : undefined;
-  const estimada = ciclo && mesDaFatura(item.data, ciclo.ciclo);
-  const fatura =
+  // Na compra inteira, procura uma parcela conhecida e volta até a 1ª.
+  const ref = item.parcelaDespezzas ?? {
+    chave: item.chave,
+    data: item.data,
+    numero: 1,
+  };
+  const estimada = ciclo && mesDaFatura(ref.data, ciclo.ciclo);
+  const daRef =
     estimada &&
     ((
       await faturasDoBanco(userId, [
-        { chave: item.chave, cartaoId: item.origemId!, mes: estimada },
+        { chave: ref.chave, cartaoId: item.origemId!, mes: estimada },
       ])
-    ).get(item.chave) ??
+    ).get(ref.chave) ??
       estimada);
+  const fatura = daRef && somarMesesFatura(daRef, -(ref.numero - 1));
   const faturas = fatura
     ? faturasSeguidas(
         fatura,
