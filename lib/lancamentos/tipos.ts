@@ -49,7 +49,7 @@ export type LancamentoInput = {
   origemId?: string | null; // conta ou cartão do Despezzas; ausente = mantém (na edição) / nenhum (na criação)
   /**
    * Fatura do cartão (YYYY-MM do vencimento) de cada parcela, em ordem (pode repetir
-   * mês), com o valor dividido igualmente entre as parcelas. Na criação recorrente, as da 1ª parcela (cada
+   * mês), com o valor dividido entre as parcelas (sobra de centavos na 1ª). Na criação recorrente, as da 1ª parcela (cada
    * parcela seguinte vai para as dos meses seguintes). Ausente = a sugerida pelo
    * ciclo do cartão (ou mantém, na edição); null ou vazio = nenhuma. Só vale com cartão.
    */

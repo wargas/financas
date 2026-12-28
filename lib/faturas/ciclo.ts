@@ -44,13 +44,34 @@ export function faturaSugerida(
 }
 
 /**
- * Divide `totalCentavos` em `n` partes iguais; os centavos que sobram vão para as
- * primeiras (ex.: 100,00 em 3 → 33,34 + 33,33 + 33,33).
+ * Valor de cada parcela (em centavos, na ordem das parcelas) de uma compra de
+ * `totalCentavos` em `n` vezes, como os bancos fazem: todas com o total dividido
+ * por `n` (truncado) e a sobra inteira na parcela 1 (ex.: 729,89 em 10x → 73,07 +
+ * nove de 72,98). A soma é sempre o total, inclusive em valores negativos.
+ *
+ * É a única regra de divisão do app: com parcelas antecipadas ou adiadas, o valor
+ * de cada uma vem do número dela e só depois é somado por fatura.
  */
 export function dividirValor(totalCentavos: number, n: number) {
-  const base = Math.floor(totalCentavos / n);
-  const resto = totalCentavos - base * n;
-  return Array.from({ length: n }, (_, i) => base + (i < resto ? 1 : 0));
+  if (!Number.isInteger(totalCentavos))
+    throw new RangeError("O total deve estar em centavos inteiros");
+  if (!Number.isInteger(n) || n < 0)
+    throw new RangeError("Número de parcelas inválido");
+  if (n === 0) return [];
+  const base = Math.trunc(totalCentavos / n);
+  const sobra = totalCentavos - base * n;
+  return Array.from({ length: n }, (_, i) => (i === 0 ? base + sobra : base));
+}
+
+/**
+ * Soma por fatura (YYYY-MM) das parcelas de uma compra: `faturas` é a fatura de
+ * cada parcela, em ordem (pode repetir mês).
+ */
+export function somarPorFatura(totalCentavos: number, faturas: string[]) {
+  const partes = dividirValor(totalCentavos, faturas.length);
+  const r = new Map<string, number>();
+  faturas.forEach((f, i) => r.set(f, (r.get(f) ?? 0) + partes[i]));
+  return r;
 }
 
 /** As faturas deslocadas `n` meses (para as parcelas seguintes de uma série). */

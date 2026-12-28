@@ -454,7 +454,7 @@ export function criarServidor(userId: string) {
           .max(48)
           .optional()
           .describe(
-            "No cartão: meses de vencimento das faturas em que a compra entra. O lançamento fica com o valor inteiro e ele é dividido igualmente entre as faturas (compra parcelada no cartão = uma fatura por parcela). Na recorrência, as da 1ª parcela (as seguintes vão para as dos meses seguintes). Sem elas, a sugerida pelo ciclo do cartão, nunca antes da fatura aberta",
+            "No cartão: meses de vencimento das faturas em que a compra entra. O lançamento fica com o valor inteiro, dividido entre as parcelas como no banco (o total dividido, truncado, em cada uma e a sobra de centavos na 1ª) (compra parcelada no cartão = uma fatura por parcela). Na recorrência, as da 1ª parcela (as seguintes vão para as dos meses seguintes). Sem elas, a sugerida pelo ciclo do cartão, nunca antes da fatura aberta",
           ),
         observacao: z.string().max(500).optional(),
         tags: z.array(z.string()).max(10).optional(),
@@ -494,7 +494,7 @@ export function criarServidor(userId: string) {
           .max(48)
           .optional()
           .describe(
-            "No cartão: meses de vencimento das faturas em que a compra entra, com o valor dividido igualmente entre elas (substitui as atuais; com aplicarNaSerie, as próximas parcelas vão para as dos meses seguintes)",
+            "No cartão: meses de vencimento das faturas em que a compra entra, com o valor dividido entre as parcelas como no banco (o total dividido, truncado, em cada uma e a sobra de centavos na 1ª) (substitui as atuais; com aplicarNaSerie, as próximas parcelas vão para as dos meses seguintes)",
           ),
         observacao: z.string().max(500).optional(),
         tags: z
@@ -584,7 +584,7 @@ export function criarServidor(userId: string) {
     {
       title: "Alterar faturas das compras",
       description:
-        "Troca as faturas do cartão em que compras entram (ex.: compra parcelada no cartão = uma fatura por parcela, ou mudar a compra para outra fatura). O lançamento mantém o valor inteiro, dividido igualmente entre as faturas (centavos que sobram vão na 1ª). Para cada compra, informe faturas (a fatura de cada parcela, em ordem; um mês pode repetir, como em parcelas antecipadas) ou primeira + parcelas (faturas seguidas). Só compras no cartão com o cartão informado. Devolve a divisão de cada uma.",
+        "Troca as faturas do cartão em que compras entram (ex.: compra parcelada no cartão = uma fatura por parcela, ou mudar a compra para outra fatura). O lançamento mantém o valor inteiro, dividido entre as parcelas como no banco (o total dividido, truncado, em cada uma e a sobra de centavos na 1ª). Para cada compra, informe faturas (a fatura de cada parcela, em ordem; um mês pode repetir, como em parcelas antecipadas) ou primeira + parcelas (faturas seguidas). Só compras no cartão com o cartão informado. Devolve a divisão de cada uma.",
       inputSchema: z.object({
         compras: z
           .array(

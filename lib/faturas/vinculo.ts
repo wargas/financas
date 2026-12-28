@@ -8,14 +8,15 @@ import { ErroDeUsuario } from "@/lib/resultado";
 import { dividirValor, faturasSeguidas, somarMesesFatura } from "./ciclo";
 
 // Faturas do cartão em que cada lançamento entra (lancamento_fatura): uma linha por
-// parcela, com o valor do lançamento dividido igualmente entre elas.
+// parcela, com o valor do lançamento dividido entre elas por dividirValor (a sobra
+// de centavos vai na parcela 1).
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
  * Substitui as faturas dos lançamentos. `faturas` (YYYY-MM) traz a fatura de cada
  * parcela, em ordem (a 1ª é a da parcela 1); um mês pode repetir (parcelas
- * antecipadas). Vazio ou null = nenhuma. O valor (centavos) é dividido igualmente
+ * antecipadas). Vazio ou null = nenhuma. O valor (centavos) é dividido por dividirValor
  * entre as parcelas.
  */
 export async function gravarFaturas(
@@ -70,7 +71,7 @@ export type AlteracaoFaturas = {
 };
 
 /**
- * Troca as faturas de compras no cartão (o valor de cada uma é dividido igualmente
+ * Troca as faturas de compras no cartão (o valor de cada uma é dividido por dividirValor
  * entre as novas faturas). Só lançamentos do usuário, no cartão e com o cartão
  * informado. Devolve a divisão de cada um.
  */
