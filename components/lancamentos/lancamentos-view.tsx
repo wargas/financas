@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   CalendarClock,
-  ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
   CircleSlash,
@@ -17,7 +16,7 @@ import {
   Merge,
   Repeat,
   RotateCcw,
-  Tag,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -47,17 +46,16 @@ import {
 import { desfazerConciliacao as desfazerConciliacaoAction } from "@/lib/importacao/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import {
   Select,
   SelectContent,
@@ -108,6 +106,27 @@ import { useAdicionarAoCaixa } from "./use-adicionar-caixa";
 type LinhaGrupo = { id: string; grupo: GrupoLancamentos };
 const ehGrupo = (d: unknown): d is LinhaGrupo =>
   typeof d === "object" && d !== null && "grupo" in d;
+
+/** Seção do painel de filtros: título (com uma ação opcional à direita) e o controle. */
+function SecaoFiltro({
+  titulo,
+  acao,
+  children,
+}: {
+  titulo: string;
+  acao?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <h3 className="text-xs font-medium text-muted-foreground">{titulo}</h3>
+        {acao}
+      </div>
+      {children}
+    </section>
+  );
+}
 
 function Segmentos<T extends string>({
   valor,
@@ -314,6 +333,18 @@ export function LancamentosView({
       router.push(`/lancamentos?${params.toString().replaceAll("%2C", ",")}`),
     );
   }
+  /** Volta todos os filtros do painel ao padrão (a busca fica). */
+  function limparFiltros() {
+    setTipo("todos");
+    setStatus("todos");
+    setOrigem("todos");
+    setPagamento("todos");
+    setConta("");
+    setCategoriasFiltro([]);
+    setTagsFiltro([]);
+    // A fatura muda os lançamentos carregados: sair dela recarrega os meses.
+    if (fatura) irParaFatura("", "");
+  }
   const [agrupar, setAgrupar] = useState<Agrupamento>(filtros.agrupar);
   const origemPorId = useMemo(
     () => new Map(origens.map((o) => [o.id, o])),
@@ -335,6 +366,18 @@ export function LancamentosView({
     );
   const [busca, setBusca] = useState(filtros.busca);
   const [tagsFiltro, setTagsFiltro] = useState<string[]>(filtros.tags);
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  // Quantos filtros do painel estão aplicados (a busca fica fora, na barra).
+  const filtrosAtivos = [
+    tipo !== "todos",
+    status !== "todos",
+    origem !== "todos",
+    pagamento !== "todos",
+    !!conta,
+    !!filtros.fatura,
+    categoriasFiltro.length > 0,
+    tagsFiltro.length > 0,
+  ].filter(Boolean).length;
 
   // Leva os filtros para a URL: assim continuam ao trocar de mês/visão e ao recarregar.
   useEffect(() => {
@@ -386,10 +429,6 @@ export function LancamentosView({
   const opcoesCategoria = useMemo(
     () => categorias.filter((c) => tipo === "todos" || c.tipo === tipo),
     [categorias, tipo],
-  );
-  const nomeCategoria = useMemo(
-    () => new Map(categorias.map((c) => [String(c.id), c.nome])),
-    [categorias],
   );
 
   function trocarTipo(novo: FiltroTipo) {
@@ -869,70 +908,226 @@ export function LancamentosView({
       </dl>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Segmentos
-          rotulo="Tipo"
-          valor={tipo}
-          onChange={trocarTipo}
-          opcoes={[
-            ["todos", "Todos"],
-            ["receita", "Receitas"],
-            ["despesa", "Despesas"],
-          ]}
+        <Input
+          placeholder="Buscar…"
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          className="h-8 w-64 max-md:min-w-0 max-md:flex-1"
         />
-        <Segmentos
-          rotulo="Status"
-          valor={status}
-          onChange={setStatus}
-          opcoes={[
-            ["todos", "Todos"],
-            ["pendente", "Pendentes"],
-            ["pago", "Pagos"],
-            ["sem_efeito", "Sem efeito"],
-          ]}
-        />
-        <Segmentos
-          rotulo="Origem"
-          valor={origem}
-          onChange={setOrigem}
-          opcoes={[
-            ["todos", "Todos"],
-            ["importado", "Importados"],
-            ["manual", "Manuais"],
-          ]}
-        />
-        <Segmentos
-          rotulo="Forma de pagamento"
-          valor={pagamento}
-          onChange={setPagamento}
-          opcoes={[
-            ["todos", "Todos"],
-            ["a_vista", "À vista"],
-            ["cartao", "Cartão"],
-          ]}
-        />
-        {origens.length > 0 && (
-          <FiltroConta
-            valor={conta}
-            onChange={(v) => {
-              // Na lista de uma fatura, outro cartão abre a mesma fatura dele;
-              // outra conta volta aos meses.
-              if (!fatura) return setConta(v);
-              irParaFatura(
-                v,
-                origemPorId.get(v)?.tipo === "cartao" ? fatura : "",
-              );
-            }}
-            origens={origens}
-            origemPorId={origemPorId}
-          />
-        )}
-        {origemPorId.get(conta)?.tipo === "cartao" && (
-          <FiltroFatura
-            valor={fatura}
-            onChange={(v) => irParaFatura(conta, v)}
-            aberta={origemPorId.get(conta)?.faturaAberta}
-          />
-        )}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setFiltrosAbertos(true)}
+          className={cn(filtrosAtivos > 0 && "border-primary")}
+        >
+          <SlidersHorizontal />
+          Filtros
+          {filtrosAtivos > 0 && (
+            <Badge className="h-4 min-w-4 px-1 text-[10px] tabular-nums">
+              {filtrosAtivos}
+            </Badge>
+          )}
+        </Button>
+        <Sheet open={filtrosAbertos} onOpenChange={setFiltrosAbertos}>
+          <SheetContent
+            side="right"
+            className="overflow-y-auto max-sm:data-[side=right]:w-full"
+          >
+            <SheetHeader>
+              <SheetTitle>Filtros</SheetTitle>
+              <SheetDescription>
+                Valem na hora para a lista e os totais e continuam ao trocar de
+                mês.
+              </SheetDescription>
+            </SheetHeader>
+            <div className="flex flex-col gap-5 px-6">
+              <SecaoFiltro titulo="Tipo">
+                <Segmentos
+                  rotulo="Tipo"
+                  valor={tipo}
+                  onChange={trocarTipo}
+                  opcoes={[
+                    ["todos", "Todos"],
+                    ["receita", "Receitas"],
+                    ["despesa", "Despesas"],
+                  ]}
+                />
+              </SecaoFiltro>
+              <SecaoFiltro titulo="Status">
+                <Segmentos
+                  rotulo="Status"
+                  valor={status}
+                  onChange={setStatus}
+                  opcoes={[
+                    ["todos", "Todos"],
+                    ["pendente", "Pendentes"],
+                    ["pago", "Pagos"],
+                    ["sem_efeito", "Sem efeito"],
+                  ]}
+                />
+              </SecaoFiltro>
+              <SecaoFiltro titulo="Origem">
+                <Segmentos
+                  rotulo="Origem"
+                  valor={origem}
+                  onChange={setOrigem}
+                  opcoes={[
+                    ["todos", "Todos"],
+                    ["importado", "Importados"],
+                    ["manual", "Manuais"],
+                  ]}
+                />
+              </SecaoFiltro>
+              <SecaoFiltro titulo="Forma de pagamento">
+                <Segmentos
+                  rotulo="Forma de pagamento"
+                  valor={pagamento}
+                  onChange={setPagamento}
+                  opcoes={[
+                    ["todos", "Todos"],
+                    ["a_vista", "À vista"],
+                    ["cartao", "Cartão"],
+                  ]}
+                />
+              </SecaoFiltro>
+              {origens.length > 0 && (
+                <SecaoFiltro titulo="Conta ou cartão">
+                  <div className="flex flex-wrap gap-2">
+                    {origens.length > 0 && (
+                      <FiltroConta
+                        valor={conta}
+                        onChange={(v) => {
+                          // Na lista de uma fatura, outro cartão abre a mesma fatura dele;
+                          // outra conta volta aos meses.
+                          if (!fatura) return setConta(v);
+                          irParaFatura(
+                            v,
+                            origemPorId.get(v)?.tipo === "cartao" ? fatura : "",
+                          );
+                        }}
+                        origens={origens}
+                        origemPorId={origemPorId}
+                      />
+                    )}
+                    {origemPorId.get(conta)?.tipo === "cartao" && (
+                      <FiltroFatura
+                        valor={fatura}
+                        onChange={(v) => irParaFatura(conta, v)}
+                        aberta={origemPorId.get(conta)?.faturaAberta}
+                      />
+                    )}
+                  </div>
+                </SecaoFiltro>
+              )}
+              <SecaoFiltro
+                titulo="Categorias"
+                acao={
+                  categoriasFiltro.length > 0 && (
+                    <button
+                      type="button"
+                      className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+                      onClick={() => setCategoriasFiltro([])}
+                    >
+                      Limpar
+                    </button>
+                  )
+                }
+              >
+                <div className="flex max-h-72 flex-col gap-3 overflow-y-auto rounded-lg border p-2">
+                  {(["receita", "despesa"] as const).map((t) => {
+                    // As marcadas continuam visíveis mesmo fora do tipo escolhido.
+                    const grupo = categorias.filter(
+                      (c) =>
+                        c.tipo === t &&
+                        (opcoesCategoria.includes(c) ||
+                          categoriasFiltro.includes(String(c.id))),
+                    );
+                    if (!grupo.length) return null;
+                    return (
+                      <div key={t} className="flex flex-col gap-0.5">
+                        <p className="px-1 text-xs font-medium text-muted-foreground">
+                          {t === "receita" ? "Receitas" : "Despesas"}
+                        </p>
+                        {grupo.map((c) => (
+                          <label
+                            key={c.id}
+                            className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 hover:bg-muted"
+                          >
+                            <Checkbox
+                              checked={categoriasFiltro.includes(String(c.id))}
+                              onCheckedChange={() =>
+                                alternarCategoriaFiltro(String(c.id))
+                              }
+                            />
+                            {c.nome}
+                          </label>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              </SecaoFiltro>
+              <SecaoFiltro
+                titulo="Tags"
+                acao={
+                  tagsFiltro.length > 0 && (
+                    <button
+                      type="button"
+                      className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+                      onClick={() => setTagsFiltro([])}
+                    >
+                      Limpar
+                    </button>
+                  )
+                }
+              >
+                {tagsDoMes.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Nenhum lançamento com tag{" "}
+                    {varios ? "nestes meses" : "neste mês"}.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {tagsDoMes.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        aria-pressed={tagsFiltro.includes(t)}
+                        onClick={() => alternarTagFiltro(t)}
+                      >
+                        <Badge
+                          variant={
+                            tagsFiltro.includes(t) ? "default" : "secondary"
+                          }
+                          className="cursor-pointer font-normal"
+                        >
+                          {t}
+                        </Badge>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </SecaoFiltro>
+            </div>
+            <SheetFooter className="flex-row">
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={limparFiltros}
+                disabled={!filtrosAtivos}
+              >
+                <X /> Limpar tudo
+              </Button>
+              <Button
+                className="flex-1"
+                onClick={() => setFiltrosAbertos(false)}
+              >
+                Ver {linhas.length}{" "}
+                {linhas.length === 1 ? "lançamento" : "lançamentos"}
+              </Button>
+            </SheetFooter>
+          </SheetContent>
+        </Sheet>
         <Select
           items={AGRUPAMENTOS_ROTULO}
           value={agrupar}
@@ -966,122 +1161,6 @@ export function LancamentosView({
             {todosRecolhidos ? "Expandir todos" : "Recolher todos"}
           </Button>
         )}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="outline"
-                size="sm"
-                aria-label="Categorias"
-                className={cn(
-                  "max-w-56",
-                  categoriasFiltro.length && "border-primary",
-                )}
-              >
-                <span className="truncate">
-                  {categoriasFiltro.length === 0
-                    ? "Todas as categorias"
-                    : categoriasFiltro.length === 1
-                      ? (nomeCategoria.get(categoriasFiltro[0]) ??
-                        "1 categoria")
-                      : `${categoriasFiltro.length} categorias`}
-                </span>
-                <ChevronDown className="opacity-60" />
-              </Button>
-            }
-          />
-          <DropdownMenuContent className="max-h-96 w-60">
-            {(["receita", "despesa"] as const).map((t) => {
-              // As marcadas continuam visíveis mesmo fora do tipo escolhido.
-              const grupo = categorias.filter(
-                (c) =>
-                  c.tipo === t &&
-                  (opcoesCategoria.includes(c) ||
-                    categoriasFiltro.includes(String(c.id))),
-              );
-              if (!grupo.length) return null;
-              return (
-                <DropdownMenuGroup key={t}>
-                  <DropdownMenuLabel>
-                    {t === "receita" ? "Receitas" : "Despesas"}
-                  </DropdownMenuLabel>
-                  {grupo.map((c) => (
-                    <DropdownMenuCheckboxItem
-                      key={c.id}
-                      checked={categoriasFiltro.includes(String(c.id))}
-                      onCheckedChange={() =>
-                        alternarCategoriaFiltro(String(c.id))
-                      }
-                      closeOnClick={false}
-                    >
-                      {c.nome}
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                </DropdownMenuGroup>
-              );
-            })}
-            {categoriasFiltro.length > 0 && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setCategoriasFiltro([])}>
-                  <X /> Limpar filtro de categorias
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="outline"
-                size="sm"
-                className={cn(tagsFiltro.length && "border-primary")}
-              >
-                <Tag />
-                {tagsFiltro.length === 0
-                  ? "Tags"
-                  : tagsFiltro.length === 1
-                    ? tagsFiltro[0]
-                    : `${tagsFiltro.length} tags`}
-                <ChevronDown className="opacity-60" />
-              </Button>
-            }
-          />
-          <DropdownMenuContent className="w-56">
-            {tagsDoMes.length === 0 ? (
-              <DropdownMenuItem disabled>
-                Nenhum lançamento com tag{" "}
-                {varios ? "nestes meses" : "neste mês"}
-              </DropdownMenuItem>
-            ) : (
-              tagsDoMes.map((t) => (
-                <DropdownMenuCheckboxItem
-                  key={t}
-                  checked={tagsFiltro.includes(t)}
-                  onCheckedChange={() => alternarTagFiltro(t)}
-                  closeOnClick={false}
-                >
-                  {t}
-                </DropdownMenuCheckboxItem>
-              ))
-            )}
-            {tagsFiltro.length > 0 && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setTagsFiltro([])}>
-                  <X /> Limpar filtro de tags
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Input
-          placeholder="Buscar…"
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          className="h-8 w-48 max-md:w-full"
-        />
         {/* No celular vira um botão flutuante (some enquanto há seleção, para dar lugar à barra). */}
         <Button
           className={cn(
