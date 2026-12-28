@@ -24,6 +24,7 @@ import { montarItens } from "./despezzas";
 import {
   daOrigem,
   JANELA_CONCILIACAO,
+  type CandidatoConciliacao,
   type ConsultaImportacao,
   type ItemCaixa,
 } from "./tipos";
@@ -356,4 +357,140 @@ export async function desfazerNoCaixa(userId: string, chaves: string[]) {
         ),
       );
   });
+}
+
+/** Movimentação do caixa do usuário ainda sem vínculo (lançada à mão). */
+async function movimentoSemVinculo(userId: string, id: number) {
+  const [m] = await db
+    .select({
+      id: caixaMovimento.id,
+      data: caixaMovimento.data,
+      tipo: caixaMovimento.tipo,
+      valorCentavos: caixaMovimento.valorCentavos,
+      origem: caixaMovimento.origem,
+    })
+    .from(caixaMovimento)
+    .where(
+      and(
+        eq(caixaMovimento.userId, userId),
+        eq(caixaMovimento.id, z.number().int().positive().parse(id)),
+      ),
+    );
+  if (!m) throw new ErroDeUsuario("Movimentação não encontrada");
+  if (m.origem)
+    throw new ErroDeUsuario(
+      "Esta movimentação já está ligada ao Despezzas ou a uma fatura.",
+    );
+  return m;
+}
+
+/**
+ * Transações de conta do Despezzas que podem ser esta movimentação do caixa: mesmo
+ * tipo e valor, até JANELA_CONCILIACAO dias antes ou depois, que ainda não estão
+ * no caixa. Mais próximas na data primeiro.
+ */
+export async function candidatosConciliacaoCaixa(
+  userId: string,
+  movimentoId: number,
+): Promise<CandidatoConciliacao[]> {
+  const m = await movimentoSemVinculo(userId, movimentoId);
+  const itens = (
+    await itensDoDespezzas(userId, {
+      de: somarDiasISO(m.data, -JANELA_CONCILIACAO),
+      ate: somarDiasISO(m.data, JANELA_CONCILIACAO),
+      busca: null,
+      origem: null,
+      // Compras no cartão não passam pelo caixa: só as contas.
+      tipoOrigem: "conta",
+    })
+  ).filter(
+    (i) =>
+      i.natureza !== "saldo_anterior" &&
+      movimentoDe(i).tipo === m.tipo &&
+      Math.round(i.valor * 100) === m.valorCentavos &&
+      Math.abs(diasEntre(m.data, i.data)) <= JANELA_CONCILIACAO,
+  );
+  const noCaixa = await situacoesNoCaixa(
+    userId,
+    itens.map((i) => i.chave),
+  );
+  return itens
+    .filter((i) => !noCaixa.has(i.chave))
+    .map((i) => ({
+      chave: i.chave,
+      titulo: i.titulo,
+      descricao: i.descricao,
+      data: i.data,
+      valor: i.valor,
+      origem: i.origem,
+      origemId: i.origemId,
+      formaPagamento: i.formaPagamento,
+      pago: i.pago,
+      parcela: i.parcela,
+      aVista: false,
+      dias: diasEntre(m.data, i.data),
+    }))
+    .sort(
+      (a, b) =>
+        Math.abs(a.dias) - Math.abs(b.dias) || a.data.localeCompare(b.data),
+    );
+}
+
+export const entradaConciliacaoCaixa = z.object({
+  movimentoId: z.number().int().positive(),
+  chave: chaveDespezzas,
+});
+
+/**
+ * Liga a movimentação do caixa lançada à mão à transação do Despezzas: a
+ * conciliação do caixa não a traz de novo. Descrição, data e valor continuam os da
+ * movimentação; se a transação já aconteceu (até hoje), marca como pago.
+ */
+export async function conciliarMovimentoCaixa(
+  userId: string,
+  input: z.input<typeof entradaConciliacaoCaixa>,
+) {
+  const { movimentoId, chave } = entradaConciliacaoCaixa.parse(input);
+  // Confere de novo no Despezzas: o cliente só diz qual.
+  const item = (await candidatosConciliacaoCaixa(userId, movimentoId)).find(
+    (c) => c.chave === chave,
+  );
+  if (!item)
+    throw new ErroDeUsuario(
+      "Essa transação do Despezzas não serve mais para esta movimentação (já está no caixa ou mudou). Busque de novo.",
+    );
+  const pago = item.data <= hojeISO();
+  await db
+    .update(caixaMovimento)
+    .set({ origem: origemCaixaVinculada(chave), ...(pago && { pago: true }) })
+    .where(
+      and(
+        eq(caixaMovimento.id, movimentoId),
+        eq(caixaMovimento.userId, userId),
+        isNull(caixaMovimento.origem),
+      ),
+    );
+  return { pago };
+}
+
+/**
+ * Desfaz a conciliação de uma movimentação ligada ao Despezzas por conciliação:
+ * ela volta a ser lançada à mão (nada é apagado).
+ */
+export async function desfazerConciliacaoMovimento(
+  userId: string,
+  movimentoId: number,
+) {
+  const id = z.number().int().positive().parse(movimentoId);
+  const [m] = await db
+    .select({ origem: caixaMovimento.origem })
+    .from(caixaMovimento)
+    .where(and(eq(caixaMovimento.userId, userId), eq(caixaMovimento.id, id)));
+  if (!m) throw new ErroDeUsuario("Movimentação não encontrada");
+  if (!m.origem?.startsWith("vinculo:"))
+    throw new ErroDeUsuario("Esta movimentação não foi conciliada.");
+  await db
+    .update(caixaMovimento)
+    .set({ origem: null })
+    .where(and(eq(caixaMovimento.userId, userId), eq(caixaMovimento.id, id)));
 }

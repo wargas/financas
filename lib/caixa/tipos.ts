@@ -11,7 +11,26 @@ export type MovimentoCaixa = {
   valor: number; // reais, sempre positivo
   competencia: string; // YYYY-MM (por padrão, o mês da data)
   pago: boolean;
+  /**
+   * De onde veio: importado do Despezzas, conciliado com uma transação do Despezzas
+   * (lançado antes no app e ligado a ela) ou a fatura de um cartão exportada.
+   * null = lançado à mão no caixa.
+   */
+  vinculo: VinculoMovimento | null;
 };
+
+export type VinculoMovimento = "importado" | "conciliado" | "fatura";
+
+/** O vínculo de um movimento pela coluna origem (ver lib/importacao/chaves). */
+export function vinculoDaOrigem(
+  origem: string | null,
+): VinculoMovimento | null {
+  if (!origem) return null;
+  if (origem.startsWith("vinculo:")) return "conciliado";
+  if (origem.startsWith("despezzas:")) return "importado";
+  if (origem.startsWith("fatura:")) return "fatura";
+  return null;
+}
 
 export type CaixaDoPeriodo = {
   de: string; // YYYY-MM-DD, inclusivo

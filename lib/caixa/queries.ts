@@ -9,12 +9,13 @@ import {
   type AnoMes,
 } from "@/lib/datas";
 import { mesInteiro, type Periodo } from "./periodo";
-import type {
-  CaixaDoPeriodo,
-  FiltroCaixaPor,
-  MovimentoCaixa,
-  ResumoDiaCaixa,
-  ResumoMesCaixa,
+import {
+  vinculoDaOrigem,
+  type CaixaDoPeriodo,
+  type FiltroCaixaPor,
+  type MovimentoCaixa,
+  type ResumoDiaCaixa,
+  type ResumoMesCaixa,
 } from "./tipos";
 
 /**
@@ -76,11 +77,13 @@ const colunasMovimento = {
   valorCentavos: caixaMovimento.valorCentavos,
   competencia: caixaMovimento.competencia,
   pago: caixaMovimento.pago,
+  origem: caixaMovimento.origem,
 };
 
 const paraMovimento = ({
   valorCentavos,
   competencia,
+  origem,
   ...m
 }: {
   id: number;
@@ -90,10 +93,12 @@ const paraMovimento = ({
   valorCentavos: number;
   competencia: string;
   pago: boolean;
+  origem: string | null;
 }): MovimentoCaixa => ({
   ...m,
   valor: valorCentavos / 100,
   competencia: competencia.slice(0, 7),
+  vinculo: vinculoDaOrigem(origem),
 });
 
 /**

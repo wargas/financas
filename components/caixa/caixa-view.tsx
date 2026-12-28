@@ -13,15 +13,21 @@ import {
   ChevronsUpDown,
   Circle,
   CircleCheck,
+  CloudDownload,
+  CreditCard,
   EllipsisVertical,
+  Link2,
   Pencil,
   Plus,
   Search,
   Trash2,
   TriangleAlert,
+  Unlink,
   X,
 } from "lucide-react";
+import { desfazerConciliacaoMovimento } from "@/lib/importacao/actions";
 import { toast } from "sonner";
+import { ConciliarMovimentoDialog } from "./conciliar-movimento-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -41,6 +47,7 @@ import {
   LIMITE_ALERTA_CAIXA,
   type CaixaDoPeriodo,
   type MovimentoCaixa,
+  type VinculoMovimento,
 } from "@/lib/caixa/tipos";
 import {
   deslocarMes,
@@ -273,6 +280,17 @@ export function CaixaView({
     });
   }
 
+  const [conciliando, setConciliando] = useState<MovimentoCaixa | null>(null);
+  function desfazerConciliacao(m: MovimentoCaixa) {
+    startAcao(async () => {
+      const r = await desfazerConciliacaoMovimento(m.id);
+      if (!r.ok) return void toast.error(r.erro);
+      toast.success("Conciliação desfeita", {
+        description: "A movimentação voltou a ser lançada à mão.",
+      });
+    });
+  }
+
   function excluir(m: MovimentoCaixa) {
     if (!confirm(`Excluir "${m.descricao}" (${formatarBRL(m.valor)})?`)) return;
     startAcao(async () => {
@@ -317,7 +335,10 @@ export function CaixaView({
           className="flex w-full flex-col text-left md:pointer-events-none"
           tabIndex={-1}
         >
-          <span className="break-words">{m.descricao}</span>
+          <span className="break-words">
+            {m.descricao}
+            <IconeVinculo vinculo={m.vinculo} />
+          </span>
           <span className="text-xs text-muted-foreground tabular-nums md:hidden">
             {formatarData(m.data)} ·{" "}
             <span
@@ -396,6 +417,19 @@ export function CaixaView({
               <Pencil />
               Editar
             </DropdownMenuItem>
+            {/* Só a lançada à mão pode ser ligada; a conciliada pode ser solta. */}
+            {m.vinculo === null && (
+              <DropdownMenuItem onClick={() => setConciliando(m)}>
+                <Link2 />
+                Conciliar com Despezzas
+              </DropdownMenuItem>
+            )}
+            {m.vinculo === "conciliado" && (
+              <DropdownMenuItem onClick={() => desfazerConciliacao(m)}>
+                <Unlink />
+                Desfazer conciliação
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={() => excluir(m)}>
               <Trash2 />
@@ -795,6 +829,10 @@ export function CaixaView({
         </table>
       </div>
       <MovimentoSheet movimento={aberto} onClose={() => setAberto(null)} />
+      <ConciliarMovimentoDialog
+        movimento={conciliando}
+        onClose={() => setConciliando(null)}
+      />
       <MovimentosLoteSheet
         ids={editandoLote}
         onClose={() => setEditandoLote(null)}
@@ -1010,5 +1048,25 @@ function CabecalhoDia({
       </td>
       <td />
     </tr>
+  );
+}
+
+const VINCULOS = {
+  importado: { Icone: CloudDownload, rotulo: "Importado do Despezzas" },
+  conciliado: { Icone: Link2, rotulo: "Conciliado com o Despezzas" },
+  fatura: { Icone: CreditCard, rotulo: "Fatura do cartão exportada" },
+} as const;
+
+/** Ícone ao lado da descrição: de onde o movimento veio (nada se lançado à mão). */
+function IconeVinculo({ vinculo }: { vinculo: VinculoMovimento | null }) {
+  if (!vinculo) return null;
+  const { Icone, rotulo } = VINCULOS[vinculo];
+  return (
+    <Icone
+      aria-label={rotulo}
+      className="ml-1.5 inline size-3.5 align-[-2px] text-muted-foreground"
+    >
+      <title>{rotulo}</title>
+    </Icone>
   );
 }

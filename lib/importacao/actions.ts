@@ -135,3 +135,30 @@ export async function desfazerNoCaixa(chaves: string[]) {
     refresh();
   });
 }
+
+/** Transações do Despezzas que podem ser esta movimentação do caixa. */
+export async function candidatosConciliacaoCaixa(movimentoId: number) {
+  return executar(async () => {
+    const user = await requireUser();
+    return caixa.candidatosConciliacaoCaixa(user.id, movimentoId);
+  });
+}
+
+/** Liga a movimentação do caixa à transação do Despezzas escolhida. */
+export async function conciliarMovimentoCaixa(input: z.input<typeof caixa.entradaConciliacaoCaixa>) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await caixa.conciliarMovimentoCaixa(user.id, input);
+    refresh();
+    return r;
+  });
+}
+
+/** Solta o vínculo da movimentação conciliada (ela volta a ser lançada à mão). */
+export async function desfazerConciliacaoMovimento(movimentoId: number) {
+  return executar(async () => {
+    const user = await requireUser();
+    await caixa.desfazerConciliacaoMovimento(user.id, movimentoId);
+    refresh();
+  });
+}
