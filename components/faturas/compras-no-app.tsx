@@ -13,8 +13,7 @@ import { formatarCompetencia } from "@/lib/datas";
 import { formatarBRL } from "@/lib/format";
 import { rotuloParcelas } from "@/lib/faturas/ciclo";
 import type { CompraNaFatura } from "@/lib/faturas/compras";
-import { AnteciparParcelas } from "./antecipar-parcelas";
-import { AvancarParcelas } from "./avancar-compra";
+import { MoverParcelas } from "./mover-parcelas";
 import type { OrigemLancamento } from "@/lib/lancamentos/tipos";
 import { cn } from "@/lib/utils";
 
@@ -146,16 +145,11 @@ export function ComprasNoApp({
                         </p>
                       )
                     )}
-                    <span className="inline-flex gap-3">
-                      {c.naFatura.totalParcelas > 1 && (
-                        <AnteciparParcelas compra={c} mes={mes} />
-                      )}
-                      <AvancarParcelas
-                        compra={c}
-                        mes={mes}
-                        parcelas={c.naFatura.parcelas}
-                      />
-                    </span>
+                    <MoverParcelas
+                      compra={c}
+                      mes={mes}
+                      parcelas={c.naFatura.parcelas}
+                    />
                   </td>
                 </tr>
               ))}

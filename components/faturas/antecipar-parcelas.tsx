@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { FastForward, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,34 +18,40 @@ import { anteciparParcelas } from "@/lib/faturas/actions";
 import { dividirValor } from "@/lib/faturas/ciclo";
 import { formatarBRL } from "@/lib/format";
 
-/**
- * Antecipa parcelas de uma compra para esta fatura (`mes`): lista as que estão em
- * faturas seguintes; começa com a última marcada.
- */
-export function AnteciparParcelas({
-  compra,
-  mes,
-}: {
-  compra: { id: number; descricao: string; valor: number; faturas: string[] };
-  /** YYYY-MM da fatura para onde vão. */
-  mes: string;
-}) {
+/** Parcelas da compra em faturas depois de `mes`, com o valor de cada uma. */
+export function parcelasDepois(
+  compra: { valor: number; faturas: string[] },
+  mes: string,
+) {
   const partes = dividirValor(
     Math.round(compra.valor * 100),
     compra.faturas.length,
   );
-  const depois = compra.faturas
+  return compra.faturas
     .map((fatura, i) => ({ parcela: i + 1, fatura, valor: partes[i] / 100 }))
     .filter((p) => p.fatura > mes);
-  const [aberto, setAberto] = useState(false);
-  const [marcadas, setMarcadas] = useState<number[]>([]);
-  const [pendente, startTransition] = useTransition();
-  if (!depois.length) return null;
+}
 
-  function abrir() {
-    setMarcadas([depois.at(-1)!.parcela]);
-    setAberto(true);
-  }
+/**
+ * Janela para antecipar parcelas de uma compra para esta fatura (`mes`): lista as
+ * que estão em faturas seguintes; começa com a última marcada. Aberta enquanto
+ * montada (quem usa a monta ao escolher "Antecipar" e a tira em `onClose`).
+ */
+export function AnteciparParcelas({
+  compra,
+  mes,
+  onClose,
+}: {
+  compra: { id: number; descricao: string; valor: number; faturas: string[] };
+  /** YYYY-MM da fatura para onde vão. */
+  mes: string;
+  onClose: () => void;
+}) {
+  const depois = parcelasDepois(compra, mes);
+  const [marcadas, setMarcadas] = useState<number[]>(
+    depois.length ? [depois.at(-1)!.parcela] : [],
+  );
+  const [pendente, startTransition] = useTransition();
   function alternar(p: number, sim: boolean) {
     setMarcadas((m) =>
       sim ? [...m, p].sort((a, b) => a - b) : m.filter((x) => x !== p),
@@ -58,7 +64,7 @@ export function AnteciparParcelas({
       toast.success(
         `${marcadas.length} ${marcadas.length === 1 ? "parcela antecipada" : "parcelas antecipadas"} para ${formatarCompetencia(mes)}`,
       );
-      setAberto(false);
+      onClose();
     });
   }
   const total = depois
@@ -67,17 +73,7 @@ export function AnteciparParcelas({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          abrir();
-        }}
-        className="inline-flex items-center gap-1 rounded text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      >
-        <FastForward className="size-3" aria-hidden /> Antecipar
-      </button>
-      <Dialog open={aberto} onOpenChange={setAberto}>
+      <Dialog open onOpenChange={(o) => !o && onClose()}>
         <DialogContent
           className="sm:max-w-md"
           onClick={(e) => e.stopPropagation()}
@@ -110,11 +106,7 @@ export function AnteciparParcelas({
             ))}
           </ul>
           <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setAberto(false)}
-              disabled={pendente}
-            >
+            <Button variant="outline" onClick={onClose} disabled={pendente}>
               Cancelar
             </Button>
             <Button onClick={antecipar} disabled={pendente || !marcadas.length}>
