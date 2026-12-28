@@ -13,9 +13,7 @@ import {
   HandCoins,
   Landmark,
   LayoutDashboard,
-  Layers,
   Repeat,
-  ShoppingBasket,
   Tags,
   Wallet,
 } from "lucide-react";
@@ -45,8 +43,6 @@ const itens = [
   { href: "/categorias", titulo: "Categorias", icone: Tags },
   { href: "/emprestimos", titulo: "Empréstimos", icone: HandCoins },
   { href: "/assinaturas", titulo: "Assinaturas", icone: Repeat },
-  { href: "/parceladas", titulo: "Parceladas", icone: Layers },
-  { href: "/estoque", titulo: "Estoque", icone: ShoppingBasket },
 ];
 
 /** Chaves já avisadas no toast (no navegador), para avisar só do que é novo. */

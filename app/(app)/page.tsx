@@ -15,10 +15,6 @@ import {
   EmprestimosResumo,
   EmprestimosResumoCarregando,
 } from "@/components/dashboard/emprestimos-resumo";
-import {
-  EstoqueResumo,
-  EstoqueResumoCarregando,
-} from "@/components/dashboard/estoque-resumo";
 import { PageHeader } from "@/components/page-header";
 import { CaixaChart } from "@/components/dashboard/caixa-chart";
 import { PeriodoNav } from "@/components/periodo-nav";
@@ -235,9 +231,6 @@ async function Dashboard({
           <div className="flex min-w-0 flex-col gap-4">
             <Suspense fallback={<EmprestimosResumoCarregando />}>
               <EmprestimosResumo userId={user.id} />
-            </Suspense>
-            <Suspense fallback={<EstoqueResumoCarregando />}>
-              <EstoqueResumo userId={user.id} />
             </Suspense>
           </div>
         </section>

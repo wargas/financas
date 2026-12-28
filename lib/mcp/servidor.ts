@@ -53,7 +53,6 @@ import {
   excluirLancamento,
   salvarLancamento,
 } from "@/lib/lancamentos/servico";
-import { comprasParceladasDoUsuario } from "@/lib/parceladas/queries";
 import { carregarPlano } from "@/lib/planejamento/queries";
 import { excluirMetas, salvarMetas } from "@/lib/planejamento/servico";
 import { relatorioMetas } from "@/lib/relatorio/queries";
@@ -479,16 +478,6 @@ export function criarServidor(userId: string) {
         despezzas,
       });
     },
-  );
-
-  servidor.registerTool(
-    "compras_parceladas",
-    {
-      title: "Compras parceladas",
-      description: "Compras parceladas com as parcelas pagas e as que faltam.",
-      annotations: somenteLeitura,
-    },
-    async () => json(await comprasParceladasDoUsuario(userId)),
   );
 
   servidor.registerTool(
