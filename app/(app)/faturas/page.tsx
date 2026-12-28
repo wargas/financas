@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { Landmark, ReceiptText, RefreshCw } from "lucide-react";
+import { CreditCard, Landmark, ReceiptText, RefreshCw } from "lucide-react";
 import { BotaoAtualizarFaturas } from "@/components/faturas/botao-atualizar-faturas";
 import {
   AbasFaturas,
@@ -12,12 +12,14 @@ import { NavegacaoAnoFaturas } from "@/components/faturas/navegacao-ano";
 import { AtualizarFatura } from "@/components/faturas/atualizar-fatura";
 import { ExportarFatura } from "@/components/faturas/exportar-fatura";
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { haQuanto } from "@/lib/contas";
-import { hojeISO } from "@/lib/datas";
+import { formatarCompetencia, hojeISO } from "@/lib/datas";
 import { faturasNoCaixa } from "@/lib/faturas/caixa";
 import { totaisNoApp } from "@/lib/faturas/compras";
 import {
+  faturasAbertas,
   faturasDoAno,
   type CartaoFatura,
   type Fatura,
@@ -101,7 +103,13 @@ async function consultar(userId: string, ano: number) {
     faturasNoCaixa(userId, ano),
     totaisNoApp(userId, meses),
   ]);
-  return { dados, noCaixa, noApp, agora: Date.now() };
+  const abertas = Object.fromEntries(
+    await faturasAbertas(
+      userId,
+      dados.cartoes.map((c) => c.id),
+    ),
+  );
+  return { dados, noCaixa, noApp, abertas, agora: Date.now() };
 }
 
 async function Conteudo({
@@ -114,7 +122,10 @@ async function Conteudo({
   const ano = lerAno(sp.ano, atual);
   const abaInicial: AbaFaturas =
     sp.aba === "faturas" || sp.aba === "grafico" ? sp.aba : "cartoes";
-  const { dados, noCaixa, noApp, agora } = await consultar(user.id, ano);
+  const { dados, noCaixa, noApp, abertas, agora } = await consultar(
+    user.id,
+    ano,
+  );
 
   return (
     <>
@@ -150,6 +161,7 @@ async function Conteudo({
             dados={dados}
             noCaixa={noCaixa}
             noApp={noApp}
+            abertas={abertas}
             ano={ano}
             mesAtual={hoje.slice(0, 7)}
             mesPedido={lerMes(sp.mes)}
@@ -167,6 +179,7 @@ function Faturas({
   dados,
   noCaixa,
   noApp,
+  abertas,
   ano,
   mesAtual,
   mesPedido,
@@ -177,6 +190,8 @@ function Faturas({
   noCaixa: Record<string, number>;
   /** Soma das compras de cada fatura no app, por "<cartão>:<mês>". */
   noApp: TotaisNoApp;
+  /** Fatura aberta (YYYY-MM) de cada cartão, se guardada. */
+  abertas: Record<string, string>;
   ano: number;
   mesAtual: string;
   /** Mês ("01".."12") escolhido na aba Faturas, vindo da URL. */
@@ -260,6 +275,7 @@ function Faturas({
             meses={meses}
             ano={ano}
             mesAtual={mesAtual}
+            abertas={abertas}
           />
         }
         faturas={
@@ -535,159 +551,128 @@ function AcoesFatura({
   );
 }
 
-/** Cartões de crédito do Despezzas, com ciclo, total do ano e a fatura do mês atual. */
+/**
+ * Cartões de crédito do Despezzas, um card para cada: ciclo, limite, a fatura do
+ * mês, média e total do ano, e o botão para a fatura aberta.
+ */
 function ListaCartoes({
   cartoes,
   meses,
   ano,
   mesAtual,
+  abertas,
 }: {
   cartoes: CartaoFatura[];
   meses: FaturasDoAno["meses"];
   ano: number;
   mesAtual: string;
+  /** Fatura aberta (YYYY-MM do vencimento) de cada cartão, se guardada. */
+  abertas: Record<string, string>;
 }) {
   const doAnoAtual = meses.some((m) => m.mes === mesAtual);
-  const linhas = cartoes.map((c) => {
-    const valores = meses.flatMap((m) => {
-      const f = m.faturas[c.id];
-      return f && f.valor ? [f.valor] : [];
-    });
-    const total = valores.reduce((s, v) => s + v, 0);
-    return {
-      cartao: c,
-      total,
-      media: valores.length ? total / valores.length : 0,
-      qtd: valores.length,
-      atual: meses.find((m) => m.mes === mesAtual)?.faturas[c.id] ?? null,
-    };
-  });
-  const totalAno = linhas.reduce((s, l) => s + l.total, 0);
-  const limiteTotal = cartoes.reduce(
-    (s, c) => s + (!c.ilimitado && c.limite ? c.limite : 0),
-    0,
-  );
-
   return (
-    <Card className="py-0">
-      <Table>
-        <caption className="sr-only">
-          Cartões de crédito e suas faturas em {ano}
-        </caption>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="pl-4">Cartão</TableHead>
-            <TableHead className="max-xl:hidden">
-              Fechamento / vencimento
-            </TableHead>
-            <TableHead className="text-right max-lg:hidden">Limite</TableHead>
-            {doAnoAtual && (
-              <TableHead className="text-right max-lg:hidden">
-                Fatura do mês
-              </TableHead>
-            )}
-            <TableHead className="text-right max-xl:hidden">
-              Média {ano}
-            </TableHead>
-            <TableHead className="pr-4 text-right">Total {ano}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {linhas.map(({ cartao: c, total, media, qtd, atual }) => {
-            const status = atual && atual.valor ? STATUS[atual.status] : null;
-            return (
-              <TableRow key={c.id}>
-                <TableCell className="pl-4 max-xl:whitespace-normal">
-                  <p className="font-medium">{c.nome}</p>
+    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {cartoes.map((c) => {
+        const valores = meses.flatMap((m) => {
+          const f = m.faturas[c.id];
+          return f && f.valor ? [f.valor] : [];
+        });
+        const total = valores.reduce((s, v) => s + v, 0);
+        const media = valores.length ? total / valores.length : 0;
+        const atual =
+          meses.find((m) => m.mes === mesAtual)?.faturas[c.id] ?? null;
+        const status = atual && atual.valor ? STATUS[atual.status] : null;
+        const aberta = abertas[c.id];
+        return (
+          <li key={c.id}>
+            <Card className="h-full gap-4 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="truncate font-medium">{c.nome}</h3>
                   <p className="text-xs text-muted-foreground">
-                    {c.banco ?? "Manual"}
-                    {/* Sem as colunas (telas menores), ciclo e limite vão para baixo do nome. */}
-                    <span className="xl:hidden">
-                      {" "}
-                      · fecha dia {c.diaFechamento}, vence dia {c.diaVencimento}
-                    </span>
-                    {!c.ilimitado && c.limite ? (
-                      <span className="lg:hidden">
-                        {" "}
-                        · limite {formatarBRL(c.limite)}
-                      </span>
-                    ) : null}
+                    {c.banco ?? "Manual"} · fecha dia {c.diaFechamento}, vence
+                    dia {c.diaVencimento}
                   </p>
-                </TableCell>
-                <TableCell className="max-xl:hidden">
-                  <p>Fecha dia {c.diaFechamento}</p>
-                  <p className="text-xs text-muted-foreground">
-                    Vence dia {c.diaVencimento}
-                  </p>
-                </TableCell>
-                <TableCell className="text-right max-lg:hidden">
-                  <Limite cartao={c} />
-                </TableCell>
+                </div>
+                <CreditCard
+                  className="size-5 shrink-0 text-muted-foreground"
+                  aria-hidden
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <p className="text-xs text-muted-foreground">Limite</p>
+                <Limite cartao={c} className="ml-0 w-full items-start" />
+              </div>
+              <dl className="grid grid-cols-3 gap-2 text-sm">
                 {doAnoAtual && (
-                  <TableCell className="text-right max-lg:hidden">
-                    {atual && atual.valor ? (
-                      <span className="inline-flex flex-col items-end">
-                        <span className="tabular-nums">
-                          {formatarBRL(atual.valor)}
-                        </span>
-                        {status && (
-                          <span className={cn("text-xs", status.classe)}>
-                            {status.rotulo} · vence {diaMes(atual.vencimento)}
-                          </span>
-                        )}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      Fatura do mês
+                    </dt>
+                    <dd className="font-medium tabular-nums">
+                      {atual && atual.valor ? formatarBRL(atual.valor) : "—"}
+                    </dd>
+                    {status && atual && (
+                      <dd className={cn("text-xs", status.classe)}>
+                        {status.rotulo} · vence {diaMes(atual.vencimento)}
+                      </dd>
                     )}
-                  </TableCell>
+                  </div>
                 )}
-                <TableCell className="text-right tabular-nums max-xl:hidden">
-                  {qtd ? (
-                    <span
-                      title={`${qtd} ${qtd === 1 ? "fatura" : "faturas"} no ano`}
-                    >
-                      {formatarBRL(media)}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
-                </TableCell>
-                <TableCell className="pr-4 text-right font-semibold tabular-nums">
-                  {total ? (
-                    formatarBRL(total)
-                  ) : (
-                    <span className="font-normal text-muted-foreground">—</span>
-                  )}
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-        {cartoes.length > 1 && (
-          <TableFooter>
-            <TableRow>
-              <TableCell className="pl-4 font-semibold">
-                {cartoes.length} cartões
-              </TableCell>
-              <TableCell className="max-xl:hidden" />
-              <TableCell className="text-right tabular-nums max-lg:hidden">
-                {limiteTotal > 0 && formatarBRL(limiteTotal)}
-              </TableCell>
-              {doAnoAtual && <TableCell className="max-lg:hidden" />}
-              <TableCell className="max-xl:hidden" />
-              <TableCell className="pr-4 text-right font-semibold tabular-nums">
-                {formatarBRL(totalAno)}
-              </TableCell>
-            </TableRow>
-          </TableFooter>
-        )}
-      </Table>
-    </Card>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Média {ano}</dt>
+                  <dd
+                    className="font-medium tabular-nums"
+                    title={
+                      valores.length
+                        ? `${valores.length} ${valores.length === 1 ? "fatura" : "faturas"} no ano`
+                        : undefined
+                    }
+                  >
+                    {valores.length ? formatarBRL(media) : "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Total {ano}</dt>
+                  <dd className="font-semibold tabular-nums">
+                    {total ? formatarBRL(total) : "—"}
+                  </dd>
+                </div>
+              </dl>
+              <div className="mt-auto">
+                {aberta ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    nativeButton={false}
+                    render={<Link href={`/faturas/${c.id}/${aberta}`} />}
+                  >
+                    <ReceiptText /> Fatura aberta ·{" "}
+                    {formatarCompetencia(aberta)}
+                  </Button>
+                ) : (
+                  <p className="text-center text-xs text-muted-foreground">
+                    Sem fatura aberta guardada. Use Atualizar para consultar.
+                  </p>
+                )}
+              </div>
+            </Card>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
 /** Limite do cartão, o disponível e uma barra com a parte já usada. */
-function Limite({ cartao: c }: { cartao: CartaoFatura }) {
+function Limite({
+  cartao: c,
+  className,
+}: {
+  cartao: CartaoFatura;
+  className?: string;
+}) {
   if (c.ilimitado)
     return <span className="text-muted-foreground">Sem limite</span>;
   if (!c.limite) return <span className="text-muted-foreground">—</span>;
@@ -698,7 +683,10 @@ function Limite({ cartao: c }: { cartao: CartaoFatura }) {
       : Math.min(Math.max((c.limite - disponivel) / c.limite, 0), 1);
   return (
     <span
-      className="ml-auto inline-flex w-36 flex-col items-end gap-1"
+      className={cn(
+        "ml-auto inline-flex w-36 flex-col items-end gap-1",
+        className,
+      )}
       title={
         usado == null
           ? undefined
