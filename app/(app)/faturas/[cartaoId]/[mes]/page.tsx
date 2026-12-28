@@ -80,9 +80,15 @@ async function Conteudo({
   const titulo = `${cartao.nome} · ${formatarCompetencia(mes)}`;
   const href = (m: string) => `/faturas/${cartaoId}/${m}`;
   const voltar = `/faturas?${new URLSearchParams({ ano: mes.slice(0, 4), aba: "faturas", mes: mes.slice(5, 7) })}`;
-  const noApp = compras
-    .filter((c) => !c.semEfeito)
-    .reduce((s, c) => s + c.naFatura.valor, 0);
+  const contam = compras.filter((c) => !c.semEfeito);
+  const noApp = contam.reduce((s, c) => s + c.naFatura.valor, 0);
+  // Parte da fatura em compras à vista (uma parcela) e em parceladas.
+  const parceladas = contam.filter((c) => c.naFatura.totalParcelas > 1);
+  const divisao = {
+    parcelado: parceladas.reduce((s, c) => s + c.naFatura.valor, 0),
+    parceladas: parceladas.length,
+    aVista: contam.length - parceladas.length,
+  };
 
   return (
     <>
@@ -131,6 +137,7 @@ async function Conteudo({
           fatura={fatura}
           noApp={noApp}
           compras={compras.length}
+          divisao={divisao}
           cartao={cartao}
           lancar={
             noApp > 0 ? (
@@ -162,17 +169,20 @@ async function Conteudo({
   );
 }
 
-/** Soma no app, valor do banco (Despezzas, guardado), a diferença e o ciclo. */
+/** Soma no app, valor do banco (Despezzas, guardado) com a diferença para o app, e o ciclo. */
 function Resumo({
   fatura,
   noApp,
   compras,
+  divisao,
   cartao,
   lancar,
 }: {
   fatura: Fatura | null;
   noApp: number;
   compras: number;
+  /** Quanto da soma no app vem de compras parceladas, e quantas são de cada tipo. */
+  divisao: { parcelado: number; parceladas: number; aVista: number };
   /** Botão de lançar no fluxo de caixa o valor apurado no app. */
   lancar: React.ReactNode;
   cartao: {
@@ -204,37 +214,41 @@ function Resumo({
     {
       rotulo: "No banco (Despezzas)",
       valor: fatura ? formatarBRL(fatura.valor) : "—",
-      dica: status ? (
-        <span className={status.classe}>
-          {status.rotulo}
-          {fatura!.status !== "PAID" && fatura!.saldo > 0
-            ? ` · falta ${formatarBRL(fatura!.saldo)}`
-            : fatura!.pago > 0
-              ? ` · pago ${formatarBRL(fatura!.pago)}`
-              : ""}
-        </span>
-      ) : (
-        "sem fatura guardada"
+      dica: (
+        <>
+          {status ? (
+            <span className={status.classe}>
+              {status.rotulo}
+              {fatura!.status !== "PAID" && fatura!.saldo > 0
+                ? ` · falta ${formatarBRL(fatura!.saldo)}`
+                : fatura!.pago > 0
+                  ? ` · pago ${formatarBRL(fatura!.pago)}`
+                  : ""}
+            </span>
+          ) : (
+            "sem fatura guardada"
+          )}
+          {diferenca != null && (
+            <span
+              className={cn(
+                "block",
+                !bate && "text-amber-700 dark:text-amber-400",
+              )}
+            >
+              {bate
+                ? "o app bate com o banco"
+                : diferenca > 0
+                  ? `o app tem ${formatarBRL(diferenca)} a mais`
+                  : `falta ${formatarBRL(-diferenca)} no app`}
+            </span>
+          )}
+        </>
       ),
     },
     {
-      rotulo: "Diferença",
-      valor:
-        diferenca == null ? (
-          "—"
-        ) : (
-          <span className={cn(!bate && "text-amber-700 dark:text-amber-400")}>
-            {formatarBRL(diferenca)}
-          </span>
-        ),
-      dica:
-        diferenca == null
-          ? "sem o valor do banco"
-          : bate
-            ? "o app bate com o banco"
-            : diferenca > 0
-              ? "o app tem a mais"
-              : "falta no app",
+      rotulo: "À vista × parceladas",
+      valor: <DivisaoFatura total={noApp} {...divisao} />,
+      dica: null,
     },
     {
       rotulo: "Fechamento / vencimento",
@@ -252,10 +266,83 @@ function Resumo({
           <dd className="text-base font-semibold tabular-nums md:text-lg">
             {i.valor}
           </dd>
-          <dd className="text-xs text-muted-foreground">{i.dica}</dd>
+          {i.dica != null && (
+            <dd className="text-xs text-muted-foreground">{i.dica}</dd>
+          )}
           {i.acao && <dd className="mt-1">{i.acao}</dd>}
         </div>
       ))}
     </dl>
+  );
+}
+
+/**
+ * Soma no app dividida entre compras à vista (uma parcela) e parceladas: os dois
+ * valores, a parte de cada um e uma barra com a proporção.
+ */
+function DivisaoFatura({
+  total,
+  parcelado,
+  parceladas,
+  aVista,
+}: {
+  total: number;
+  parcelado: number;
+  parceladas: number;
+  aVista: number;
+}) {
+  const vista = total - parcelado;
+  // Com estornos, as partes podem passar de 100% ou ficar negativas: a barra só
+  // mostra a proporção entre as partes positivas.
+  const base = Math.max(vista, 0) + Math.max(parcelado, 0);
+  const pVista = base ? Math.max(vista, 0) / base : 0;
+  const pct = (v: number) =>
+    total > 0 ? ` · ${Math.round((v / total) * 100)}%` : "";
+  const linhas = [
+    { rotulo: "À vista", valor: vista, qtd: aVista, cor: "bg-foreground/70" },
+    {
+      rotulo: "Parceladas",
+      valor: parcelado,
+      qtd: parceladas,
+      cor: "bg-foreground/25",
+    },
+  ];
+  return (
+    <span className="flex flex-col gap-1.5 text-sm font-normal">
+      {base > 0 && (
+        <span
+          className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full"
+          role="img"
+          aria-label={`À vista ${Math.round(pVista * 100)}%, parceladas ${Math.round((1 - pVista) * 100)}%`}
+        >
+          {pVista > 0 && (
+            <span
+              className="h-full rounded-full bg-foreground/70"
+              style={{ width: `${pVista * 100}%` }}
+            />
+          )}
+          {pVista < 1 && (
+            <span className="h-full flex-1 rounded-full bg-foreground/25" />
+          )}
+        </span>
+      )}
+      {linhas.map((l) => (
+        <span key={l.rotulo} className="flex items-baseline gap-2">
+          <span
+            className={cn("size-2 shrink-0 rounded-full", l.cor)}
+            aria-hidden
+          />
+          <span className="text-muted-foreground">{l.rotulo}</span>
+          <span className="ml-auto font-medium tabular-nums">
+            {formatarBRL(l.valor)}
+          </span>
+        </span>
+      ))}
+      <span className="text-xs text-muted-foreground">
+        {aVista} à vista{pct(vista)} · {parceladas}{" "}
+        {parceladas === 1 ? "parcelada" : "parceladas"}
+        {pct(parcelado)}
+      </span>
+    </span>
   );
 }
