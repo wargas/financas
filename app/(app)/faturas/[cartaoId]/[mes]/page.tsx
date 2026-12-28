@@ -12,7 +12,7 @@ import { listarCategorias } from "@/lib/categorias/queries";
 import { formatarCompetencia, hojeISO, mesValido } from "@/lib/datas";
 import { somarMesesFatura } from "@/lib/faturas/ciclo";
 import { faturasNoCaixa } from "@/lib/faturas/caixa";
-import { comprasNoApp } from "@/lib/faturas/compras";
+import { comprasNoApp, resumoDaFatura } from "@/lib/faturas/compras";
 import {
   cartoesDoDespezzas,
   faturaGuardada,
@@ -80,15 +80,8 @@ async function Conteudo({
   const titulo = `${cartao.nome} · ${formatarCompetencia(mes)}`;
   const href = (m: string) => `/faturas/${cartaoId}/${m}`;
   const voltar = `/faturas?${new URLSearchParams({ ano: mes.slice(0, 4), aba: "faturas", mes: mes.slice(5, 7) })}`;
-  const contam = compras.filter((c) => !c.semEfeito);
-  const noApp = contam.reduce((s, c) => s + c.naFatura.valor, 0);
-  // Parte da fatura em compras à vista (uma parcela) e em parceladas.
-  const parceladas = contam.filter((c) => c.naFatura.totalParcelas > 1);
-  const divisao = {
-    parcelado: parceladas.reduce((s, c) => s + c.naFatura.valor, 0),
-    parceladas: parceladas.length,
-    aVista: contam.length - parceladas.length,
-  };
+  const resumo = resumoDaFatura(compras);
+  const noApp = resumo.soma;
 
   return (
     <>
@@ -137,7 +130,7 @@ async function Conteudo({
           fatura={fatura}
           noApp={noApp}
           compras={compras.length}
-          divisao={divisao}
+          divisao={resumo}
           cartao={cartao}
           lancar={
             noApp > 0 ? (
@@ -181,8 +174,8 @@ function Resumo({
   fatura: Fatura | null;
   noApp: number;
   compras: number;
-  /** Quanto da soma no app vem de compras parceladas, e quantas são de cada tipo. */
-  divisao: { parcelado: number; parceladas: number; aVista: number };
+  /** Quanto da soma no app vem de compras à vista e de parceladas. */
+  divisao: ReturnType<typeof resumoDaFatura>;
   /** Botão de lançar no fluxo de caixa o valor apurado no app. */
   lancar: React.ReactNode;
   cartao: {
@@ -247,7 +240,7 @@ function Resumo({
     },
     {
       rotulo: "À vista × parceladas",
-      valor: <DivisaoFatura total={noApp} {...divisao} />,
+      valor: <DivisaoFatura {...divisao} />,
       dica: null,
     },
     {
@@ -281,17 +274,10 @@ function Resumo({
  * valores, a parte de cada um e uma barra com a proporção.
  */
 function DivisaoFatura({
-  total,
-  parcelado,
-  parceladas,
-  aVista,
-}: {
-  total: number;
-  parcelado: number;
-  parceladas: number;
-  aVista: number;
-}) {
-  const vista = total - parcelado;
+  soma: total,
+  aVista: { valor: vista, compras: aVista },
+  parceladas: { valor: parcelado, compras: parceladas },
+}: ReturnType<typeof resumoDaFatura>) {
   // Com estornos, as partes podem passar de 100% ou ficar negativas: a barra só
   // mostra a proporção entre as partes positivas.
   const base = Math.max(vista, 0) + Math.max(parcelado, 0);

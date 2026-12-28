@@ -24,7 +24,11 @@ import {
 } from "@/lib/dashboard/queries";
 import { diaValido, hojeISO, lerMes, lerMeses } from "@/lib/datas";
 import { emprestimosDoUsuario } from "@/lib/emprestimos/queries";
-import { comprasNoApp, type CompraNaFatura } from "@/lib/faturas/compras";
+import {
+  comprasNoApp,
+  resumoDaFatura,
+  type CompraNaFatura,
+} from "@/lib/faturas/compras";
 import { rotuloParcelas } from "@/lib/faturas/ciclo";
 import {
   alterarFaturasDasCompras,
@@ -418,7 +422,7 @@ export function criarServidor(userId: string) {
     {
       title: "Compras de uma fatura",
       description:
-        "Compras de uma fatura de cartão: as do app (lançamentos no cartão com essa fatura; ids para editar) e as do Despezzas (consultado na hora; noApp diz em que fatura do app cada uma está). Sem mes, abre a fatura aberta do cartão. Devolve também o mês da fatura, se é a aberta e o link da página dela no app. Use o id do cartão que vem em faturas_dos_cartoes.",
+        "Compras de uma fatura de cartão: as do app (lançamentos no cartão com essa fatura; ids para editar) e as do Despezzas (consultado na hora; noApp diz em que fatura do app cada uma está). Em noApp, a soma (sem as sem efeito) e quanto dela é de compras à vista e de parceladas (aVista e parceladas, com valor e quantidade). Sem mes, abre a fatura aberta do cartão. Devolve também o mês da fatura, se é a aberta e o link da página dela no app. Use o id do cartão que vem em faturas_dos_cartoes.",
       inputSchema: z.object({
         cartaoId: z.string().describe("Id do cartão no Despezzas"),
         mes: mes
@@ -442,13 +446,16 @@ export function criarServidor(userId: string) {
           erro: e instanceof Error ? e.message : "Falha ao consultar",
         })),
       ]);
-      const contam = app.filter((l) => !l.semEfeito);
+      const { soma, aVista, parceladas } = resumoDaFatura(app);
       return json({
         fatura: mes,
         aberta: mes === aberta,
         link: linkFatura(cartaoId, mes),
         noApp: {
-          soma: contam.reduce((s, l) => s + l.naFatura.valor, 0),
+          soma,
+          // A soma dividida entre compras à vista (uma parcela) e parceladas.
+          aVista,
+          parceladas,
           compras: app.map((l) => ({
             id: l.id,
             data: l.data,

@@ -87,6 +87,29 @@ export async function comprasNoApp(
 }
 
 /**
+ * Soma das compras de uma fatura (sem as "sem efeito") e quanto dela vem de compras
+ * à vista (uma parcela) e de parceladas, com quantas de cada.
+ */
+export function resumoDaFatura(compras: CompraNaFatura[]) {
+  const centavos = (v: number) => Math.round(v * 100);
+  const contam = compras.filter((c) => !c.semEfeito);
+  const parceladas = contam.filter((c) => c.naFatura.totalParcelas > 1);
+  const soma = contam.reduce((s, c) => s + centavos(c.naFatura.valor), 0);
+  const parcelado = parceladas.reduce(
+    (s, c) => s + centavos(c.naFatura.valor),
+    0,
+  );
+  return {
+    soma: soma / 100,
+    aVista: {
+      valor: (soma - parcelado) / 100,
+      compras: contam.length - parceladas.length,
+    },
+    parceladas: { valor: parcelado / 100, compras: parceladas.length },
+  };
+}
+
+/**
  * Soma no app de cada fatura dos meses (YYYY-MM), por "<cartão>:<mês>", sem os
  * "sem efeito". Faturas sem compras no app ficam de fora.
  */
