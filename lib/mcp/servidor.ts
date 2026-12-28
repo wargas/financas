@@ -58,6 +58,11 @@ import { carregarPlano } from "@/lib/planejamento/queries";
 import { excluirMetas, salvarMetas } from "@/lib/planejamento/servico";
 import { relatorioMetas } from "@/lib/relatorio/queries";
 import type { LancamentoLinha } from "@/lib/lancamentos/tipos";
+import {
+  candidatosConciliacaoCaixa,
+  conciliarMovimentoCaixa,
+  desfazerConciliacaoMovimento,
+} from "@/lib/importacao/caixa";
 import { ErroDeUsuario } from "@/lib/resultado";
 
 const INSTRUCOES = `Finanças pessoais do usuário (planejador anual com metas mensais de gasto por categoria).
@@ -983,6 +988,90 @@ export function criarServidor(userId: string) {
           })),
           naoEncontrados: ids.filter((id) => !achados.some((m) => m.id === id)),
         };
+      }),
+  );
+
+  servidor.registerTool(
+    "candidatos_conciliacao_caixa",
+    {
+      title: "Candidatos para conciliar movimentação do caixa",
+      description:
+        "Transações de conta do Despezzas (consultado na hora) que podem ser a mesma movimentação do caixa lançada à mão: mesmo tipo e valor, até 5 dias antes ou depois, que ainda não estão no caixa. As mais próximas na data primeiro (dias: positivo = a transação é depois). Use a chave em conciliar_movimento_caixa. Movimentações em fluxo_de_caixa (as de vinculo null são as lançadas à mão).",
+      inputSchema: z.object({
+        movimentoId: z
+          .number()
+          .int()
+          .positive()
+          .describe("Id da movimentação do caixa"),
+      }),
+      annotations: { ...somenteLeitura, openWorldHint: true },
+    },
+    async ({ movimentoId }) =>
+      gravar(async () => ({
+        candidatos: (await candidatosConciliacaoCaixa(userId, movimentoId)).map(
+          (c) => ({
+            chave: c.chave,
+            titulo: c.titulo,
+            descricao:
+              c.descricao && c.descricao.trim() !== c.titulo.trim()
+                ? c.descricao
+                : undefined,
+            data: c.data,
+            dias: c.dias,
+            valor: c.valor,
+            conta: c.origem ?? undefined,
+            pago: c.pago,
+          }),
+        ),
+      })),
+  );
+
+  servidor.registerTool(
+    "conciliar_movimento_caixa",
+    {
+      title: "Conciliar movimentação do caixa",
+      description:
+        "Liga uma movimentação do caixa lançada à mão à transação do Despezzas que é ela (chave vinda de candidatos_conciliacao_caixa): a conciliação do caixa não traz a transação de novo. Descrição, data e valor continuam os da movimentação; se a transação já aconteceu, marca como paga. Desfaça com desfazer_conciliacao_caixa.",
+      inputSchema: z.object({
+        movimentoId: z
+          .number()
+          .int()
+          .positive()
+          .describe("Id da movimentação do caixa"),
+        chave: z
+          .string()
+          .describe("Chave da transação do Despezzas (despezzas:<id>:<data>)"),
+      }),
+      ...comEscrita,
+      annotations: { ...escrita, idempotentHint: false },
+    },
+    async (a) =>
+      gravar(async () => ({
+        conciliado: true,
+        ...(await conciliarMovimentoCaixa(userId, a)),
+      })),
+  );
+
+  servidor.registerTool(
+    "desfazer_conciliacao_caixa",
+    {
+      title: "Desfazer conciliação de movimentação do caixa",
+      description:
+        "Solta o vínculo com o Despezzas de uma movimentação do caixa conciliada (vinculo conciliado em fluxo_de_caixa): ela volta a ser lançada à mão, sem apagar nada. Não vale para as importadas do Despezzas nem para faturas exportadas.",
+      inputSchema: z.object({
+        movimentoId: z
+          .number()
+          .int()
+          .positive()
+          .describe("Id da movimentação do caixa"),
+      }),
+      ...comEscrita,
+      annotations: { ...escrita, idempotentHint: false },
+    },
+    async ({ movimentoId }) =>
+      gravar(async () => {
+        await desfazerConciliacaoMovimento(userId, movimentoId);
+        return { desfeito: true, movimentoId };
       }),
   );
 
