@@ -31,7 +31,11 @@ import {
   deslocarParcelas,
   moverParcelas,
 } from "@/lib/faturas/vinculo";
-import { comprasDaFatura, faturasDoAno } from "@/lib/faturas/despezzas";
+import {
+  comprasDaFatura,
+  faturasAbertas,
+  faturasDoAno,
+} from "@/lib/faturas/despezzas";
 import {
   buscarLancamento,
   listarLancamentosDosMeses,
@@ -113,6 +117,12 @@ const erro = (mensagem: string) => ({
   isError: true,
 });
 const anoAtual = () => Number(hojeISO().slice(0, 4));
+/** Link da página de detalhe de uma fatura no app (para o usuário abrir). */
+const linkFatura = (cartaoId: string, mes: string) =>
+  new URL(
+    `/faturas/${cartaoId}/${mes}`,
+    process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
+  ).href;
 const normalizar = (s: string) =>
   s
     .normalize("NFD")
@@ -374,11 +384,33 @@ export function criarServidor(userId: string) {
     {
       title: "Faturas dos cartões",
       description:
-        "Faturas de cada cartão de crédito (do Despezzas) nos meses do ano: valor, fechamento, vencimento e situação.",
+        "Faturas de cada cartão de crédito (do Despezzas) nos meses do ano: valor, fechamento, vencimento e situação. Em faturasAbertas, a fatura aberta de cada cartão (mês de vencimento) e o link da página dela no app.",
       inputSchema: z.object({ ano: ano.optional() }),
       annotations: somenteLeitura,
     },
-    async ({ ano }) => json(await faturasDoAno(userId, ano ?? anoAtual())),
+    async ({ ano }) => {
+      const dados = await faturasDoAno(userId, ano ?? anoAtual());
+      const abertas = await faturasAbertas(
+        userId,
+        dados.cartoes.map((c) => c.id),
+      );
+      return json({
+        ...dados,
+        faturasAbertas: dados.cartoes.flatMap((c) => {
+          const mes = abertas.get(c.id);
+          return mes
+            ? [
+                {
+                  cartaoId: c.id,
+                  cartao: c.nome,
+                  mes,
+                  link: linkFatura(c.id, mes),
+                },
+              ]
+            : [];
+        }),
+      });
+    },
   );
 
   servidor.registerTool(
@@ -386,14 +418,24 @@ export function criarServidor(userId: string) {
     {
       title: "Compras de uma fatura",
       description:
-        "Compras de uma fatura de cartão: as do app (lançamentos no cartão com essa fatura; ids para editar) e as do Despezzas (consultado na hora; noApp diz em que fatura do app cada uma está). Use o id do cartão que vem em faturas_dos_cartoes.",
+        "Compras de uma fatura de cartão: as do app (lançamentos no cartão com essa fatura; ids para editar) e as do Despezzas (consultado na hora; noApp diz em que fatura do app cada uma está). Sem mes, abre a fatura aberta do cartão. Devolve também o mês da fatura, se é a aberta e o link da página dela no app. Use o id do cartão que vem em faturas_dos_cartoes.",
       inputSchema: z.object({
         cartaoId: z.string().describe("Id do cartão no Despezzas"),
-        mes: mes.describe("Mês de vencimento da fatura (YYYY-MM)"),
+        mes: mes
+          .optional()
+          .describe(
+            "Mês de vencimento da fatura (YYYY-MM); sem ele, a fatura aberta",
+          ),
       }),
       annotations: { ...somenteLeitura, openWorldHint: true },
     },
-    async ({ cartaoId, mes }) => {
+    async ({ cartaoId, mes: pedido }) => {
+      const aberta = (await faturasAbertas(userId, [cartaoId])).get(cartaoId);
+      const mes = pedido ?? aberta;
+      if (!mes)
+        return erro(
+          "Não há fatura aberta guardada para este cartão; informe mes ou atualize as faturas no app",
+        );
       const [app, despezzas] = await Promise.all([
         comprasNoApp(userId, cartaoId, mes),
         comprasDaFatura(userId, cartaoId, mes).catch((e: unknown) => ({
@@ -402,6 +444,9 @@ export function criarServidor(userId: string) {
       ]);
       const contam = app.filter((l) => !l.semEfeito);
       return json({
+        fatura: mes,
+        aberta: mes === aberta,
+        link: linkFatura(cartaoId, mes),
         noApp: {
           soma: contam.reduce((s, l) => s + l.naFatura.valor, 0),
           compras: app.map((l) => ({
