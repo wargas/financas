@@ -21,6 +21,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type {
   ColDef,
@@ -99,6 +100,7 @@ import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { LancamentoSheet, type LancamentoEmEdicao } from "./lancamento-sheet";
 import { ListaCards } from "./lista-cards";
+import { somarMesesFatura } from "@/lib/faturas/ciclo";
 import { UnificarDialog } from "./unificar-dialog";
 import { useAdicionarAoCaixa } from "./use-adicionar-caixa";
 
@@ -203,6 +205,63 @@ function FiltroConta({
   );
 }
 
+/**
+ * Filtro por fatura do cartão escolhido em Conta: em vez dos meses, a lista traz as
+ * compras dessa fatura. As opções vão de um ano antes a seis meses depois da fatura
+ * aberta (ou do mês atual).
+ */
+function FiltroFatura({
+  valor,
+  onChange,
+  aberta,
+}: {
+  valor: string;
+  onChange: (v: string) => void;
+  /** Fatura aberta do cartão (YYYY-MM), se conhecida. */
+  aberta: string | null | undefined;
+}) {
+  const centro = aberta ?? new Date().toISOString().slice(0, 7);
+  const meses = Array.from({ length: 19 }, (_, i) =>
+    somarMesesFatura(centro, 6 - i),
+  );
+  if (valor && !meses.includes(valor)) meses.push(valor);
+  meses.sort().reverse();
+  const itens: Record<string, string> = {
+    todas: "Todas as faturas",
+    ...Object.fromEntries(
+      meses.map((m) => [
+        m,
+        `Fatura ${formatarCompetencia(m)}${m === aberta ? " (aberta)" : ""}`,
+      ]),
+    ),
+  };
+  return (
+    <Select
+      items={itens}
+      value={valor || "todas"}
+      onValueChange={(v) => onChange(!v || v === "todas" ? "" : String(v))}
+    >
+      <SelectTrigger
+        size="sm"
+        aria-label="Fatura do cartão"
+        className={cn("gap-1.5", valor && "border-primary")}
+      >
+        <CreditCard className="size-4 text-muted-foreground" />
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="todas">Todas as faturas</SelectItem>
+        <SelectSeparator />
+        {meses.map((m) => (
+          <SelectItem key={m} value={m}>
+            {itens[m]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 export function LancamentosView({
   visao,
   varios = false,
@@ -229,9 +288,11 @@ export function LancamentosView({
   metas: Record<number, MetaDoPeriodo>;
 }) {
   const [editando, setEditando] = useState<LancamentoEmEdicao>();
-  const vazioPeriodo = `Nenhum lançamento com ${visao === "data" ? "data" : "competência"} ${
-    varios ? "nos meses selecionados" : "neste mês"
-  }.`;
+  const vazioPeriodo = filtros.fatura
+    ? "Nenhuma compra no app nesta fatura."
+    : `Nenhum lançamento com ${visao === "data" ? "data" : "competência"} ${
+        varios ? "nos meses selecionados" : "neste mês"
+      }.`;
   const [tipo, setTipo] = useState<FiltroTipo>(filtros.tipo);
   const [status, setStatus] = useState<FiltroStatus>(filtros.status);
   const [origem, setOrigem] = useState<FiltroOrigem>(filtros.origem);
@@ -239,6 +300,20 @@ export function LancamentosView({
     filtros.pagamento,
   );
   const [conta, setConta] = useState(filtros.conta);
+  // A fatura muda os lançamentos carregados: trocar recarrega a página.
+  const { fatura } = filtros;
+  const router = useRouter();
+  const [, startNavegar] = useTransition();
+  function irParaFatura(novaConta: string, novaFatura: string) {
+    const params = new URLSearchParams(window.location.search);
+    if (novaConta) params.set("conta", novaConta);
+    else params.delete("conta");
+    if (novaFatura) params.set("fatura", novaFatura);
+    else params.delete("fatura");
+    startNavegar(() =>
+      router.push(`/lancamentos?${params.toString().replaceAll("%2C", ",")}`),
+    );
+  }
   const [agrupar, setAgrupar] = useState<Agrupamento>(filtros.agrupar);
   const origemPorId = useMemo(
     () => new Map(origens.map((o) => [o.id, o])),
@@ -270,6 +345,7 @@ export function LancamentosView({
       origem,
       pagamento,
       conta,
+      fatura,
       agrupar,
       categoriaIds: categoriasFiltro,
       tags: tagsFiltro,
@@ -284,6 +360,7 @@ export function LancamentosView({
     origem,
     pagamento,
     conta,
+    fatura,
     agrupar,
     categoriasFiltro,
     tagsFiltro,
@@ -836,9 +913,24 @@ export function LancamentosView({
         {origens.length > 0 && (
           <FiltroConta
             valor={conta}
-            onChange={setConta}
+            onChange={(v) => {
+              // Na lista de uma fatura, outro cartão abre a mesma fatura dele;
+              // outra conta volta aos meses.
+              if (!fatura) return setConta(v);
+              irParaFatura(
+                v,
+                origemPorId.get(v)?.tipo === "cartao" ? fatura : "",
+              );
+            }}
             origens={origens}
             origemPorId={origemPorId}
+          />
+        )}
+        {origemPorId.get(conta)?.tipo === "cartao" && (
+          <FiltroFatura
+            valor={fatura}
+            onChange={(v) => irParaFatura(conta, v)}
+            aberta={origemPorId.get(conta)?.faturaAberta}
           />
         )}
         <Select

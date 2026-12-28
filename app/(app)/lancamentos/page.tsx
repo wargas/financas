@@ -5,7 +5,9 @@ import { ConciliarDespezzas } from "@/components/importacao/conciliar-despezzas"
 import { PageHeader } from "@/components/page-header";
 import { SeletorMeses } from "@/components/lancamentos/seletor-meses";
 import { VisaoNav } from "@/components/lancamentos/visao-nav";
+import { FaturaFiltrada } from "@/components/lancamentos/fatura-filtrada";
 import { listarCategorias } from "@/lib/categorias/queries";
+import { comprasNoApp } from "@/lib/faturas/compras";
 import { chaveMes, hojeISO, lerMeses } from "@/lib/datas";
 import {
   listarLancamentosDosMeses,
@@ -43,15 +45,20 @@ async function Conteudo({
   const meses = lerMeses(sp.meses, sp.mes);
   const chaves = meses.map(chaveMes);
   const visao: VisaoMes = sp.visao === "data" ? "data" : "competencia";
-  const [lancamentos, categorias, tags, duplicados, metas, origens] =
+  const filtros = lerFiltros(paraURLSearchParams(sp));
+  // Filtro por fatura do cartão: as compras dela, de qualquer mês, no lugar dos meses.
+  const { fatura, conta } = filtros;
+  const [daFatura, doMes, categorias, tags, duplicados, metas, origens] =
     await Promise.all([
-      listarLancamentosDosMeses(user.id, meses, visao),
+      fatura ? comprasNoApp(user.id, conta, fatura) : null,
+      fatura ? [] : listarLancamentosDosMeses(user.id, meses, visao),
       listarCategorias(user.id),
       listarTags(user.id),
-      listarPossiveisDuplicados(user.id, meses),
+      fatura ? [] : listarPossiveisDuplicados(user.id, meses),
       metasDosMeses(user.id, meses),
       listarOrigensDosLancamentos(user.id),
     ]);
+  const lancamentos = daFatura ?? doMes;
   // Novo lançamento: hoje se o mês atual estiver na seleção, senão o dia 1º do último mês exibido.
   const hoje = hojeISO();
   const dataPadrao = chaves.includes(hoje.slice(0, 7))
@@ -68,8 +75,19 @@ async function Conteudo({
       </PageHeader>
       <main className="flex flex-1 flex-col p-4 md:p-6">
         <DuplicadosAviso grupos={duplicados} />
+        {daFatura && (
+          <FaturaFiltrada
+            cartaoId={conta}
+            cartao={origens.find((o) => o.id === conta)?.nome ?? "Cartão"}
+            fatura={fatura}
+            compras={daFatura.length}
+            valor={daFatura
+              .filter((l) => !l.semEfeito)
+              .reduce((s, l) => s + l.naFatura.valor, 0)}
+          />
+        )}
         <LancamentosView
-          key={`${chaves.join(",")}|${visao}`}
+          key={`${chaves.join(",")}|${visao}|${fatura}`}
           visao={visao}
           varios={varios}
           lancamentos={lancamentos}
@@ -78,7 +96,7 @@ async function Conteudo({
           tagsExistentes={tags}
           origens={origens}
           dataPadrao={dataPadrao}
-          filtros={lerFiltros(paraURLSearchParams(sp))}
+          filtros={filtros}
         />
       </main>
     </>
