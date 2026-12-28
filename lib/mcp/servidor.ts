@@ -24,7 +24,7 @@ import {
 } from "@/lib/dashboard/queries";
 import { diaValido, hojeISO, lerMes, lerMeses } from "@/lib/datas";
 import { emprestimosDoUsuario } from "@/lib/emprestimos/queries";
-import { comprasNoApp } from "@/lib/faturas/compras";
+import { comprasNoApp, type CompraNaFatura } from "@/lib/faturas/compras";
 import { rotuloParcelas } from "@/lib/faturas/ciclo";
 import {
   alterarFaturasDasCompras,
@@ -49,6 +49,7 @@ import { comprasParceladasDoUsuario } from "@/lib/parceladas/queries";
 import { carregarPlano } from "@/lib/planejamento/queries";
 import { excluirMetas, salvarMetas } from "@/lib/planejamento/servico";
 import { relatorioMetas } from "@/lib/relatorio/queries";
+import type { LancamentoLinha } from "@/lib/lancamentos/tipos";
 import { ErroDeUsuario } from "@/lib/resultado";
 
 const INSTRUCOES = `Finanças pessoais do usuário (planejador anual com metas mensais de gasto por categoria).
@@ -106,6 +107,11 @@ async function gravar(fn: () => Promise<unknown>) {
 const json = (dados: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(dados) }],
 });
+/** Erro da ferramenta com a mensagem, para o modelo corrigir a chamada. */
+const erro = (mensagem: string) => ({
+  ...json({ erro: mensagem }),
+  isError: true,
+});
 const anoAtual = () => Number(hojeISO().slice(0, 4));
 const normalizar = (s: string) =>
   s
@@ -156,7 +162,7 @@ export function criarServidor(userId: string) {
     {
       title: "Lançamentos",
       description:
-        "Lançamentos (receitas e despesas) de um ou mais meses, com filtros opcionais. Cada um traz categoria, valor, se está pago, forma de pagamento, conta/cartão, parcela e tags.",
+        "Lançamentos (receitas e despesas) de um ou mais meses, com filtros opcionais. Cada um traz categoria, valor, se está pago, forma de pagamento, conta/cartão, parcela e tags. Com origemId (um cartão) e fatura, traz no lugar dos meses as compras dessa fatura do cartão, de qualquer mês (ex.: a parcela de uma compra 10x de fevereiro aparece na fatura de janeiro do ano seguinte), cada uma com naFatura (a parte do valor que cai nela e as parcelas), e somaNaFatura (sem as sem efeito).",
       inputSchema: z.object({
         meses: z
           .array(mes)
@@ -177,6 +183,18 @@ export function criarServidor(userId: string) {
           .describe("Trecho do nome da categoria"),
         tipo: z.enum(["receita", "despesa"]).optional(),
         pago: z.boolean().optional(),
+        origemId: z
+          .string()
+          .regex(/^[0-9a-f-]{36}$/i, "Id de conta ou cartão inválido")
+          .optional()
+          .describe(
+            "Só os da conta ou do cartão (ids em contas_e_cartoes ou no origemId dos lançamentos)",
+          ),
+        fatura: mes
+          .optional()
+          .describe(
+            "Mês de vencimento da fatura do cartão em origemId: lista as compras dessa fatura (ignora meses e visao)",
+          ),
         limite: z
           .number()
           .int()
@@ -187,15 +205,34 @@ export function criarServidor(userId: string) {
       }),
       annotations: somenteLeitura,
     },
-    async ({ meses, visao, busca, categoria, tipo, pago, limite = 300 }) => {
-      const [linhas, origens] = await Promise.all([
-        listarLancamentosDosMeses(
-          userId,
-          lerMeses(meses ?? []),
-          visao ?? "competencia",
-        ),
+    async ({
+      meses,
+      visao,
+      busca,
+      categoria,
+      tipo,
+      pago,
+      origemId,
+      fatura,
+      limite = 300,
+    }) => {
+      if (fatura && !origemId)
+        return erro("Para filtrar por fatura, informe o cartão em origemId");
+      const [daFatura, doMes, origens] = await Promise.all([
+        fatura ? comprasNoApp(userId, origemId!, fatura) : null,
+        fatura
+          ? []
+          : listarLancamentosDosMeses(
+              userId,
+              lerMeses(meses ?? []),
+              visao ?? "competencia",
+            ),
         listarOrigensDosLancamentos(userId),
       ]);
+      if (fatura && origens.find((o) => o.id === origemId)?.tipo === "conta")
+        return erro("A fatura é só de cartão; origemId é de uma conta");
+      const linhas: (LancamentoLinha & Partial<CompraNaFatura>)[] =
+        daFatura ?? doMes;
       const nomeOrigem = new Map(
         origens.map((o) => [o.id, `${o.nome} (${o.tipo})`]),
       );
@@ -207,11 +244,21 @@ export function criarServidor(userId: string) {
           (!termo || normalizar(l.descricao).includes(termo)) &&
           (!cat || normalizar(l.categoriaNome).includes(cat)) &&
           (!tipo || l.tipo === tipo) &&
-          (pago === undefined || l.pago === pago),
+          (pago === undefined || l.pago === pago) &&
+          (!origemId || l.origemId === origemId),
       );
       return json({
         total: filtradas.length,
         exibidos: Math.min(filtradas.length, limite),
+        ...(fatura && {
+          fatura,
+          somaNaFatura:
+            Math.round(
+              filtradas
+                .filter((l) => !l.semEfeito)
+                .reduce((s, l) => s + (l.naFatura?.valor ?? 0), 0) * 100,
+            ) / 100,
+        }),
         lancamentos: filtradas.slice(0, limite).map((l) => ({
           id: l.id,
           data: l.data,
@@ -226,6 +273,15 @@ export function criarServidor(userId: string) {
           forma: l.formaPagamento,
           origemId: l.origemId ?? undefined,
           faturas: l.faturas.length ? l.faturas : undefined,
+          naFatura: l.naFatura
+            ? {
+                valor: l.naFatura.valor,
+                parcelas: rotuloParcelas(
+                  l.naFatura.parcelas,
+                  l.naFatura.totalParcelas,
+                ),
+              }
+            : undefined,
           contaOuCartao: l.origemId
             ? (nomeOrigem.get(l.origemId) ?? null)
             : null,
