@@ -109,6 +109,64 @@ export function resumoDaFatura(compras: CompraNaFatura[]) {
   };
 }
 
+/** Parte da fatura que vem de compras feitas num mês. */
+export type OrigemNaFatura = {
+  /** YYYY-MM da data da compra; null = os meses mais antigos juntos. */
+  mes: string | null;
+  /** Em reais: o total e quanto dele é à vista e parcelado. */
+  valor: number;
+  aVista: number;
+  parcelado: number;
+  compras: number;
+};
+
+/**
+ * A fatura (sem as "sem efeito") dividida pelo mês da compra, do mais recente ao
+ * mais antigo. Passando de `maximo` meses, os mais antigos viram um grupo só.
+ */
+export function origemDaFatura(
+  compras: CompraNaFatura[],
+  maximo = 6,
+): OrigemNaFatura[] {
+  const porMes = new Map<
+    string,
+    { valor: number; parcelado: number; compras: number }
+  >();
+  for (const c of compras) {
+    if (c.semEfeito) continue;
+    const mes = c.data.slice(0, 7);
+    const m = porMes.get(mes) ?? { valor: 0, parcelado: 0, compras: 0 };
+    const v = Math.round(c.naFatura.valor * 100);
+    m.valor += v;
+    if (c.naFatura.totalParcelas > 1) m.parcelado += v;
+    m.compras += 1;
+    porMes.set(mes, m);
+  }
+  const meses = [...porMes.entries()].sort(([a], [b]) => b.localeCompare(a));
+  const grupos: [string | null, typeof meses][] =
+    meses.length > maximo
+      ? [
+          ...meses
+            .slice(0, maximo - 1)
+            .map((m): [string, typeof meses] => [m[0], [m]]),
+          [null, meses.slice(maximo - 1)],
+        ]
+      : meses.map((m) => [m[0], [m]]);
+  return grupos.map(([mes, itens]) => {
+    const soma = (k: "valor" | "parcelado" | "compras") =>
+      itens.reduce((s, [, m]) => s + m[k], 0);
+    const valor = soma("valor");
+    const parcelado = soma("parcelado");
+    return {
+      mes,
+      valor: valor / 100,
+      aVista: (valor - parcelado) / 100,
+      parcelado: parcelado / 100,
+      compras: soma("compras"),
+    };
+  });
+}
+
 /**
  * Soma no app de cada fatura dos meses (YYYY-MM), por "<cartão>:<mês>", sem os
  * "sem efeito". Faturas sem compras no app ficam de fora.

@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, List } from "lucide-react";
 import { ComprasNoApp } from "@/components/faturas/compras-no-app";
 import { ComprasNoDespezzas } from "@/components/faturas/compras-no-despezzas";
 import { ExportarFatura } from "@/components/faturas/exportar-fatura";
+import { OrigemPizza } from "@/components/faturas/origem-pizza";
 import { SeletorCartao } from "@/components/faturas/seletor-cartao";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,12 @@ import { listarCategorias } from "@/lib/categorias/queries";
 import { formatarCompetencia, hojeISO, mesValido } from "@/lib/datas";
 import { somarMesesFatura } from "@/lib/faturas/ciclo";
 import { faturasNoCaixa } from "@/lib/faturas/caixa";
-import { comprasNoApp, resumoDaFatura } from "@/lib/faturas/compras";
+import {
+  comprasNoApp,
+  origemDaFatura,
+  resumoDaFatura,
+  type OrigemNaFatura,
+} from "@/lib/faturas/compras";
 import {
   cartoesDoDespezzas,
   faturaGuardada,
@@ -131,6 +137,7 @@ async function Conteudo({
           noApp={noApp}
           compras={compras.length}
           divisao={resumo}
+          origens={origemDaFatura(compras)}
           cartao={cartao}
           lancar={
             noApp > 0 ? (
@@ -168,6 +175,7 @@ function Resumo({
   noApp,
   compras,
   divisao,
+  origens,
   cartao,
   lancar,
 }: {
@@ -176,6 +184,8 @@ function Resumo({
   compras: number;
   /** Quanto da soma no app vem de compras à vista e de parceladas. */
   divisao: ReturnType<typeof resumoDaFatura>;
+  /** A fatura pelo mês em que as compras foram feitas. */
+  origens: OrigemNaFatura[];
   /** Botão de lançar no fluxo de caixa o valor apurado no app. */
   lancar: React.ReactNode;
   cartao: {
@@ -197,6 +207,8 @@ function Resumo({
     valor: React.ReactNode;
     dica: React.ReactNode;
     acao?: React.ReactNode;
+    /** Ocupa duas colunas no desktop. */
+    largo?: boolean;
   }[] = [
     {
       rotulo: "No app",
@@ -240,8 +252,21 @@ function Resumo({
     },
     {
       rotulo: "À vista × parceladas",
-      valor: <DivisaoFatura {...divisao} />,
+      valor: (
+        <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
+          <DivisaoFatura {...divisao} />
+          {origens.length > 0 && (
+            <div className="flex flex-col gap-1.5 text-sm font-normal max-sm:border-t max-sm:pt-3 sm:border-l sm:pl-5">
+              <span className="text-xs text-muted-foreground">
+                Por mês da compra
+              </span>
+              <OrigemPizza origens={origens} />
+            </div>
+          )}
+        </div>
+      ),
       dica: null,
+      largo: true,
     },
     {
       rotulo: "Fechamento / vencimento",
@@ -252,9 +277,12 @@ function Resumo({
     },
   ];
   return (
-    <dl className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4">
+    <dl className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-5">
       {itens.map((i) => (
-        <div key={i.rotulo} className="rounded-xl border p-3">
+        <div
+          key={i.rotulo}
+          className={cn("rounded-xl border p-3", i.largo && "col-span-2")}
+        >
           <dt className="text-xs text-muted-foreground">{i.rotulo}</dt>
           <dd className="text-base font-semibold tabular-nums md:text-lg">
             {i.valor}
