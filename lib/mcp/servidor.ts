@@ -437,7 +437,7 @@ export function criarServidor(userId: string) {
     {
       title: "Alertas pelo WhatsApp",
       description:
-        "Situação dos alertas pelo WhatsApp (só leitura, não manda nada): se o WhatsApp está configurado e quais avisos estão ligados (novas transações, metas estouradas, fatura para pagar, saldo projetado baixo), as regras de cada um, o que dispararia hoje com a data em que já foi avisado (avisadaEm/avisadoEm; null se ainda não saiu) e os avisos enviados nos últimos dias (padrão 60). Na chave de fatura, cartaoId:mes; de saldo, baixo|negativo:mês do menor saldo; de meta, categoria:mês.",
+        "Situação dos alertas pelo WhatsApp (só leitura, não manda nada): se o WhatsApp está configurado e quais avisos estão ligados (novas transações, metas estouradas, fatura para pagar, saldo projetado baixo, assinatura cobrada com outro valor), as regras de cada um, o que dispararia hoje com a data em que já foi avisado (avisadaEm/avisadoEm; null se ainda não saiu) e os avisos enviados nos últimos dias (padrão 60). Na chave de fatura, cartaoId:mes; de saldo, baixo|negativo:mês do menor saldo; de meta, categoria:mês; de assinatura, assinaturaId:mês do vencimento:valor cobrado em centavos.",
       inputSchema: z.object({
         dias: z
           .number()
@@ -578,7 +578,8 @@ export function criarServidor(userId: string) {
     "assinaturas",
     {
       title: "Assinaturas",
-      description: "Assinaturas e serviços recorrentes.",
+      description:
+        "Assinaturas e serviços recorrentes: valor mensal, dia do vencimento, cartão da cobrança e nomeNaFatura (trecho do título da cobrança no cartão, se informado).",
       annotations: somenteLeitura,
     },
     async () => json(await assinaturasDoUsuario(userId)),

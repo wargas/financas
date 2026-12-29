@@ -25,6 +25,10 @@ de `ESPELHO_VALIDADE_HORAS` sem sincronizar.
     pagamento marcado como pago no caixa;
   - projeção do saldo dos próximos 3 meses abaixo de R$ 1.000 ou negativa (uma
     vez por mês do menor saldo e por nível);
+  - assinatura cobrada com valor diferente do cadastrado (1% ou mais), no
+    último vencimento; a cobrança é reconhecida pelo "nome na fatura" da
+    assinatura, pelo título aprendido no histórico do espelho ou por palavra em
+    comum com o nome;
   - metas estouradas do mês atual e do anterior (uma vez por categoria e mês,
     guardado em `alerta_meta`; o app também avisa ao gravar um lançamento).
 - No app, "Sincronizar agora" (em Contas e nos painéis de conciliação) faz uma

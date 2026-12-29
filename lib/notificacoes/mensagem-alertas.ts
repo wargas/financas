@@ -1,4 +1,5 @@
-// Textos dos alertas de fatura vencendo e de saldo baixo (sem banco, para testar).
+// Textos dos alertas de fatura vencendo, saldo baixo e assinatura com outro valor
+// (sem banco, para testar).
 
 import { diasEntre } from "@/lib/assinaturas/calculo";
 import { formatarCompetencia, formatarData } from "@/lib/datas";
@@ -56,6 +57,38 @@ export function mensagemSaldoBaixo(s: SaldoBaixo) {
     titulo,
     `O caixa deve chegar a ${formatarBRL(s.saldo)} em ${formatarData(s.data)}${s.saldo >= 0 ? `, abaixo de ${formatarBRL(s.limite)}` : ""}.`,
     s.link,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export type AssinaturaOutroValor = {
+  descricao: string;
+  /** Em reais. */
+  cadastrado: number;
+  cobrado: number;
+  data: string; // dia da cobrança
+  cartao: string | null;
+};
+
+export function mensagemAssinaturasOutroValor(
+  assinaturas: AssinaturaOutroValor[],
+  link: string | null,
+) {
+  const titulo =
+    assinaturas.length === 1
+      ? "*Assinatura com outro valor*"
+      : `*${assinaturas.length} assinaturas com outro valor*`;
+  const linhas = assinaturas.map((a) => {
+    const dif = a.cobrado - a.cadastrado;
+    const pct = Math.round((dif / a.cadastrado) * 100);
+    return `• *${a.descricao}*: cobrada ${formatarBRL(a.cobrado)} em ${formatarData(a.data)}${a.cartao ? ` no ${a.cartao}` : ""}; cadastrada ${formatarBRL(a.cadastrado)} (${dif > 0 ? "+" : "−"}${formatarBRL(Math.abs(dif))}, ${pct > 0 ? "+" : "−"}${Math.abs(pct)}%)`;
+  });
+  return [
+    titulo,
+    ...linhas,
+    "Se o preço mudou, atualize o valor em Assinaturas para a projeção ficar certa.",
+    link,
   ]
     .filter(Boolean)
     .join("\n");

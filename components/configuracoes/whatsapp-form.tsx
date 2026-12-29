@@ -41,6 +41,9 @@ export function WhatsappForm({ config }: { config: ConfigWhatsapp | null }) {
     config?.faturasVencendo ?? true,
   );
   const [saldoBaixo, setSaldoBaixo] = useState(config?.saldoBaixo ?? true);
+  const [assinaturaMudou, setAssinaturaMudou] = useState(
+    config?.assinaturaMudou ?? true,
+  );
   const [salvando, startSalvar] = useTransition();
   const [testando, startTestar] = useTransition();
   const [removendo, startRemover] = useTransition();
@@ -55,6 +58,7 @@ export function WhatsappForm({ config }: { config: ConfigWhatsapp | null }) {
         metasEstouradas,
         faturasVencendo,
         saldoBaixo,
+        assinaturaMudou,
       });
       if (!r.ok) return void toast.error(r.erro);
       toast.success("Notificações do WhatsApp salvas");
@@ -170,6 +174,13 @@ export function WhatsappForm({ config }: { config: ConfigWhatsapp | null }) {
           <Label className="flex items-center gap-3 font-normal">
             <Switch checked={saldoBaixo} onCheckedChange={setSaldoBaixo} />
             Avisar quando a projeção do saldo ficar baixa ou negativa
+          </Label>
+          <Label className="flex items-center gap-3 font-normal">
+            <Switch
+              checked={assinaturaMudou}
+              onCheckedChange={setAssinaturaMudou}
+            />
+            Avisar quando uma assinatura for cobrada com outro valor
           </Label>
         </form>
       </CardContent>

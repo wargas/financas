@@ -62,9 +62,9 @@ async function rodada() {
     // Alertas que dependem da data (fatura vencendo, saldo baixo), com os dados recém-copiados.
     try {
       const a = await verificarAlertas(userId);
-      if (a.faturas || a.saldo || a.metas)
+      if (a.faturas || a.saldo || a.metas || a.assinaturas)
         log(
-          `usuário ${userId.slice(0, 8)}: alertas enviados (${a.faturas} fatura(s), ${a.saldo} de saldo, ${a.metas} meta(s))`,
+          `usuário ${userId.slice(0, 8)}: alertas enviados (${a.faturas} fatura(s), ${a.saldo} de saldo, ${a.metas} meta(s), ${a.assinaturas} assinatura(s))`,
         );
     } catch (e) {
       log(

@@ -22,6 +22,7 @@ export async function assinaturasDoUsuario(
       a.cartaoId && a.cartaoNome
         ? { id: a.cartaoId, nome: a.cartaoNome }
         : null,
+    nomeNaFatura: a.nomeNaFatura,
   }));
 }
 

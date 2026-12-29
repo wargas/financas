@@ -1,0 +1,121 @@
+// Acha a cobrança de uma assinatura nas transações do Despezzas (sem banco, para
+// testar). O nome na fatura raramente bate com o nome que o usuário deu, então a
+// cobrança é reconhecida por:
+// - o "nome na fatura" informado na assinatura (o título contém o texto); ou
+// - o título aprendido no histórico: o mais frequente entre as cobranças do mesmo
+//   cartão, perto do dia do vencimento e com exatamente o valor cadastrado; ou
+// - uma palavra (4+ letras) em comum entre o título e o nome da assinatura.
+
+import { normalizarTexto } from "@/lib/regras/aplicar";
+import { diasEntre, vencimentoNoMes } from "./calculo";
+
+/** Dias antes e depois do vencimento em que a cobrança é procurada. */
+export const JANELA_DIAS = 5;
+/** Diferença mínima (fração do valor) para contar como valor diferente. */
+export const DIFERENCA_MINIMA = 0.01;
+
+export type AssinaturaCobrada = {
+  descricao: string;
+  valorCentavos: number;
+  diaVencimento: number;
+  cartaoId: string | null;
+  nomeNaFatura: string | null;
+};
+
+export type Cobranca = {
+  data: string; // YYYY-MM-DD
+  titulo: string;
+  valorCentavos: number;
+  cartaoId: string | null;
+};
+
+const palavras = (s: string) =>
+  normalizarTexto(s)
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter((p) => p.length >= 4);
+
+/** Distância em dias entre o dia do mês de uma data e o dia do vencimento. */
+const distanciaDoDia = (data: string, dia: number) => {
+  const d = Math.abs(Number(data.slice(8)) - dia);
+  return Math.min(d, 31 - d);
+};
+
+/** Título mais frequente nas cobranças com o valor exato perto do vencimento. */
+export function tituloAprendido(
+  a: AssinaturaCobrada,
+  cobrancas: Cobranca[],
+): string | null {
+  const contagem = new Map<string, number>();
+  for (const c of cobrancas)
+    if (
+      c.valorCentavos === a.valorCentavos &&
+      (!a.cartaoId || c.cartaoId === a.cartaoId) &&
+      distanciaDoDia(c.data, a.diaVencimento) <= 3
+    ) {
+      const t = normalizarTexto(c.titulo);
+      contagem.set(t, (contagem.get(t) ?? 0) + 1);
+    }
+  let melhor: string | null = null;
+  let vezes = 0;
+  for (const [t, n] of contagem) if (n > vezes) [melhor, vezes] = [t, n];
+  return melhor;
+}
+
+/** O último vencimento cuja janela de cobrança já começou. */
+export function vencimentoAtual(dia: number, hoje: string) {
+  const [ano, mes] = hoje.split("-").map(Number);
+  const deste = vencimentoNoMes(dia, ano, mes);
+  if (diasEntre(hoje, deste) <= JANELA_DIAS) return deste;
+  return mes === 1
+    ? vencimentoNoMes(dia, ano - 1, 12)
+    : vencimentoNoMes(dia, ano, mes - 1);
+}
+
+/**
+ * A cobrança do vencimento atual: com o valor cadastrado, se houver; senão a mais
+ * perto do vencimento, entre metade e o dobro do valor (fora disso é outra compra
+ * no mesmo lugar). null se ainda não veio ou não foi reconhecida.
+ */
+export function cobrancaDoVencimento(
+  a: AssinaturaCobrada,
+  cobrancas: Cobranca[],
+  hoje: string,
+): (Cobranca & { vencimento: string }) | null {
+  const vencimento = vencimentoAtual(a.diaVencimento, hoje);
+  const doCartao = cobrancas.filter(
+    (c) => !a.cartaoId || c.cartaoId === a.cartaoId,
+  );
+  const nome = a.nomeNaFatura ? normalizarTexto(a.nomeNaFatura) : null;
+  const aprendido = nome ? null : tituloAprendido(a, doCartao);
+  const daAssinatura = new Set(palavras(a.descricao));
+  const reconhece = (c: Cobranca) => {
+    const t = normalizarTexto(c.titulo);
+    if (nome) return t.includes(nome);
+    return (
+      t === aprendido || palavras(c.titulo).some((p) => daAssinatura.has(p))
+    );
+  };
+  const candidatas = doCartao.filter(
+    (c) =>
+      Math.abs(diasEntre(vencimento, c.data)) <= JANELA_DIAS &&
+      c.valorCentavos >= a.valorCentavos / 2 &&
+      c.valorCentavos <= a.valorCentavos * 2 &&
+      reconhece(c),
+  );
+  if (!candidatas.length) return null;
+  const escolhida =
+    candidatas.find((c) => c.valorCentavos === a.valorCentavos) ??
+    [...candidatas].sort(
+      (x, y) =>
+        Math.abs(diasEntre(vencimento, x.data)) -
+          Math.abs(diasEntre(vencimento, y.data)) ||
+        Math.abs(x.valorCentavos - a.valorCentavos) -
+          Math.abs(y.valorCentavos - a.valorCentavos),
+    )[0];
+  return { ...escolhida, vencimento };
+}
+
+/** Se a cobrança difere do valor cadastrado o bastante para avisar. */
+export const valorMudou = (cadastrado: number, cobrado: number) =>
+  Math.abs(cobrado - cadastrado) >= Math.max(1, cadastrado * DIFERENCA_MINIMA);

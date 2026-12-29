@@ -10,12 +10,18 @@ export type Assinatura = {
   diaVencimento: number;
   /** Cartão de crédito do Despezzas em que é cobrada, se houver. */
   cartao: { id: string; nome: string } | null;
+  /** Como a cobrança aparece na fatura (trecho do título), se informado. */
+  nomeNaFatura: string | null;
 };
 
 /** Cartão do Despezzas que pode ser escolhido. */
 export type OpcaoCartao = { id: string; nome: string; banco: string | null };
 
-export type AssinaturaEntrada = Omit<Assinatura, "id" | "cartao"> & {
+export type AssinaturaEntrada = Omit<
+  Assinatura,
+  "id" | "cartao" | "nomeNaFatura"
+> & {
+  nomeNaFatura?: string | null;
   id?: number;
   /** Id do cartão no Despezzas; null = sem cartão. */
   cartaoId: string | null;

@@ -78,6 +78,7 @@ function Formulario({
   const [valor, setValor] = useState<number | null>(a?.valor ?? null);
   const [diaTexto, setDiaTexto] = useState(a ? String(a.diaVencimento) : "");
   const [cartaoId, setCartaoId] = useState(a?.cartao?.id ?? SEM_CARTAO);
+  const [nomeNaFatura, setNomeNaFatura] = useState(a?.nomeNaFatura ?? "");
   // O cartão salvo pode não estar mais na lista do Despezzas: continua como opção.
   const opcoesCartao: OpcaoCartao[] =
     a?.cartao && !cartoes.some((c) => c.id === a.cartao!.id)
@@ -110,6 +111,7 @@ function Formulario({
         valor,
         diaVencimento: dia,
         cartaoId: cartaoId === SEM_CARTAO ? null : cartaoId,
+        nomeNaFatura,
       });
       if (!r.ok) return void toast.error(r.erro);
       toast.success(a ? "Assinatura atualizada" : "Assinatura cadastrada");
@@ -202,6 +204,20 @@ function Formulario({
             </p>
           </div>
         )}
+        <div className="grid gap-2">
+          <Label htmlFor="ass-nome-fatura">Nome na fatura</Label>
+          <Input
+            id="ass-nome-fatura"
+            value={nomeNaFatura}
+            onChange={(ev) => setNomeNaFatura(ev.target.value)}
+            placeholder="Ex.: PG*SERVICO"
+            maxLength={120}
+          />
+          <p className="text-xs text-muted-foreground">
+            Opcional. Trecho do título da cobrança no cartão, para avisar quando
+            ela vier com outro valor. Sem ele, o app reconhece pelo histórico.
+          </p>
+        </div>
       </div>
       <SheetFooter>
         <Button type="submit" disabled={pendente}>

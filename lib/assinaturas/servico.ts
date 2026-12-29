@@ -23,6 +23,12 @@ const assinaturaSchema = z.object({
     .min(1, "O dia do vencimento vai de 1 a 31")
     .max(31, "O dia do vencimento vai de 1 a 31"),
   cartaoId: z.string().trim().min(1).max(64).nullable().default(null),
+  nomeNaFatura: z
+    .string()
+    .trim()
+    .max(120, "Nome na fatura: até 120 caracteres")
+    .nullish()
+    .transform((v) => v || null),
 });
 
 /**
@@ -54,6 +60,7 @@ export async function salvarAssinatura(
     descricao: d.descricao,
     valorCentavos: Math.round(d.valor * 100),
     diaVencimento: d.diaVencimento,
+    nomeNaFatura: d.nomeNaFatura,
   };
   if (input.id) {
     // affectedRows do MySQL não conta linhas sem mudança: confere o dono antes.

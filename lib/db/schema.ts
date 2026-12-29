@@ -548,6 +548,8 @@ export const notificacaoWhatsapp = mysqlTable("notificacao_whatsapp", {
   faturasVencendo: boolean("faturas_vencendo").notNull().default(true),
   /** Avisar quando a projeção do saldo ficar abaixo do limite ou negativa. */
   saldoBaixo: boolean("saldo_baixo").notNull().default(true),
+  /** Avisar quando a cobrança de uma assinatura vier com outro valor. */
+  assinaturaMudou: boolean("assinatura_mudou").notNull().default(true),
   atualizadoEm: timestamp("atualizado_em", { fsp: 3 }).notNull().defaultNow(),
 });
 
@@ -797,6 +799,9 @@ export const assinatura = mysqlTable(
     // guardado para aparecer mesmo sem consultar o Despezzas.
     cartaoId: varchar("cartao_id", { length: 64 }),
     cartaoNome: varchar("cartao_nome", { length: 120 }),
+    // Como a cobrança aparece na fatura (trecho do título), para reconhecê-la
+    // quando o nome é outro; sem ele, o título é aprendido pelo histórico.
+    nomeNaFatura: varchar("nome_na_fatura", { length: 120 }),
     createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
   },
   (t) => [index("assinatura_user_idx").on(t.userId)],

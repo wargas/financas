@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  mensagemAssinaturasOutroValor,
   mensagemFaturasVencendo,
   mensagemSaldoBaixo,
 } from "./mensagem-alertas";
@@ -68,5 +69,39 @@ test("saldo: baixo cita o limite; negativo não", () => {
     ).startsWith(
       "*Saldo projetado negativo*\nO caixa deve chegar a -R$ 20,00 em 14/02/2027.\nx",
     ),
+  );
+});
+
+test("assinaturas com outro valor: diferença e porcentagem", () => {
+  const m = limpar(
+    mensagemAssinaturasOutroValor(
+      [
+        {
+          descricao: "Streaming",
+          cadastrado: 44.9,
+          cobrado: 59.9,
+          data: "2026-12-24",
+          cartao: "Nubank",
+        },
+        {
+          descricao: "Nuvem",
+          cadastrado: 10,
+          cobrado: 9,
+          data: "2026-12-11",
+          cartao: null,
+        },
+      ],
+      "https://app/assinaturas",
+    ),
+  );
+  assert.equal(
+    m,
+    [
+      "*2 assinaturas com outro valor*",
+      "• *Streaming*: cobrada R$ 59,90 em 24/12/2026 no Nubank; cadastrada R$ 44,90 (+R$ 15,00, +33%)",
+      "• *Nuvem*: cobrada R$ 9,00 em 11/12/2026; cadastrada R$ 10,00 (−R$ 1,00, −10%)",
+      "Se o preço mudou, atualize o valor em Assinaturas para a projeção ficar certa.",
+      "https://app/assinaturas",
+    ].join("\n"),
   );
 });

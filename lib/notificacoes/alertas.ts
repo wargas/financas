@@ -2,15 +2,28 @@ import "server-only";
 
 import { and, eq, gte, lte } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { alertaEnviado, caixaMovimento } from "@/lib/db/schema";
+import {
+  alertaEnviado,
+  assinatura,
+  caixaMovimento,
+  despezzasEspelhoTransacao,
+} from "@/lib/db/schema";
+import {
+  cobrancaDoVencimento,
+  valorMudou,
+  type Cobranca,
+} from "@/lib/assinaturas/cobranca";
+import type { DespezzasTransacao } from "@/lib/despezzas";
 import { LIMITE_ALERTA_CAIXA } from "@/lib/caixa/tipos";
 import { hojeISO, somarDiasISO } from "@/lib/datas";
 import { falaDaFatura, origemFatura } from "@/lib/faturas/caixa";
 import { faturasRecentes } from "@/lib/faturas/despezzas";
 import { projecaoDeSaldo } from "@/lib/projecao/queries";
 import {
+  mensagemAssinaturasOutroValor,
   mensagemFaturasVencendo,
   mensagemSaldoBaixo,
+  type AssinaturaOutroValor,
   type FaturaVencendo,
 } from "./mensagem-alertas";
 import { linkDoApp } from "./link";
@@ -18,8 +31,8 @@ import { avisarMetasEstouradas } from "./metas";
 import { configuracaoWhatsapp, enviarTexto } from "./whatsapp";
 
 // Alertas pelo WhatsApp que dependem da data, não de uma ação do usuário: fatura
-// perto do vencimento (ou vencida) sem pagar, saldo projetado baixo e metas
-// estouradas. Rodam no
+// perto do vencimento (ou vencida) sem pagar, saldo projetado baixo, assinatura
+// cobrada com outro valor e metas estouradas. Rodam no
 // worker do espelho a cada rodada; cada alerta sai uma vez (tabela alerta_enviado).
 
 /** Avisa de faturas que vencem daqui a até tantos dias… */
@@ -99,6 +112,73 @@ export async function faturasParaPagar(
   );
 }
 
+/** Histórico olhado para aprender o título da cobrança de cada assinatura. */
+const DIAS_HISTORICO_ASSINATURA = 400;
+
+/**
+ * Assinaturas cuja cobrança do vencimento atual (no espelho do Despezzas) veio
+ * com valor diferente do cadastrado.
+ */
+export async function assinaturasComOutroValor(
+  userId: string,
+  hoje = hojeISO(),
+): Promise<(AssinaturaOutroValor & { assinaturaId: number; mes: string })[]> {
+  const assinaturas = await db
+    .select()
+    .from(assinatura)
+    .where(eq(assinatura.userId, userId));
+  if (!assinaturas.length) return [];
+  const t = despezzasEspelhoTransacao;
+  const linhas = await db
+    .select({
+      data: t.data,
+      titulo: t.titulo,
+      cartaoId: t.cartaoId,
+      dados: t.dados,
+    })
+    .from(t)
+    .where(
+      and(
+        eq(t.userId, userId),
+        gte(t.data, somarDiasISO(hoje, -DIAS_HISTORICO_ASSINATURA)),
+        lte(t.data, hoje),
+      ),
+    );
+  const cobrancas: Cobranca[] = linhas.flatMap((l) => {
+    const d = l.dados as DespezzasTransacao;
+    return d.is_expense &&
+      !d.is_bill_payment &&
+      !d.is_previous_balance &&
+      !d.is_hidden_duplicate &&
+      d.type !== "TRANSFER"
+      ? [
+          {
+            data: l.data,
+            titulo: l.titulo,
+            valorCentavos: d.amount,
+            cartaoId: l.cartaoId,
+          },
+        ]
+      : [];
+  });
+  return assinaturas.flatMap((a) => {
+    const c = cobrancaDoVencimento(a, cobrancas, hoje);
+    return c && valorMudou(a.valorCentavos, c.valorCentavos)
+      ? [
+          {
+            assinaturaId: a.id,
+            mes: c.vencimento.slice(0, 7),
+            descricao: a.descricao,
+            cadastrado: a.valorCentavos / 100,
+            cobrado: c.valorCentavos / 100,
+            data: c.data,
+            cartao: a.cartaoNome,
+          },
+        ]
+      : [];
+  });
+}
+
 /** Reserva o alerta (tipo + chave); false se já foi mandado. */
 async function reservar(userId: string, tipo: string, chave: string) {
   const [r] = await db
@@ -146,7 +226,7 @@ export async function verificarAlertas(
   userId: string,
   { hora = horaEmSaoPaulo() }: { hora?: number } = {},
 ) {
-  const enviados = { faturas: 0, saldo: 0, metas: 0 };
+  const enviados = { faturas: 0, saldo: 0, metas: 0, assinaturas: 0 };
   if (hora < HORARIO.de || hora >= HORARIO.ate) return enviados;
   const config = await configuracaoWhatsapp(userId);
   if (!config) return enviados;
@@ -191,6 +271,25 @@ export async function verificarAlertas(
       }
     }
   }
+  if (config.assinaturaMudou) {
+    // Uma vez por assinatura, mês do vencimento e valor cobrado.
+    const chave = (a: { assinaturaId: number; mes: string; cobrado: number }) =>
+      `${a.assinaturaId}:${a.mes}:${Math.round(a.cobrado * 100)}`;
+    const novas = [];
+    for (const a of await assinaturasComOutroValor(userId, hoje))
+      if (await reservar(userId, "assinatura", chave(a))) novas.push(a);
+    if (novas.length) {
+      await mandar(
+        config,
+        userId,
+        "assinatura",
+        novas.map(chave),
+        mensagemAssinaturasOutroValor(novas, linkDoApp("/assinaturas")),
+      );
+      enviados.assinaturas = novas.length;
+    }
+  }
+
   // Metas estouradas também são verificadas ao gravar um lançamento no app; aqui
   // pegam o que mudou por outros caminhos (importação, espelho, MCP fora de hora).
   if (config.metasEstouradas)

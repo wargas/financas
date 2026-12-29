@@ -16,6 +16,7 @@ export type ConfigWhatsapp = {
   metasEstouradas: boolean;
   faturasVencendo: boolean;
   saldoBaixo: boolean;
+  assinaturaMudou: boolean;
   atualizadoEm: string;
 };
 
@@ -30,6 +31,7 @@ export async function configWhatsapp(
       metasEstouradas: notificacaoWhatsapp.metasEstouradas,
       faturasVencendo: notificacaoWhatsapp.faturasVencendo,
       saldoBaixo: notificacaoWhatsapp.saldoBaixo,
+      assinaturaMudou: notificacaoWhatsapp.assinaturaMudou,
       atualizadoEm: notificacaoWhatsapp.atualizadoEm,
     })
     .from(notificacaoWhatsapp)
@@ -59,6 +61,7 @@ const entrada = z.object({
   metasEstouradas: z.boolean().default(true),
   faturasVencendo: z.boolean().default(true),
   saldoBaixo: z.boolean().default(true),
+  assinaturaMudou: z.boolean().default(true),
 });
 
 export async function salvarConfigWhatsapp(
@@ -72,6 +75,7 @@ export async function salvarConfigWhatsapp(
     metasEstouradas: avisos.metasEstouradas,
     faturasVencendo: avisos.faturasVencendo,
     saldoBaixo: avisos.saldoBaixo,
+    assinaturaMudou: avisos.assinaturaMudou,
   };
   const atualizadoEm = new Date();
   if (token) {
@@ -110,6 +114,6 @@ export async function testarWhatsapp(userId: string) {
   await enviarTexto(
     config.token,
     config.telefone,
-    "*Finanças*: notificações pelo WhatsApp funcionando. Você vai receber os avisos ligados em Configurações (transações novas no Despezzas, metas estouradas, faturas para pagar e saldo baixo).",
+    "*Finanças*: notificações pelo WhatsApp funcionando. Você vai receber os avisos ligados em Configurações (transações novas no Despezzas, metas estouradas, faturas para pagar, saldo baixo e assinatura com outro valor).",
   );
 }
