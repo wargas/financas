@@ -18,6 +18,10 @@ import {
 import { MENSAGEM_SEM_CREDENCIAIS } from "@/lib/despezzas";
 import { AvisoSemCredenciais } from "@/components/aviso-sem-credenciais";
 import { formatarBRL } from "@/lib/format";
+import {
+  faturasProjetadas,
+  type FaturaProjetadaNoFechamento,
+} from "@/lib/faturas/projecao";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -54,12 +58,13 @@ type FaturaDoMes = { mes: string; fatura: Fatura };
 /** Faturas recentes (do que está guardado) e o instante da consulta, base do "há quanto tempo". */
 async function consultar(userId: string) {
   const dados = await faturasRecentes(userId);
-  return { dados, agora: Date.now() };
+  const projecoes = await faturasProjetadas(userId, dados);
+  return { dados, projecoes, agora: Date.now() };
 }
 
 async function Conteudo() {
   const user = await requireUser();
-  const { dados, agora } = await consultar(user.id);
+  const { dados, projecoes, agora } = await consultar(user.id);
 
   return (
     <>
@@ -89,13 +94,21 @@ async function Conteudo() {
             consultar de novo.
           </p>
         )}
-        {dados.cartoes.length > 0 && <Cartoes dados={dados} />}
+        {dados.cartoes.length > 0 && (
+          <Cartoes dados={dados} projecoes={projecoes} />
+        )}
       </main>
     </>
   );
 }
 
-function Cartoes({ dados }: { dados: FaturasDoAno }) {
+function Cartoes({
+  dados,
+  projecoes,
+}: {
+  dados: FaturasDoAno;
+  projecoes: Record<string, FaturaProjetadaNoFechamento>;
+}) {
   const { cartoes, meses } = dados;
   // Por cartão: a fatura aberta (a primeira "aberta" nos meses recentes) e as
   // fechadas ou atrasadas que ainda têm saldo.
@@ -169,7 +182,11 @@ function Cartoes({ dados }: { dados: FaturasDoAno }) {
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {cartoes.map((c) => (
           <li key={c.id}>
-            <CardCartao cartao={c} {...porCartao.get(c.id)!} />
+            <CardCartao
+              cartao={c}
+              {...porCartao.get(c.id)!}
+              projecao={projecoes[c.id] ?? null}
+            />
           </li>
         ))}
       </ul>
@@ -185,10 +202,12 @@ function CardCartao({
   cartao: c,
   aberta,
   fechadas,
+  projecao,
 }: {
   cartao: CartaoFatura;
   aberta: FaturaDoMes | null;
   fechadas: FaturaDoMes[];
+  projecao: FaturaProjetadaNoFechamento | null;
 }) {
   return (
     <Card className="h-full gap-4 p-4">
@@ -231,6 +250,7 @@ function CardCartao({
             </dd>
           )}
         </div>
+        {projecao && <ProjecaoNoFechamento p={projecao} />}
         {fechadas.map((f) => (
           <div key={f.mes}>
             <dt className="text-xs text-muted-foreground">
@@ -268,6 +288,36 @@ function CardCartao({
         )}
       </div>
     </Card>
+  );
+}
+
+/**
+ * Quanto a fatura aberta deve fechar: o que já está nela, mais as assinaturas a
+ * cobrar e a média das compras à vista nos dias que faltam.
+ */
+function ProjecaoNoFechamento({ p }: { p: FaturaProjetadaNoFechamento }) {
+  // A conta inteira à vista: o que já está na fatura (e de onde) mais o estimado.
+  const partes = [
+    `${formatarBRL(p.atual)} ${p.fonte === "banco" ? "no banco" : "no app"}`,
+    p.aVistaEstimado > 0 && `${formatarBRL(p.aVistaEstimado)} à vista`,
+    p.assinaturas > 0 && `${formatarBRL(p.assinaturas)} assinaturas`,
+  ].filter(Boolean);
+  const detalhe = [
+    `Já na fatura: ${formatarBRL(p.atual)} (${p.fonte === "banco" ? "valor do banco" : "soma no app"})`,
+    p.assinaturas > 0 &&
+      `Assinaturas até o fechamento: ${formatarBRL(p.assinaturas)}`,
+    `Compras à vista: média de ${formatarBRL(p.mediaAVista)} por fatura, ${p.diasRestantes} de ${p.diasCiclo} dias do ciclo pela frente = ${formatarBRL(p.aVistaEstimado)}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return (
+    <div title={detalhe}>
+      <dt className="text-xs text-muted-foreground">Projeção no fechamento</dt>
+      <dd className="text-base font-semibold tabular-nums">
+        {formatarBRL(p.projetada)}
+      </dd>
+      <dd className="text-xs text-muted-foreground">{partes.join(" + ")}</dd>
+    </div>
   );
 }
 
