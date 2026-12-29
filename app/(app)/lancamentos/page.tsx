@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { DuplicadosAviso } from "@/components/lancamentos/duplicados-aviso";
 import { LancamentosView } from "@/components/lancamentos/lancamentos-view";
 import { ConciliarDespezzas } from "@/components/importacao/conciliar-despezzas";
+import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
 import { SeletorMeses } from "@/components/lancamentos/seletor-meses";
 import { VisaoNav } from "@/components/lancamentos/visao-nav";
@@ -28,7 +29,11 @@ export default function LancamentosPage({
       fallback={
         <>
           <PageHeader titulo="Lançamentos" />
-          <p className="p-6 text-muted-foreground">Carregando…</p>
+          <EsqueletoPagina
+            cards={4}
+            linhas={12}
+            rotulo="Carregando os lançamentos"
+          />
         </>
       }
     >

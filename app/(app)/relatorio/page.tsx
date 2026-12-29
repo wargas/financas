@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
 import { NavegacaoAno } from "@/components/relatorio/navegacao-ano";
 import { RelatorioView, type AbaRelatorio } from "@/components/relatorio/relatorio-view";
@@ -12,7 +13,7 @@ export default function RelatorioPage({ searchParams }: PageProps<"/relatorio">)
       fallback={
         <>
           <PageHeader titulo="Relatórios" />
-          <p className="p-6 text-muted-foreground">Carregando…</p>
+          <EsqueletoPagina barra cards={4} grafico rotulo="Carregando os relatórios" />
         </>
       }
     >

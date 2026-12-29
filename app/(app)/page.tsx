@@ -15,6 +15,7 @@ import {
   EmprestimosResumo,
   EmprestimosResumoCarregando,
 } from "@/components/dashboard/emprestimos-resumo";
+import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
 import { CaixaChart } from "@/components/dashboard/caixa-chart";
 import { PeriodoNav } from "@/components/periodo-nav";
@@ -54,7 +55,7 @@ export default function DashboardPage({ searchParams }: PageProps<"/">) {
       fallback={
         <>
           <PageHeader titulo="Dashboard" />
-          <p className="p-6 text-muted-foreground">Carregando…</p>
+          <EsqueletoPagina cards={4} grafico linhas={6} rotulo="Carregando o dashboard" />
         </>
       }
     >

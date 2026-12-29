@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { CaixaView } from "@/components/caixa/caixa-view";
 import { FiltroPeriodo } from "@/components/caixa/filtro-periodo";
 import { ConciliarDespezzas } from "@/components/importacao/conciliar-despezzas";
+import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
 import { emMesesInteiros, lerFiltroPor, lerPeriodo } from "@/lib/caixa/periodo";
 import {
@@ -19,7 +20,11 @@ export default function CaixaPage({ searchParams }: PageProps<"/caixa">) {
       fallback={
         <>
           <PageHeader titulo="Fluxo de caixa" />
-          <p className="p-6 text-muted-foreground">Carregando…</p>
+          <EsqueletoPagina
+            cards={4}
+            linhas={10}
+            rotulo="Carregando o fluxo de caixa"
+          />
         </>
       }
     >

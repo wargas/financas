@@ -3,6 +3,7 @@ import {
   EmprestimosView,
   type AbaEmprestimos,
 } from "@/components/emprestimos/emprestimos-view";
+import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
 import { hojeISO } from "@/lib/datas";
 import { emprestimosDoUsuario } from "@/lib/emprestimos/queries";
@@ -16,7 +17,14 @@ export default function EmprestimosPage({
       <PageHeader titulo="Empréstimos" />
       <main className="flex flex-1 flex-col p-4 md:p-6">
         <Suspense
-          fallback={<p className="text-muted-foreground">Carregando…</p>}
+          fallback={
+            <EsqueletoPagina
+              main={false}
+              cards={3}
+              linhas={4}
+              rotulo="Carregando os empréstimos"
+            />
+          }
         >
           <Conteudo searchParams={searchParams} />
         </Suspense>

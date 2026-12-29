@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
 import { PeriodoNav } from "@/components/periodo-nav";
 import { PlanoGrid } from "@/components/plano-grid";
@@ -15,7 +16,7 @@ export default function PlanejamentoPage({ searchParams }: PageProps<"/planejame
       fallback={
         <>
           <PageHeader titulo="Planejamento" />
-          <p className="p-6 text-muted-foreground">Carregando…</p>
+          <EsqueletoPagina barra tabela rotulo="Carregando o planejamento" />
         </>
       }
     >

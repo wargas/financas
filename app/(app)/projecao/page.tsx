@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
+import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
 import { ProjecaoChart } from "@/components/projecao/projecao-chart";
 import { buttonVariants } from "@/components/ui/button";
@@ -41,7 +42,12 @@ export default function ProjecaoPage({ searchParams }: PageProps<"/projecao">) {
       fallback={
         <>
           <PageHeader titulo={TITULO} />
-          <p className="p-6 text-muted-foreground">Carregando…</p>
+          <EsqueletoPagina
+            cards={3}
+            grafico
+            tabela
+            rotulo="Carregando a projeção"
+          />
         </>
       }
     >

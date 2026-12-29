@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { CategoriasView } from "@/components/categorias/categorias-view";
+import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
 import { resumoCategorias } from "@/lib/categorias/queries";
 import { hojeISO } from "@/lib/datas";
@@ -10,7 +11,9 @@ export default function CategoriasPage() {
     <>
       <PageHeader titulo="Categorias" />
       <main className="flex flex-1 flex-col p-4 md:p-6">
-        <Suspense fallback={<p className="text-muted-foreground">Carregando…</p>}>
+        <Suspense fallback={
+            <EsqueletoPagina main={false} linhas={10} rotulo="Carregando as categorias" />
+          }>
           <Conteudo />
         </Suspense>
       </main>

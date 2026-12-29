@@ -11,6 +11,7 @@ import { FaturasPorMes } from "@/components/faturas/faturas-por-mes";
 import { NavegacaoAnoFaturas } from "@/components/faturas/navegacao-ano";
 import { AtualizarFatura } from "@/components/faturas/atualizar-fatura";
 import { ExportarFatura } from "@/components/faturas/exportar-fatura";
+import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -68,9 +69,12 @@ export default function FaturasPage({ searchParams }: PageProps<"/faturas">) {
       fallback={
         <>
           <PageHeader titulo={TITULO} />
-          <p className="p-6 text-muted-foreground">
-            Consultando as faturas no Despezzas…
-          </p>
+          <EsqueletoPagina
+            barra
+            cards={4}
+            tabela
+            rotulo="Consultando as faturas"
+          />
         </>
       }
     >

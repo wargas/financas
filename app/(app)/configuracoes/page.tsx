@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { DespezzasForm } from "@/components/configuracoes/despezzas-form";
 import { WhatsappForm } from "@/components/configuracoes/whatsapp-form";
+import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
 import { credencialDespezzas } from "@/lib/configuracoes/despezzas";
 import { configWhatsapp } from "@/lib/configuracoes/whatsapp";
@@ -14,7 +15,11 @@ export default function ConfiguracoesPage() {
       fallback={
         <>
           <PageHeader titulo={TITULO} />
-          <p className="p-6 text-muted-foreground">Carregando…</p>
+          <EsqueletoPagina
+            grafico
+            tabela
+            rotulo="Carregando as configurações"
+          />
         </>
       }
     >

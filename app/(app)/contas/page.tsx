@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { CircleAlert } from "lucide-react";
 import { SincronizarEspelho } from "@/components/espelho/sincronizar-espelho";
 import { TabelaContas } from "@/components/contas/tabela-contas";
+import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
 import {
   Card,
@@ -36,7 +37,11 @@ export default function ContasPage() {
       fallback={
         <>
           <PageHeader titulo={TITULO} />
-          <p className="p-6 text-muted-foreground">Consultando o Despezzas…</p>
+          <EsqueletoPagina
+            cards={4}
+            linhas={6}
+            rotulo="Consultando as contas"
+          />
         </>
       }
     >
