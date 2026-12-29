@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   LancamentoSheet,
   type LancamentoEmEdicao,
@@ -22,6 +24,7 @@ const diaMes = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 /**
  * Compras da fatura como estão no app. Clicar numa abre o lançamento para editar
  * (inclusive mudar de fatura); "Nova compra" já vem com o cartão e a fatura.
+ * "Só pagas" mostra e soma apenas as compras marcadas como pagas.
  */
 export function ComprasNoApp({
   compras,
@@ -42,7 +45,10 @@ export function ComprasNoApp({
   dataPadrao: string;
 }) {
   const [editando, setEditando] = useState<LancamentoEmEdicao | undefined>();
-  const contam = compras.filter((c) => !c.semEfeito);
+  const [soPagas, setSoPagas] = useState(false);
+  const pagas = compras.filter((c) => c.pago).length;
+  const visiveis = soPagas ? compras.filter((c) => c.pago) : compras;
+  const contam = visiveis.filter((c) => !c.semEfeito);
   const soma = contam.reduce((s, c) => s + c.naFatura.valor, 0);
 
   return (
@@ -51,9 +57,18 @@ export function ComprasNoApp({
         <h2 id="compras-no-app" className="text-sm font-semibold">
           Compras no app{" "}
           <span className="font-normal text-muted-foreground">
-            ({compras.length})
+            ({soPagas ? `${pagas} de ${compras.length}` : compras.length})
           </span>
         </h2>
+        <Label className="mr-auto ml-2 flex items-center gap-2 text-xs font-normal text-muted-foreground">
+          <Switch
+            size="sm"
+            checked={soPagas}
+            onCheckedChange={setSoPagas}
+            disabled={!compras.length}
+          />
+          Só pagas ({pagas})
+        </Label>
         <Button
           size="sm"
           onClick={() =>
@@ -70,7 +85,7 @@ export function ComprasNoApp({
         </Button>
       </div>
       <Card className="py-0">
-        {compras.length ? (
+        {visiveis.length ? (
           <table className="w-full text-sm">
             <caption className="sr-only">
               Compras da fatura de {formatarCompetencia(mes)} no app
@@ -89,7 +104,7 @@ export function ComprasNoApp({
               </tr>
             </thead>
             <tbody>
-              {compras.map((c) => (
+              {visiveis.map((c) => (
                 <tr
                   key={c.id}
                   className={cn(
@@ -115,6 +130,7 @@ export function ComprasNoApp({
                     <p className="text-xs text-muted-foreground">
                       {c.categoriaNome}
                       {c.semEfeito && " · sem efeito (fora da soma)"}
+                      {!c.pago && " · não paga"}
                     </p>
                   </td>
                   <td className="py-1.5 pr-4 text-right whitespace-nowrap">
@@ -157,7 +173,7 @@ export function ComprasNoApp({
             <tfoot>
               <tr className="border-t font-semibold">
                 <td className="py-2 pl-4" colSpan={2}>
-                  Soma das compras
+                  {soPagas ? "Soma das compras pagas" : "Soma das compras"}
                 </td>
                 <td className="py-2 pr-4 text-right tabular-nums">
                   {formatarBRL(soma)}
@@ -165,6 +181,10 @@ export function ComprasNoApp({
               </tr>
             </tfoot>
           </table>
+        ) : soPagas ? (
+          <p className="px-4 py-6 text-sm text-muted-foreground">
+            Nenhuma compra paga nesta fatura.
+          </p>
         ) : (
           <p className="px-4 py-6 text-sm text-muted-foreground">
             Nenhuma compra no app nesta fatura. Cadastre uma em Nova compra, ou
