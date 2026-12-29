@@ -65,5 +65,6 @@ export async function configuracaoWhatsapp(userId: string) {
     token: decifrar(c.tokenCifrado),
     telefone: c.telefone,
     novasTransacoes: c.novasTransacoes,
+    metasEstouradas: c.metasEstouradas,
   };
 }

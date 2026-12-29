@@ -9,6 +9,7 @@ import { cartoesDoDespezzas } from "@/lib/faturas/despezzas";
 import { ErroDeUsuario } from "@/lib/resultado";
 import { vencimentoNoMes } from "./calculo";
 import type { AssinaturaEntrada, LancamentoAssinaturasEntrada } from "./tipos";
+import { agendarAvisoMetas } from "@/lib/notificacoes/metas";
 
 const assinaturaSchema = z.object({
   descricao: z.string().trim().min(1, "Informe a descrição").max(150),
@@ -109,6 +110,8 @@ export async function lancarAssinaturas(
   userId: string,
   input: LancamentoAssinaturasEntrada,
 ) {
+  // Depois da resposta: avisa pelo WhatsApp se alguma meta estourou.
+  agendarAvisoMetas(userId);
   const d = lancamentoSchema.parse(input);
   const cat = await categoriaDoUsuario(userId, d.categoriaId);
   if (cat.tipo !== "despesa")

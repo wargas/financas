@@ -542,8 +542,31 @@ export const notificacaoWhatsapp = mysqlTable("notificacao_whatsapp", {
   telefone: varchar("telefone", { length: 120 }).notNull(),
   /** Avisar quando o espelho trouxer transações novas do Despezzas. */
   novasTransacoes: boolean("novas_transacoes").notNull().default(true),
+  /** Avisar quando o lançado de uma despesa passar da meta do mês. */
+  metasEstouradas: boolean("metas_estouradas").notNull().default(true),
   atualizadoEm: timestamp("atualizado_em", { fsp: 3 }).notNull().defaultNow(),
 });
+
+// Aviso de meta estourada já mandado pelo WhatsApp: um por categoria e mês, para
+// não repetir a cada lançamento novo.
+export const alertaMeta = mysqlTable(
+  "alerta_meta",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    categoriaId: int("categoria_id")
+      .notNull()
+      .references(() => categoria.id, { onDelete: "cascade" }),
+    mes: date("mes", { mode: "string" }).notNull(), // YYYY-MM-01
+    /** Lançado e meta quando o aviso saiu. */
+    lancadoCentavos: bigint("lancado_centavos", { mode: "number" }).notNull(),
+    metaCentavos: bigint("meta_centavos", { mode: "number" }).notNull(),
+    enviadoEm: timestamp("enviado_em", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("alerta_meta_uq").on(t.userId, t.categoriaId, t.mes)],
+);
 
 // Espelho do Despezzas: cópia das transações, contas e cartões de cada usuário,
 // mantida pelo serviço de sincronização (espelho/worker.ts). O app lê daqui em vez

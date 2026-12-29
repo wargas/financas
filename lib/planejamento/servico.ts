@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { categoria, metaMensal } from "@/lib/db/schema";
 import { categoriaDoUsuario } from "@/lib/categorias/guard";
+import { agendarAvisoMetas } from "@/lib/notificacoes/metas";
 
 const anoSchema = z.number().int().min(2000).max(2100);
 const valorSchema = z.number().finite().min(0).max(100_000_000);
@@ -17,6 +18,8 @@ export async function salvarMetas(
   meses: number[],
   valorReais: number,
 ) {
+  // Depois da resposta: avisa pelo WhatsApp se alguma meta estourou.
+  agendarAvisoMetas(userId);
   const cat = await categoriaDoUsuario(userId, categoriaId);
   anoSchema.parse(ano);
   z.array(z.number().int().min(1).max(12)).min(1).max(12).parse(meses);

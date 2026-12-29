@@ -34,6 +34,9 @@ export function WhatsappForm({ config }: { config: ConfigWhatsapp | null }) {
   const [novasTransacoes, setNovasTransacoes] = useState(
     config?.novasTransacoes ?? true,
   );
+  const [metasEstouradas, setMetasEstouradas] = useState(
+    config?.metasEstouradas ?? true,
+  );
   const [salvando, startSalvar] = useTransition();
   const [testando, startTestar] = useTransition();
   const [removendo, startRemover] = useTransition();
@@ -45,6 +48,7 @@ export function WhatsappForm({ config }: { config: ConfigWhatsapp | null }) {
         token: token || undefined,
         telefone,
         novasTransacoes,
+        metasEstouradas,
       });
       if (!r.ok) return void toast.error(r.erro);
       toast.success("Notificações do WhatsApp salvas");
@@ -142,6 +146,13 @@ export function WhatsappForm({ config }: { config: ConfigWhatsapp | null }) {
               onCheckedChange={setNovasTransacoes}
             />
             Avisar quando entrarem transações novas no Despezzas
+          </Label>
+          <Label className="flex items-center gap-3 font-normal">
+            <Switch
+              checked={metasEstouradas}
+              onCheckedChange={setMetasEstouradas}
+            />
+            Avisar quando uma despesa passar da meta do mês
           </Label>
         </form>
       </CardContent>

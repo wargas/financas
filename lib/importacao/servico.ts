@@ -24,6 +24,7 @@ import { ErroDeUsuario } from "@/lib/resultado";
 import { chavesJaImportadas } from "./chaves";
 import { montarItens } from "./despezzas";
 import { ORIGEM_REGEX } from "./tipos";
+import { agendarAvisoMetas } from "@/lib/notificacoes/metas";
 
 const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const entradaImportacao = z.object({
@@ -97,6 +98,8 @@ export async function importarDoDespezzas(
   userId: string,
   input: z.input<typeof entradaImportacao>,
 ) {
+  // Depois da resposta: avisa pelo WhatsApp se alguma meta estourou.
+  agendarAvisoMetas(userId);
   const { consulta, itens } = entradaImportacao.parse(input);
 
   const itensDespezzas = await buscarTransacoes(userId, consulta)

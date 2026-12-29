@@ -13,6 +13,7 @@ export type ConfigWhatsapp = {
   tokenFinal: string;
   telefone: string;
   novasTransacoes: boolean;
+  metasEstouradas: boolean;
   atualizadoEm: string;
 };
 
@@ -24,6 +25,7 @@ export async function configWhatsapp(
       tokenFinal: notificacaoWhatsapp.tokenFinal,
       telefone: notificacaoWhatsapp.telefone,
       novasTransacoes: notificacaoWhatsapp.novasTransacoes,
+      metasEstouradas: notificacaoWhatsapp.metasEstouradas,
       atualizadoEm: notificacaoWhatsapp.atualizadoEm,
     })
     .from(notificacaoWhatsapp)
@@ -50,13 +52,15 @@ const entrada = z.object({
   token: z.string().trim().max(300).optional(),
   telefone,
   novasTransacoes: z.boolean(),
+  metasEstouradas: z.boolean().default(true),
 });
 
 export async function salvarConfigWhatsapp(
   userId: string,
   input: z.input<typeof entrada>,
 ) {
-  const { token, telefone, novasTransacoes } = entrada.parse(input);
+  const { token, telefone, novasTransacoes, metasEstouradas } =
+    entrada.parse(input);
   const atualizadoEm = new Date();
   if (token) {
     const valores = {
@@ -64,6 +68,7 @@ export async function salvarConfigWhatsapp(
       tokenFinal: token.slice(-4),
       telefone,
       novasTransacoes,
+      metasEstouradas,
       atualizadoEm,
     };
     await db
@@ -74,7 +79,7 @@ export async function salvarConfigWhatsapp(
   }
   const r = await db
     .update(notificacaoWhatsapp)
-    .set({ telefone, novasTransacoes, atualizadoEm })
+    .set({ telefone, novasTransacoes, metasEstouradas, atualizadoEm })
     .where(eq(notificacaoWhatsapp.userId, userId));
   if (r[0].affectedRows === 0)
     throw new ErroDeUsuario("Informe a chave da API do WhatsApp.");
@@ -94,6 +99,6 @@ export async function testarWhatsapp(userId: string) {
   await enviarTexto(
     config.token,
     config.telefone,
-    "*Finanças*: notificações pelo WhatsApp funcionando. Você vai receber um aviso quando entrarem transações novas no Despezzas.",
+    "*Finanças*: notificações pelo WhatsApp funcionando. Você vai receber os avisos ligados em Configurações (transações novas no Despezzas e metas estouradas).",
   );
 }

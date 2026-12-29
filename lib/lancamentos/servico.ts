@@ -30,6 +30,7 @@ import {
   TAGS_POR_LANCAMENTO,
   type LancamentoInput,
 } from "./tipos";
+import { agendarAvisoMetas } from "@/lib/notificacoes/metas";
 
 const schema = z
   .object({
@@ -146,6 +147,8 @@ async function faturaPadrao(userId: string, cartaoId: string, data: string, nova
 }
 
 export async function salvarLancamento(userId: string, input: LancamentoInput) {
+  // Depois da resposta: avisa pelo WhatsApp se alguma meta estourou.
+  agendarAvisoMetas(userId);
   const d = schema.parse(input);
   const cat = await categoriaDoUsuario(userId, d.categoriaId);
   const valorCentavos = Math.round(d.valor * 100);
@@ -330,6 +333,8 @@ export async function excluirLancamento(
  * estender à série). A nova categoria precisa ser do mesmo tipo dos lançamentos.
  */
 export async function alterarCategoriaEmLote(userId: string, ids: number[], categoriaId: number) {
+  // Depois da resposta: avisa pelo WhatsApp se alguma meta estourou.
+  agendarAvisoMetas(userId);
   const lista = z.array(z.number().int().positive()).min(1, "Selecione ao menos um lançamento").max(5000).parse(ids);
   const cat = await categoriaDoUsuario(userId, categoriaId);
   const doUsuario = and(eq(lancamento.userId, userId), inArray(lancamento.id, lista));
@@ -457,6 +462,8 @@ export async function excluirEmLote(userId: string, ids: number[]) {
 
 /** Marca (ou desmarca) vários lançamentos como sem efeito: continuam na lista, fora dos totais. */
 export async function definirSemEfeitoEmLote(userId: string, ids: number[], semEfeito: boolean) {
+  // Depois da resposta: avisa pelo WhatsApp se alguma meta estourou.
+  agendarAvisoMetas(userId);
   const lista = z.array(z.number().int().positive()).min(1, "Selecione ao menos um lançamento").max(5000).parse(ids);
   const [r] = await db
     .update(lancamento)
@@ -473,6 +480,8 @@ const OBSERVACAO_MAX = 2000;
  * chaves de importação deles também, para a importação não trazê-los de novo.
  */
 export async function unificarLancamentos(userId: string, principalId: number, ids: number[]) {
+  // Depois da resposta: avisa pelo WhatsApp se alguma meta estourou.
+  agendarAvisoMetas(userId);
   const principal = z.number().int().positive().parse(principalId);
   const lista = [
     ...new Set([principal, ...z.array(z.number().int().positive()).max(50).parse(ids)]),
