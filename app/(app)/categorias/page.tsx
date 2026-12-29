@@ -1,4 +1,8 @@
 import { Suspense } from "react";
+import {
+  AbasCategorias,
+  type AbaCategorias,
+} from "@/components/categorias/abas-categorias";
 import { CategoriasView } from "@/components/categorias/categorias-view";
 import { RegrasCard } from "@/components/categorias/regras-card";
 import { EsqueletoPagina } from "@/components/esqueleto-pagina";
@@ -8,7 +12,9 @@ import { hojeISO } from "@/lib/datas";
 import { regrasDoUsuario } from "@/lib/regras/servico";
 import { requireUser } from "@/lib/session";
 
-export default function CategoriasPage() {
+export default function CategoriasPage({
+  searchParams,
+}: PageProps<"/categorias">) {
   return (
     <>
       <PageHeader titulo="Categorias" />
@@ -16,29 +22,42 @@ export default function CategoriasPage() {
         <Suspense fallback={
             <EsqueletoPagina main={false} linhas={10} rotulo="Carregando as categorias" />
           }>
-          <Conteudo />
+          <Conteudo searchParams={searchParams} />
         </Suspense>
       </main>
     </>
   );
 }
 
-async function Conteudo() {
+async function Conteudo({
+  searchParams,
+}: Pick<PageProps<"/categorias">, "searchParams">) {
   const user = await requireUser();
   const ano = Number(hojeISO().slice(0, 4));
+  const abaInicial: AbaCategorias =
+    (await searchParams).aba === "regras" ? "regras" : "categorias";
   const [categorias, regras] = await Promise.all([
     resumoCategorias(user.id, ano),
     regrasDoUsuario(user.id),
   ]);
+  // Sem categorias ainda, só a tela de começar (as regras precisam delas).
+  if (!categorias.length) return <CategoriasView categorias={categorias} />;
   return (
-    <div className="flex flex-col gap-6">
-      <CategoriasView categorias={categorias} ano={ano} />
-      {categorias.length > 0 && (
+    <AbasCategorias
+      abaInicial={abaInicial}
+      totalCategorias={categorias.length}
+      totalRegras={regras.length}
+      categorias={<CategoriasView categorias={categorias} />}
+      regras={
         <RegrasCard
           regras={regras}
-          categorias={categorias.map(({ id, nome, tipo }) => ({ id, nome, tipo }))}
+          categorias={categorias.map(({ id, nome, tipo }) => ({
+            id,
+            nome,
+            tipo,
+          }))}
         />
-      )}
-    </div>
+      }
+    />
   );
 }

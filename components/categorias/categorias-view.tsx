@@ -10,10 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { criarCategoriasPadrao } from "@/lib/categorias/actions";
 import type { CategoriaResumo } from "@/lib/categorias/tipos";
-import { formatarBRL } from "@/lib/format";
 import { CategoriaSheet, type CategoriaEmEdicao } from "./categoria-sheet";
 
-export function CategoriasView({ categorias, ano }: { categorias: CategoriaResumo[]; ano: number }) {
+export function CategoriasView({ categorias }: { categorias: CategoriaResumo[] }) {
   const [editando, setEditando] = useState<CategoriaEmEdicao>();
   const [pendente, startTransition] = useTransition();
 
@@ -30,13 +29,6 @@ export function CategoriasView({ categorias, ano }: { categorias: CategoriaResum
       ),
     },
     { field: "lancamentos", headerName: "Lançamentos", width: 130, type: "rightAligned" },
-    {
-      field: "metaAnual",
-      headerName: `Meta ${ano}`,
-      width: 150,
-      type: "rightAligned",
-      valueFormatter: (p) => formatarBRL(p.value ?? 0),
-    },
     {
       colId: "acoes",
       headerName: "",
@@ -85,7 +77,7 @@ export function CategoriasView({ categorias, ano }: { categorias: CategoriaResum
         </Card>
       ) : (
         <DataGrid<CategoriaResumo>
-          className="h-[calc(100svh-10rem)]"
+          className="h-[calc(100svh-13rem)]"
           rowData={categorias}
           columnDefs={colunas}
           getRowId={(p) => String(p.data.id)}
