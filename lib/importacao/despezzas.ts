@@ -8,6 +8,7 @@ import { regrasBase } from "@/lib/regras/servico";
 import { buscarTransacoes, type DespezzasTransacao } from "@/lib/despezzas";
 import { somarMesesISO } from "@/lib/datas";
 import { chavesJaImportadas } from "./chaves";
+import { assinaturasDosItens, type AssinaturaDoItem } from "./assinaturas";
 import { lancamentosConciliaveis } from "./manuais";
 import { daOrigem, type CompraParcelada, type ConsultaImportacao, type ItemImportacao, type NaturezaItem } from "./tipos";
 
@@ -24,7 +25,7 @@ const tituloDaCompra = (titulo: string) =>
 
 type ItemBase = Omit<
   ItemImportacao,
-  "jaImportado" | "semEfeito" | "importadoAVista" | "parcelaJaImportada" | "categoriaSugerida" | "conciliaveis"
+  "jaImportado" | "semEfeito" | "importadoAVista" | "parcelaJaImportada" | "categoriaSugerida" | "conciliaveis" | "assinatura"
 >;
 
 const ehParcela = (t: DespezzasTransacao) =>
@@ -150,6 +151,9 @@ export async function montarItens(userId: string, transacoes: DespezzasTransacao
   return transacoes.map((t) => paraItem(t, compras.get(t.id) ?? null));
 }
 
+const daAssinatura = (a: AssinaturaDoItem | undefined) =>
+  a ? { id: a.assinaturaId, descricao: a.descricao, competencia: a.competencia } : null;
+
 /** Busca no Despezzas e cruza com o que já foi importado e com os vínculos de categoria. */
 export async function itensParaImportar(
   userId: string,
@@ -160,7 +164,7 @@ export async function itensParaImportar(
   const itens = await montarItens(userId, transacoes);
   if (!itens.length) return [];
 
-  const [jaImportados, mapeamentos, semEfeito, regras] = await Promise.all([
+  const [jaImportados, mapeamentos, semEfeito, regras, assinaturas] = await Promise.all([
     chavesJaImportadas(userId, itens.flatMap(chavesRelacionadas)),
     db
       .select({ de: mapeamentoDespezzas.despezzasCategoriaId, para: mapeamentoDespezzas.categoriaId })
@@ -172,6 +176,7 @@ export async function itensParaImportar(
       .where(and(eq(despezzasSemEfeito.userId, userId), inArray(despezzasSemEfeito.chave, itens.map((i) => i.chave))))
       .then((r) => new Set(r.map((x) => x.chave))),
     regrasBase(userId),
+    assinaturasDosItens(userId, itens),
   ]);
   const vinculo = new Map(mapeamentos.map((m) => [m.de, m.para]));
   const porNome = new Map(categorias.map((c) => [`${c.tipo}:${normalizar(c.nome)}`, c.id]));
@@ -193,6 +198,7 @@ export async function itensParaImportar(
       importadoAVista,
       parcelaJaImportada: !!i.compra?.chavesParcelas.some((c) => jaImportados.has(c)),
       categoriaSugerida: sugerida,
+      assinatura: daAssinatura(assinaturas.get(i.chave)),
     };
   });
   // Itens que podem já ter sido lançados à mão: oferece conciliar em vez de importar.

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import {
@@ -21,6 +21,7 @@ import { gravarFaturas } from "@/lib/faturas/vinculo";
 import { ciclosDosCartoes, faturasDoBanco } from "@/lib/faturas/despezzas";
 import { formatarBRL } from "@/lib/format";
 import { ErroDeUsuario } from "@/lib/resultado";
+import { assinaturasDosItens } from "./assinaturas";
 import { chavesJaImportadas } from "./chaves";
 import { montarItens } from "./despezzas";
 import { ORIGEM_REGEX } from "./tipos";
@@ -173,6 +174,13 @@ export async function importarDoDespezzas(
     }
   }
 
+  // Cobranças de assinatura: vinculadas a ela, na competência do vencimento (a
+  // não ser que o usuário tenha escolhido outra que não a do mês da data).
+  const deAssinatura = await assinaturasDosItens(
+    userId,
+    linhas.filter((l) => !l.compra).map((l) => l.item),
+  );
+
   // Parcelas da mesma compra marcadas à vista viram um único lançamento.
   const valores = new Map<string, typeof lancamento.$inferInsert>();
   // Chaves (externoId) dos que também vão para o fluxo de caixa.
@@ -190,6 +198,11 @@ export async function importarDoDespezzas(
     }
   >();
   for (const { item, cat, compra, competencia, noCaixa } of linhas) {
+    const daAssinatura = compra ? undefined : deAssinatura.get(item.chave);
+    const competenciaFinal =
+      daAssinatura && competencia === `${competenciaDe(item.data)}-01`
+        ? `${daAssinatura.competencia}-01`
+        : competencia;
     const dados = compra
       ? {
           descricao: `${compra.titulo.slice(0, 190)} (${compra.parcelas}x)`,
@@ -226,7 +239,8 @@ export async function importarDoDespezzas(
       pago: item.pago,
       formaPagamento: item.formaPagamento,
       origemId: item.origemId,
-      competencia,
+      competencia: competenciaFinal,
+      assinaturaId: daAssinatura?.assinaturaId ?? null,
       ...dados,
     });
   }
@@ -234,6 +248,43 @@ export async function importarDoDespezzas(
   // Já importados (inclusive os unificados a outro lançamento) não entram de novo.
   for (const chave of await chavesJaImportadas(userId, [...valores.keys()]))
     valores.delete(chave);
+
+  // A assinatura já lançada naquele mês pelo "Lançar nos lançamentos" (sem
+  // vínculo com o Despezzas) é completada com a cobrança, em vez de duplicar.
+  const completar = new Map<string, number>(); // externoId → lançamento
+  const comAssinatura = [...valores].filter(([, v]) => v.assinaturaId);
+  if (comAssinatura.length) {
+    const lancadas = await db
+      .select({
+        id: lancamento.id,
+        assinaturaId: lancamento.assinaturaId,
+        competencia: lancamento.competencia,
+      })
+      .from(lancamento)
+      .where(
+        and(
+          eq(lancamento.userId, userId),
+          isNull(lancamento.externoId),
+          inArray(
+            lancamento.assinaturaId,
+            comAssinatura.map(([, v]) => v.assinaturaId!),
+          ),
+        ),
+      );
+    const usadas = new Set<number>();
+    for (const [chave, v] of comAssinatura) {
+      const l = lancadas.find(
+        (x) =>
+          !usadas.has(x.id) &&
+          x.assinaturaId === v.assinaturaId &&
+          x.competencia === v.competencia,
+      );
+      if (l) {
+        usadas.add(l.id);
+        completar.set(chave, l.id);
+      }
+    }
+  }
 
   // Compras no cartão: a fatura em que o banco pôs a transação (o banco às vezes
   // lança depois do fechamento na fatura que fechou), ou a do ciclo da data. Na
@@ -272,13 +323,31 @@ export async function importarDoDespezzas(
   }
 
   await db.transaction(async (tx) => {
-    if (valores.size)
+    const novos = [...valores].filter(([chave]) => !completar.has(chave));
+    if (novos.length)
       await tx
         .insert(lancamento)
-        .values([...valores.values()])
+        .values(novos.map(([, v]) => v))
         .onDuplicateKeyUpdate({ set: { id: sql`id` } }); // já importado: mantém como está
+    // Mantém a descrição da assinatura; o resto vem da cobrança do Despezzas.
+    for (const [chave, id] of completar) {
+      const v = valores.get(chave)!;
+      await tx
+        .update(lancamento)
+        .set({
+          externoId: v.externoId,
+          conciliado: true,
+          categoriaId: v.categoriaId,
+          valorCentavos: v.valorCentavos,
+          data: v.data,
+          pago: v.pago,
+          formaPagamento: v.formaPagamento,
+          origemId: v.origemId,
+        })
+        .where(and(eq(lancamento.id, id), eq(lancamento.userId, userId)));
+    }
     if (faturasPorChave.size) {
-      const novos = await tx
+      const gravados = await tx
         .select({
           id: lancamento.id,
           chave: lancamento.externoId,
@@ -293,7 +362,7 @@ export async function importarDoDespezzas(
         );
       await gravarFaturas(
         tx,
-        novos.map((n) => ({
+        gravados.map((n) => ({
           lancamentoId: n.id,
           faturas: faturasPorChave.get(n.chave!) ?? null,
           valorCentavos: n.valorCentavos,
@@ -344,5 +413,10 @@ export async function importarDoDespezzas(
         novos.map((n) => n.id),
       );
   }
-  return { importados: valores.size, caixa };
+  return {
+    importados: valores.size - completar.size,
+    /** Assinaturas já lançadas no mês completadas com a cobrança. */
+    completados: completar.size,
+    caixa,
+  };
 }

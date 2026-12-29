@@ -142,3 +142,53 @@ export function ultimaCobranca(
   }
   return null;
 }
+
+/** Vencimento da assinatura mais perto da data (no mês dela, no anterior ou no seguinte). */
+export function vencimentoMaisPerto(dia: number, data: string) {
+  const [ano, mes] = data.split("-").map(Number);
+  return [-1, 0, 1]
+    .map((n) => {
+      const m = mes + n;
+      return m < 1
+        ? vencimentoNoMes(dia, ano - 1, 12)
+        : m > 12
+          ? vencimentoNoMes(dia, ano + 1, 1)
+          : vencimentoNoMes(dia, ano, m);
+    })
+    .reduce((a, b) =>
+      Math.abs(diasEntre(data, b)) < Math.abs(diasEntre(data, a)) ? b : a,
+    );
+}
+
+const mesma = (a: Cobranca, b: Cobranca) =>
+  a.data === b.data &&
+  a.valorCentavos === b.valorCentavos &&
+  a.cartaoId === b.cartaoId &&
+  normalizarTexto(a.titulo) === normalizarTexto(b.titulo);
+
+/**
+ * De qual assinatura é a cobrança: a que, no vencimento mais perto da data, a
+ * reconhece como a sua (a mesma escolha da última cobrança e do alerta). Se
+ * mais de uma reconhecer, fica a de valor mais perto. `historico` deve incluir
+ * a própria cobrança.
+ */
+export function assinaturaDaCobranca<A extends AssinaturaCobrada>(
+  assinaturas: A[],
+  cobranca: Cobranca,
+  historico: Cobranca[],
+): { assinatura: A; vencimento: string } | null {
+  let melhor: { assinatura: A; vencimento: string } | null = null;
+  for (const a of assinaturas) {
+    const vencimento = vencimentoMaisPerto(a.diaVencimento, cobranca.data);
+    if (Math.abs(diasEntre(vencimento, cobranca.data)) > JANELA_DIAS) continue;
+    const c = cobrancaDoVencimento(a, historico, cobranca.data, vencimento);
+    if (!c || !mesma(c, cobranca)) continue;
+    if (
+      !melhor ||
+      Math.abs(a.valorCentavos - cobranca.valorCentavos) <
+        Math.abs(melhor.assinatura.valorCentavos - cobranca.valorCentavos)
+    )
+      melhor = { assinatura: a, vencimento };
+  }
+  return melhor;
+}

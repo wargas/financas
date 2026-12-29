@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDownToLine, Ban, Download, Eye, EyeOff, Link2, Undo2 } from "lucide-react";
+import { ArrowDownToLine, Ban, Download, Eye, EyeOff, Link2, Repeat, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import type { AgGridReact } from "ag-grid-react";
 import type {
@@ -314,6 +314,16 @@ export function ImportarView({
                 </Button>
               </>
             )}
+            {p.data.assinatura && (
+              <Badge
+                variant="outline"
+                className="shrink-0 font-normal"
+                title={`Cobrança da assinatura "${p.data.assinatura.descricao}": importa vinculada a ela, na competência do vencimento (${p.data.assinatura.competencia.slice(5)}/${p.data.assinatura.competencia.slice(0, 4)}).`}
+              >
+                <Repeat aria-hidden />
+                {p.data.assinatura.descricao}
+              </Badge>
+            )}
             {p.data.parcela && (
               <Badge variant="outline" className="shrink-0 font-normal">
                 {p.data.parcela}
@@ -485,12 +495,16 @@ export function ImportarView({
       });
       if (!r.ok) return void toast.error(r.erro);
       onImportado?.();
-      const { importados, caixa } = r.dados;
-      if (!caixa) return void toast.success(`${importados} lançamento(s) importado(s).`);
+      const { importados, completados, caixa } = r.dados;
+      const titulo = [
+        `${importados} lançamento(s) importado(s).`,
+        completados ? `${completados} assinatura(s) já lançada(s) completada(s) com a cobrança.` : "",
+      ].filter(Boolean).join(" ");
+      if (!caixa) return void toast.success(titulo);
       const repetidos = caixa.jaExistiam
         ? `${caixa.jaExistiam} já ${caixa.jaExistiam === 1 ? "estava" : "estavam"} no caixa.`
         : "";
-      toast.success(`${importados} lançamento(s) importado(s).`, {
+      toast.success(titulo, {
         description: `${caixa.adicionados} ${caixa.adicionados === 1 ? "adicionado" : "adicionados"} ao fluxo de caixa. ${repetidos}`.trim(),
         action: { label: "Ver no caixa", onClick: () => router.push(`/caixa?mes=${caixa.mes}`) },
       });

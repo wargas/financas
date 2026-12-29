@@ -38,6 +38,8 @@ export type ItemImportacao = {
   /** Alguma parcela desta compra já foi importada sozinha: à vista duplicaria o valor. */
   parcelaJaImportada: boolean;
   categoriaSugerida: number | null;
+  /** Cobrança reconhecida de uma assinatura: importa vinculada a ela, na competência do vencimento. */
+  assinatura: { id: number; descricao: string; competencia: string } | null;
   /** Lançamentos manuais que podem ser este item (mesmo tipo e valor, data próxima). */
   conciliaveis: LancamentoConciliavel[];
 };

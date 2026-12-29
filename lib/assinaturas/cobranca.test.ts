@@ -1,11 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  assinaturaDaCobranca,
   cobrancaDoVencimento,
   tituloAprendido,
   ultimaCobranca,
   valorMudou,
   vencimentoAtual,
+  vencimentoMaisPerto,
   type AssinaturaCobrada,
   type Cobranca,
 } from "./cobranca";
@@ -107,4 +109,40 @@ test("última cobrança: volta aos vencimentos anteriores", () => {
   assert.equal(r?.valorCentavos, 4990);
   assert.equal(r?.vencimento, "2026-11-24");
   assert.equal(ultimaCobranca(streaming, hist, "2026-12-29", 0), null);
+});
+
+test("vencimento mais perto da data, inclusive na virada do mês", () => {
+  assert.equal(vencimentoMaisPerto(24, "2026-12-22"), "2026-12-24");
+  assert.equal(vencimentoMaisPerto(2, "2026-12-30"), "2027-01-02");
+  assert.equal(vencimentoMaisPerto(30, "2027-01-02"), "2026-12-30");
+});
+
+test("de qual assinatura é a cobrança", () => {
+  const nuvem: AssinaturaCobrada = {
+    descricao: "Nuvem",
+    valorCentavos: 990,
+    diaVencimento: 2,
+    cartaoId: "c1",
+    nomeNaFatura: "armazen",
+  };
+  const hist = [
+    c("2026-11-24", "PGTO*XPTO", 4490),
+    c("2026-12-23", "PGTO*XPTO", 5990),
+    c("2026-12-24", "PGTO*XPTO", 20000),
+    c("2026-12-31", "ARMAZENAMENTO", 990),
+  ];
+  const lista = [streaming, nuvem];
+  const r = assinaturaDaCobranca(lista, hist[1], hist);
+  assert.equal(r?.assinatura, streaming);
+  assert.equal(r?.vencimento, "2026-12-24");
+  // Outra compra no mesmo lugar não é a assinatura.
+  assert.equal(assinaturaDaCobranca(lista, hist[2], hist), null);
+  // Cobrança antes da virada: competência do vencimento de janeiro.
+  assert.equal(
+    assinaturaDaCobranca(lista, hist[3], hist)?.vencimento,
+    "2027-01-02",
+  );
+  // Fora da janela de qualquer vencimento.
+  const longe = c("2026-12-12", "PGTO*XPTO", 4490);
+  assert.equal(assinaturaDaCobranca(lista, longe, [...hist, longe]), null);
 });
