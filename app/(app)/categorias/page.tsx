@@ -1,9 +1,11 @@
 import { Suspense } from "react";
 import { CategoriasView } from "@/components/categorias/categorias-view";
+import { RegrasCard } from "@/components/categorias/regras-card";
 import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
 import { resumoCategorias } from "@/lib/categorias/queries";
 import { hojeISO } from "@/lib/datas";
+import { regrasDoUsuario } from "@/lib/regras/servico";
 import { requireUser } from "@/lib/session";
 
 export default function CategoriasPage() {
@@ -24,6 +26,19 @@ export default function CategoriasPage() {
 async function Conteudo() {
   const user = await requireUser();
   const ano = Number(hojeISO().slice(0, 4));
-  const categorias = await resumoCategorias(user.id, ano);
-  return <CategoriasView categorias={categorias} ano={ano} />;
+  const [categorias, regras] = await Promise.all([
+    resumoCategorias(user.id, ano),
+    regrasDoUsuario(user.id),
+  ]);
+  return (
+    <div className="flex flex-col gap-6">
+      <CategoriasView categorias={categorias} ano={ano} />
+      {categorias.length > 0 && (
+        <RegrasCard
+          regras={regras}
+          categorias={categorias.map(({ id, nome, tipo }) => ({ id, nome, tipo }))}
+        />
+      )}
+    </div>
+  );
 }

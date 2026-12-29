@@ -3,6 +3,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { despezzasSemEfeito, mapeamentoDespezzas } from "@/lib/db/schema";
 import type { OpcaoCategoria } from "@/lib/categorias/tipos";
+import { regraPara } from "@/lib/regras/aplicar";
+import { regrasBase } from "@/lib/regras/servico";
 import { buscarTransacoes, type DespezzasTransacao } from "@/lib/despezzas";
 import { somarMesesISO } from "@/lib/datas";
 import { chavesJaImportadas } from "./chaves";
@@ -158,7 +160,7 @@ export async function itensParaImportar(
   const itens = await montarItens(userId, transacoes);
   if (!itens.length) return [];
 
-  const [jaImportados, mapeamentos, semEfeito] = await Promise.all([
+  const [jaImportados, mapeamentos, semEfeito, regras] = await Promise.all([
     chavesJaImportadas(userId, itens.flatMap(chavesRelacionadas)),
     db
       .select({ de: mapeamentoDespezzas.despezzasCategoriaId, para: mapeamentoDespezzas.categoriaId })
@@ -169,6 +171,7 @@ export async function itensParaImportar(
       .from(despezzasSemEfeito)
       .where(and(eq(despezzasSemEfeito.userId, userId), inArray(despezzasSemEfeito.chave, itens.map((i) => i.chave))))
       .then((r) => new Set(r.map((x) => x.chave))),
+    regrasBase(userId),
   ]);
   const vinculo = new Map(mapeamentos.map((m) => [m.de, m.para]));
   const porNome = new Map(categorias.map((c) => [`${c.tipo}:${normalizar(c.nome)}`, c.id]));
@@ -176,7 +179,9 @@ export async function itensParaImportar(
 
   const completos = itens.map((i) => {
     const lembrada = i.despezzasCategoriaId ? vinculo.get(i.despezzasCategoriaId) : undefined;
+    // Regra de categorização primeiro; depois a categoria lembrada do Despezzas e a de mesmo nome.
     const sugerida =
+      regraPara(i.titulo, i.tipo, regras)?.categoriaId ??
       (lembrada && tipoDe.get(lembrada) === i.tipo ? lembrada : undefined) ??
       (i.despezzasCategoria ? porNome.get(`${i.tipo}:${normalizar(i.despezzasCategoria)}`) : undefined) ??
       null;

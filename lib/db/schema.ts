@@ -643,6 +643,26 @@ export const despezzasEspelhoStatus = mysqlTable("despezzas_espelho_status", {
   erro: varchar("erro", { length: 500 }),
 });
 
+// Regra de categorização: lançamento cuja descrição contém `termo` (sem acento e
+// sem diferenciar maiúsculas) vai para a categoria. Vale na importação do
+// Despezzas, só para itens do mesmo tipo da categoria; o termo mais longo vence.
+export const regraCategoria = mysqlTable(
+  "regra_categoria",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** Como o usuário digitou; a comparação normaliza na hora. */
+    termo: varchar("termo", { length: 100 }).notNull(),
+    categoriaId: int("categoria_id")
+      .notNull()
+      .references(() => categoria.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("regra_categoria_user_termo_uq").on(t.userId, t.termo)],
+);
+
 // Vínculo lembrado entre a categoria do Despezzas e a categoria do app.
 export const mapeamentoDespezzas = mysqlTable(
   "mapeamento_despezzas",
