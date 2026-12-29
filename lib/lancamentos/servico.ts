@@ -22,7 +22,7 @@ import {
 import { deslocarFaturas, faturaSugerida, mesDaFatura } from "@/lib/faturas/ciclo";
 import { ciclosDosCartoes } from "@/lib/faturas/despezzas";
 import { faturasDoLancamento, gravarFaturas } from "@/lib/faturas/vinculo";
-import { ErroDeUsuario } from "@/lib/resultado";
+import { ErroDeUsuario } from "@/lib/erros";
 import { listarOrigensDosLancamentos } from "./queries";
 import {
   normalizarTags,

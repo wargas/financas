@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { caixaMovimento } from "@/lib/db/schema";
 import { intervaloDoMes, lerMes, mesValido } from "@/lib/datas";
-import { ErroDeUsuario } from "@/lib/resultado";
+import { ErroDeUsuario } from "@/lib/erros";
 import { totaisNoApp } from "./compras";
 import {
   cartoesDoDespezzas,

@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { categoria } from "@/lib/db/schema";
-import { ErroDeUsuario } from "@/lib/resultado";
+import { ErroDeUsuario } from "@/lib/erros";
 
 /** Garante que a categoria existe e pertence ao usuário. */
 export async function categoriaDoUsuario(userId: string, categoriaId: number) {

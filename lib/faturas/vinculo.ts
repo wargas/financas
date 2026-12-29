@@ -4,7 +4,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { lancamento, lancamentoFatura } from "@/lib/db/schema";
-import { ErroDeUsuario } from "@/lib/resultado";
+import { ErroDeUsuario } from "@/lib/erros";
 import { dividirValor, faturasSeguidas, somarMesesFatura } from "./ciclo";
 
 // Faturas do cartão em que cada lançamento entra (lancamento_fatura): uma linha por

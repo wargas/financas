@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { categoria, lancamento, regraCategoria } from "@/lib/db/schema";
 import { categoriaDoUsuario } from "@/lib/categorias/guard";
 import { alterarCategoriaEmLote } from "@/lib/lancamentos/servico";
-import { ErroDeUsuario } from "@/lib/resultado";
+import { ErroDeUsuario } from "@/lib/erros";
 import { normalizarTexto, regraPara } from "./aplicar";
 import { TERMO_MAX, TERMO_MIN, type RegraCategoria } from "./tipos";
 
