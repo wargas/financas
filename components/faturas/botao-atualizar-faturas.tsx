@@ -7,24 +7,24 @@ import { Button } from "@/components/ui/button";
 import { atualizarFaturas } from "@/lib/faturas/actions";
 import { cn } from "@/lib/utils";
 
-/** Consulta de novo no Despezzas as faturas do ano exibido (o resto vem do que está guardado). */
-export function BotaoAtualizarFaturas({ ano }: { ano: number }) {
+/** Consulta de novo no Despezzas os cartões e as faturas recentes (o resto vem do que está guardado). */
+export function BotaoAtualizarFaturas() {
   const [pendente, startTransition] = useTransition();
   return (
     <Button
       variant="outline"
       size="sm"
       disabled={pendente}
-      title={`Consulta as faturas de ${ano} no Despezzas e guarda o resultado`}
+      title="Consulta os cartões e as faturas recentes no Despezzas e guarda o resultado"
       onClick={() =>
         startTransition(async () => {
-          const r = await atualizarFaturas(ano);
+          const r = await atualizarFaturas();
           if (!r.ok) toast.error(r.erro);
           else if (r.dados.erro)
             toast.warning("Algumas faturas não foram atualizadas", {
               description: r.dados.erro,
             });
-          else toast.success(`Faturas de ${ano} atualizadas`);
+          else toast.success("Cartões e faturas atualizados");
         })
       }
     >

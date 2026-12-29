@@ -34,6 +34,8 @@ export type CartaoFatura = {
   limite?: number | null;
   disponivel?: number | null;
   ilimitado?: boolean;
+  /** Logo do banco (URL); ausente em dados guardados antes de existir. */
+  logo?: string | null;
 };
 
 export type StatusFatura = "OPEN" | "LATE" | "CLOSED" | "PAID" | "FUTURE";
@@ -65,8 +67,10 @@ async function consultarCartoes(
     limit?: number | null;
     available_limit?: number | null;
     is_unlimited?: boolean;
+    logo?: string | null;
     connection?: {
       bank_name?: string | null;
+      bank_icon?: string | null;
       import_date?: string | null;
     } | null;
   };
@@ -88,6 +92,7 @@ async function consultarCartoes(
           disponivel:
             c.available_limit != null ? c.available_limit / 100 : null,
           ilimitado: c.is_unlimited ?? false,
+          logo: c.logo ?? c.connection?.bank_icon ?? null,
         }))
         .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
     };
@@ -302,6 +307,21 @@ export async function ciclosDosCartoes(
   );
 }
 
+/** Do mês passado a daqui a dois meses (YYYY-MM): onde ficam as faturas abertas e a pagar. */
+export function mesesRecentes(hoje = hojeISO()) {
+  return [-1, 0, 1, 2].map((n) =>
+    somarMesesISO(`${hoje.slice(0, 7)}-01`, n).slice(0, 7),
+  );
+}
+
+/** As faturas dos meses recentes (ver mesesRecentes), como faturasDosMeses. */
+export function faturasRecentes(
+  userId: string,
+  opcoes: { atualizar?: boolean } = {},
+) {
+  return faturasDosMeses(userId, mesesRecentes(), opcoes);
+}
+
 /** Como faturasDoAno, para meses quaisquer (YYYY-MM). */
 export async function faturasDosMeses(
   userId: string,
@@ -314,7 +334,8 @@ export async function faturasDosMeses(
   let cartoes = (await lerCache<CartaoFatura[]>(userId, [CHAVE_CARTOES])).get(
     CHAVE_CARTOES,
   );
-  if (!cartoes || atualizar) {
+  // Com o espelho, os cartões vêm sempre dele (é local e está em dia).
+  if (!cartoes || atualizar || (await cartoesDoEspelho(userId))) {
     const r = await consultarCartoes(userId);
     if (r.ok) {
       await gravarCache(userId, [{ chave: CHAVE_CARTOES, dados: r.dados }]);

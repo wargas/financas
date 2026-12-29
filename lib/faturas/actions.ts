@@ -10,14 +10,14 @@ import { deslocarParcelas, moverParcelas } from "./vinculo";
 import {
   atualizarFatura as atualizarUma,
   comprasDaFatura,
-  faturasDoAno,
+  faturasRecentes,
 } from "./despezzas";
 
-/** Consulta de novo no Despezzas as faturas do ano e guarda o resultado. */
-export async function atualizarFaturas(ano: number) {
+/** Consulta de novo no Despezzas os cartões e as faturas recentes e guarda o resultado. */
+export async function atualizarFaturas() {
   return executar(async () => {
     const user = await requireUser();
-    const r = await faturasDoAno(user.id, ano, { atualizar: true });
+    const r = await faturasRecentes(user.id, { atualizar: true });
     refresh();
     return { erro: r.erro };
   });
