@@ -4,6 +4,7 @@ import { z, ZodError } from "zod";
 import { ESCOPO_MCP_ESCRITA } from "@/lib/auth";
 import { ultimasCobrancas } from "@/lib/assinaturas/cobrancas";
 import { assinaturasDoUsuario } from "@/lib/assinaturas/queries";
+import { definirNomeNaFatura } from "@/lib/assinaturas/servico";
 import {
   alterarMovimentosEmLote,
   excluirMovimentos,
@@ -595,6 +596,33 @@ export function criarServidor(userId: string) {
         })),
       );
     },
+  );
+
+  servidor.registerTool(
+    "definir_nome_na_fatura",
+    {
+      title: "Definir nome na fatura da assinatura",
+      description:
+        "Define como a cobrança de uma assinatura aparece na fatura do cartão (trecho do título, sem diferenciar acentos e maiúsculas), para o app reconhecê-la na última cobrança e no alerta de assinatura com outro valor. Vazio ou null volta a reconhecer pelo histórico. O título de cada cobrança está em ultimaCobranca.titulo (de assinaturas) ou nas compras da fatura. Use o id de assinaturas. Devolve a assinatura com a última cobrança reconhecida com o nome novo.",
+      inputSchema: z.object({
+        id: z.number().int().positive().describe("Id da assinatura"),
+        nomeNaFatura: z
+          .string()
+          .nullable()
+          .describe("Trecho do título da cobrança no cartão (até 120 letras)"),
+      }),
+      ...comEscrita,
+    },
+    async ({ id, nomeNaFatura }) =>
+      gravar(async () => {
+        await definirNomeNaFatura(userId, id, nomeNaFatura);
+        const [assinaturas, cobrancas] = await Promise.all([
+          assinaturasDoUsuario(userId),
+          ultimasCobrancas(userId),
+        ]);
+        const a = assinaturas.find((x) => x.id === id);
+        return { ...a, ultimaCobranca: cobrancas[id] ?? null };
+      }),
   );
 
   servidor.registerTool(

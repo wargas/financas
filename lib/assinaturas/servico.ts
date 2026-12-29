@@ -88,6 +88,30 @@ export async function salvarAssinatura(
   }
 }
 
+/**
+ * Define (ou limpa, com vazio/null) o nome na fatura de uma assinatura: o trecho
+ * do título da cobrança no cartão usado para reconhecê-la.
+ */
+export async function definirNomeNaFatura(
+  userId: string,
+  id: number,
+  nomeNaFatura: string | null,
+) {
+  const { nomeNaFatura: nome } = assinaturaSchema
+    .pick({ nomeNaFatura: true })
+    .parse({ nomeNaFatura });
+  const [atual] = await db
+    .select({ id: assinatura.id })
+    .from(assinatura)
+    .where(and(eq(assinatura.id, id), eq(assinatura.userId, userId)));
+  if (!atual) throw new ErroDeUsuario("Assinatura não encontrada");
+  await db
+    .update(assinatura)
+    .set({ nomeNaFatura: nome })
+    .where(and(eq(assinatura.id, id), eq(assinatura.userId, userId)));
+  return nome;
+}
+
 export async function excluirAssinatura(userId: string, id: number) {
   const [r] = await db
     .delete(assinatura)
