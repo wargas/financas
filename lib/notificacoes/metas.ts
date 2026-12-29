@@ -11,6 +11,7 @@ import {
   lerMes,
   type AnoMes,
 } from "@/lib/datas";
+import { linkDoApp } from "./link";
 import { mensagemMetasEstouradas, type MetaEstourada } from "./mensagem-metas";
 import { configuracaoWhatsapp, enviarTexto } from "./whatsapp";
 
@@ -18,11 +19,7 @@ import { configuracaoWhatsapp, enviarTexto } from "./whatsapp";
 // competência, sem os "sem efeito"), uma vez por categoria e mês. Olha o mês atual
 // e o anterior: os futuros ainda são planejamento.
 
-const linkDoMes = (mes: string) =>
-  new URL(
-    `/?mes=${mes}`,
-    process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
-  ).href;
+const linkDoMes = (mes: string) => linkDoApp(`/?mes=${mes}`);
 
 /** Despesas com meta que o lançado passou no mês. */
 export async function estouradasNoMes(

@@ -24,7 +24,9 @@ de `ESPELHO_VALIDADE_HORAS` sem sincronizar.
   - fatura com saldo a pagar que vence em até 3 dias, ou venceu há até 5, sem o
     pagamento marcado como pago no caixa;
   - projeção do saldo dos próximos 3 meses abaixo de R$ 1.000 ou negativa (uma
-    vez por mês do menor saldo e por nível).
+    vez por mês do menor saldo e por nível);
+  - metas estouradas do mês atual e do anterior (uma vez por categoria e mês,
+    guardado em `alerta_meta`; o app também avisa ao gravar um lançamento).
 - No app, "Sincronizar agora" (em Contas e nos painéis de conciliação) faz uma
   rodada na hora para o próprio usuário. Salvar as credenciais também dispara uma.
 

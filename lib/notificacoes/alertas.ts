@@ -13,10 +13,13 @@ import {
   mensagemSaldoBaixo,
   type FaturaVencendo,
 } from "./mensagem-alertas";
+import { linkDoApp } from "./link";
+import { avisarMetasEstouradas } from "./metas";
 import { configuracaoWhatsapp, enviarTexto } from "./whatsapp";
 
 // Alertas pelo WhatsApp que dependem da data, não de uma ação do usuário: fatura
-// perto do vencimento (ou vencida) sem pagar e saldo projetado baixo. Rodam no
+// perto do vencimento (ou vencida) sem pagar, saldo projetado baixo e metas
+// estouradas. Rodam no
 // worker do espelho a cada rodada; cada alerta sai uma vez (tabela alerta_enviado).
 
 /** Avisa de faturas que vencem daqui a até tantos dias… */
@@ -36,14 +39,6 @@ const horaEmSaoPaulo = () =>
       timeZone: "America/Sao_Paulo",
     }).format(new Date()),
   );
-
-/** Link de uma página do app, se o endereço dele estiver configurado. */
-function linkDoApp(caminho: string) {
-  const base = process.env.APP_URL || process.env.BETTER_AUTH_URL;
-  return base && !/localhost|127\.0\.0\.1/.test(base)
-    ? new URL(caminho, base).href
-    : null;
-}
 
 /**
  * Faturas com saldo a pagar que vencem daqui a até DIAS_ANTES dias ou venceram
@@ -151,7 +146,7 @@ export async function verificarAlertas(
   userId: string,
   { hora = horaEmSaoPaulo() }: { hora?: number } = {},
 ) {
-  const enviados = { faturas: 0, saldo: 0 };
+  const enviados = { faturas: 0, saldo: 0, metas: 0 };
   if (hora < HORARIO.de || hora >= HORARIO.ate) return enviados;
   const config = await configuracaoWhatsapp(userId);
   if (!config) return enviados;
@@ -196,5 +191,9 @@ export async function verificarAlertas(
       }
     }
   }
+  // Metas estouradas também são verificadas ao gravar um lançamento no app; aqui
+  // pegam o que mudou por outros caminhos (importação, espelho, MCP fora de hora).
+  if (config.metasEstouradas)
+    enviados.metas = await avisarMetasEstouradas(userId);
   return enviados;
 }
