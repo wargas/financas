@@ -18,6 +18,7 @@ import {
 import { MENSAGEM_SEM_CREDENCIAIS } from "@/lib/despezzas";
 import { AvisoSemCredenciais } from "@/components/aviso-sem-credenciais";
 import { formatarBRL } from "@/lib/format";
+import { descreverProjecao } from "@/lib/faturas/projecao-texto";
 import {
   faturasProjetadas,
   type FaturaProjetadaNoFechamento,
@@ -296,27 +297,14 @@ function CardCartao({
  * cobrar e a média das compras à vista nos dias que faltam.
  */
 function ProjecaoNoFechamento({ p }: { p: FaturaProjetadaNoFechamento }) {
-  // A conta inteira à vista: o que já está na fatura (e de onde) mais o estimado.
-  const partes = [
-    `${formatarBRL(p.atual)} ${p.fonte === "banco" ? "no banco" : "no app"}`,
-    p.aVistaEstimado > 0 && `${formatarBRL(p.aVistaEstimado)} à vista`,
-    p.assinaturas > 0 && `${formatarBRL(p.assinaturas)} assinaturas`,
-  ].filter(Boolean);
-  const detalhe = [
-    `Já na fatura: ${formatarBRL(p.atual)} (${p.fonte === "banco" ? "valor do banco" : "soma no app"})`,
-    p.assinaturas > 0 &&
-      `Assinaturas até o fechamento: ${formatarBRL(p.assinaturas)}`,
-    `Compras à vista: média de ${formatarBRL(p.mediaAVista)} por fatura, ${p.diasRestantes} de ${p.diasCiclo} dias do ciclo pela frente = ${formatarBRL(p.aVistaEstimado)}`,
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const { conta, detalhe } = descreverProjecao(p);
   return (
     <div title={detalhe}>
       <dt className="text-xs text-muted-foreground">Projeção no fechamento</dt>
       <dd className="text-base font-semibold tabular-nums">
         {formatarBRL(p.projetada)}
       </dd>
-      <dd className="text-xs text-muted-foreground">{partes.join(" + ")}</dd>
+      <dd className="text-xs text-muted-foreground">{conta}</dd>
     </div>
   );
 }

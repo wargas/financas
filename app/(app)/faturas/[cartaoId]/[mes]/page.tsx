@@ -24,6 +24,11 @@ import {
 } from "@/lib/faturas/despezzas";
 import { formatarBRL } from "@/lib/format";
 import {
+  faturasProjetadas,
+  type FaturaProjetadaNoFechamento,
+} from "@/lib/faturas/projecao";
+import { descreverProjecao } from "@/lib/faturas/projecao-texto";
+import {
   listarOrigensDosLancamentos,
   listarTags,
 } from "@/lib/lancamentos/queries";
@@ -83,6 +88,16 @@ async function Conteudo({
   const cartao = guardada.cartao ?? cartoes.find((c) => c.id === cartaoId);
   if (!cartao) notFound();
   const { fatura } = guardada;
+  // Na fatura aberta, quanto ela deve fechar.
+  const projecao =
+    fatura?.status === "OPEN"
+      ? ((
+          await faturasProjetadas(user.id, {
+            cartoes: [cartao],
+            meses: [{ mes, faturas: { [cartaoId]: fatura } }],
+          })
+        )[cartaoId] ?? null)
+      : null;
 
   const resumo = resumoDaFatura(compras);
   const noApp = resumo.soma;
@@ -104,6 +119,7 @@ async function Conteudo({
           compras={compras.length}
           divisao={resumo}
           origens={origemDaFatura(compras)}
+          projecao={projecao}
           cartao={cartao}
           lancar={
             noApp > 0 ? (
@@ -166,6 +182,7 @@ function Resumo({
   compras,
   divisao,
   origens,
+  projecao,
   cartao,
   lancar,
 }: {
@@ -176,6 +193,8 @@ function Resumo({
   divisao: ReturnType<typeof resumoDaFatura>;
   /** A fatura pelo mês em que as compras foram feitas. */
   origens: OrigemNaFatura[];
+  /** Na fatura aberta, a projeção no fechamento. */
+  projecao: FaturaProjetadaNoFechamento | null;
   /** Botão de lançar no fluxo de caixa o valor apurado no app. */
   lancar: React.ReactNode;
   cartao: {
@@ -258,13 +277,31 @@ function Resumo({
       dica: null,
       largo: true,
     },
-    {
-      rotulo: "Fechamento / vencimento",
-      valor: fatura
-        ? `${diaMesAno(fatura.fechamento).slice(0, 5)} · ${diaMesAno(fatura.vencimento).slice(0, 5)}`
-        : `dia ${cartao.diaFechamento} · dia ${cartao.diaVencimento}`,
-      dica: cartao.banco ?? "Cartão manual",
-    },
+    projecao && fatura
+      ? {
+          rotulo: "Projeção no fechamento",
+          valor: (
+            <span title={descreverProjecao(projecao).detalhe}>
+              {formatarBRL(projecao.projetada)}
+            </span>
+          ),
+          dica: (
+            <>
+              {descreverProjecao(projecao).conta}
+              <span className="block">
+                fecha {diaMesAno(fatura.fechamento).slice(0, 5)} · vence{" "}
+                {diaMesAno(fatura.vencimento).slice(0, 5)}
+              </span>
+            </>
+          ),
+        }
+      : {
+          rotulo: "Fechamento / vencimento",
+          valor: fatura
+            ? `${diaMesAno(fatura.fechamento).slice(0, 5)} · ${diaMesAno(fatura.vencimento).slice(0, 5)}`
+            : `dia ${cartao.diaFechamento} · dia ${cartao.diaVencimento}`,
+          dica: cartao.banco ?? "Cartão manual",
+        },
   ];
   return (
     <dl className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-5">
