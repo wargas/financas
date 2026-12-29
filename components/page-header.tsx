@@ -1,7 +1,14 @@
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
-export function PageHeader({ titulo, children }: { titulo: string; children?: React.ReactNode }) {
+export function PageHeader({
+  titulo,
+  children,
+}: {
+  /** Texto, ou um controle no lugar do título (ex.: o seletor de cartão). */
+  titulo: React.ReactNode;
+  children?: React.ReactNode;
+}) {
   return (
     <header className="sticky top-0 z-10 flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b bg-background px-4 py-2 md:h-14 md:flex-nowrap md:py-0">
       <SidebarTrigger className="-ml-1" />

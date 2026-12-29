@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, List } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { formatarCompetencia, mesValido } from "@/lib/datas";
@@ -18,10 +18,10 @@ type Cartao = { id: string; nome: string };
 let cartoesConhecidos: Cartao[] = [];
 
 /**
- * Cabeçalho da página de detalhe da fatura: nome do cartão e mês, seletor de
- * cartão, link para todas as faturas e setas de mês. Com os dados (página
- * carregada), guarda os cartões; sem eles (enquanto carrega), lê o cartão e o mês
- * da URL e usa os cartões guardados.
+ * Cabeçalho da página de detalhe da fatura: voltar para os cartões, o cartão como
+ * título (um seletor para trocar, com mais de um) e o mês entre as setas. Com os
+ * dados (página carregada), guarda os cartões; sem eles (enquanto carrega), lê o
+ * cartão e o mês da URL e usa os cartões guardados.
  */
 export function CabecalhoFatura({
   cartoes,
@@ -41,24 +41,36 @@ export function CabecalhoFatura({
     cartaoIdCarregado ?? decodeURIComponent(params.cartaoId ?? "");
   const mes = mesCarregado ?? mesValido(params.mes);
   const nome = lista.find((c) => c.id === cartaoId)?.nome ?? "Fatura";
-  if (!mes) return <PageHeader titulo={nome} />;
-
-  const href = (m: string) => `/faturas/${cartaoId}/${m}`;
-  const voltar = `/faturas?${new URLSearchParams({ ano: mes.slice(0, 4), aba: "faturas", mes: mes.slice(5, 7) })}`;
-
-  return (
-    <PageHeader titulo={`${nome} · ${formatarCompetencia(mes)}`}>
-      {lista.length > 1 && (
-        <SeletorCartao cartoes={lista} cartaoId={cartaoId} mes={mes} />
-      )}
+  const titulo = (
+    <span className="flex min-w-0 items-center gap-1">
       <Button
         variant="ghost"
-        size="sm"
+        size="icon-sm"
+        aria-label="Voltar para os cartões"
+        title="Voltar para os cartões"
         nativeButton={false}
-        render={<Link href={voltar} />}
+        render={<Link href="/faturas" />}
       >
-        <List /> Todas as faturas
+        <ArrowLeft />
       </Button>
+      {lista.length > 1 && mes ? (
+        <SeletorCartao
+          cartoes={lista}
+          cartaoId={cartaoId}
+          mes={mes}
+          comoTitulo
+        />
+      ) : (
+        <span className="truncate px-1">{nome}</span>
+      )}
+    </span>
+  );
+  if (!mes) return <PageHeader titulo={titulo} />;
+
+  const href = (m: string) => `/faturas/${cartaoId}/${m}`;
+
+  return (
+    <PageHeader titulo={titulo}>
       <nav className="flex items-center gap-1" aria-label="Fatura">
         <Button
           variant="ghost"
@@ -69,6 +81,12 @@ export function CabecalhoFatura({
         >
           <ChevronLeft />
         </Button>
+        <span
+          className="min-w-20 text-center text-sm font-medium tabular-nums"
+          aria-live="polite"
+        >
+          {formatarCompetencia(mes)}
+        </span>
         <Button
           variant="ghost"
           size="icon-sm"
