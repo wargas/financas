@@ -55,6 +55,12 @@ import {
 } from "@/lib/lancamentos/servico";
 import { carregarPlano } from "@/lib/planejamento/queries";
 import { projecaoDeSaldo } from "@/lib/projecao/queries";
+import {
+  aplicarRegra,
+  excluirRegra,
+  regrasDoUsuario,
+  salvarRegra,
+} from "@/lib/regras/servico";
 import { HORIZONTES, type Horizonte } from "@/lib/projecao/tipos";
 import { excluirMetas, salvarMetas } from "@/lib/planejamento/servico";
 import { relatorioMetas } from "@/lib/relatorio/queries";
@@ -67,7 +73,7 @@ import {
 import { ErroDeUsuario } from "@/lib/resultado";
 
 const INSTRUCOES = `Finanças pessoais do usuário (planejador anual com metas mensais de gasto por categoria).
-- As ferramentas de leitura consultam; as de escrita criam e alteram, e excluir_lancamentos, excluir_movimentos_caixa e excluir_metas apagam (sem desfazer). Antes de gravar, confirme com o usuário o que vai mudar; antes de excluir, sempre.
+- As ferramentas de leitura consultam; as de escrita criam e alteram, e excluir_lancamentos, excluir_movimentos_caixa, excluir_metas e excluir_regra_categorizacao apagam (sem desfazer). Antes de gravar, confirme com o usuário o que vai mudar; antes de excluir, sempre.
 - Valores em reais (R$), números decimais; datas em YYYY-MM-DD e meses em YYYY-MM, no fuso de São Paulo.
 - "Competência" é o mês a que um lançamento se refere (pode diferir do mês da data).
 - Lançamentos "sem efeito" ficam fora de todos os totais.
@@ -837,6 +843,72 @@ export function criarServidor(userId: string) {
     },
     async ({ categoriaId, ano, meses, valor }) =>
       gravar(() => salvarMetas(userId, categoriaId, ano, meses, valor)),
+  );
+
+  servidor.registerTool(
+    "regras_categorizacao",
+    {
+      title: "Regras de categorização",
+      description:
+        'Regras "descrição contém o termo → categoria": valem ao importar do Despezzas, só para lançamentos do mesmo tipo da categoria (sem diferenciar acentos e maiúsculas; com mais de uma, vale a de termo mais longo). Cada uma traz a categoria, o tipo e aTrocar: quantos lançamentos já cadastrados ela pega e estão noutra categoria (aplicar_regra_categorizacao os move).',
+      annotations: somenteLeitura,
+    },
+    async () => json(await regrasDoUsuario(userId)),
+  );
+
+  servidor.registerTool(
+    "salvar_regra_categorizacao",
+    {
+      title: "Salvar regra de categorização",
+      description:
+        'Cria a regra "descrição contém o termo → categoria" ou, se já houver uma com o mesmo termo (sem diferenciar acentos e maiúsculas), troca a categoria dela. Não muda lançamentos já cadastrados (para isso, aplicar_regra_categorizacao). Use o id de listar_categorias.',
+      inputSchema: z.object({
+        termo: z
+          .string()
+          .describe('Trecho da descrição, ex.: "uber" (2 a 100 letras)'),
+        categoriaId: z.number().int().positive(),
+      }),
+      ...comEscrita,
+    },
+    async ({ termo, categoriaId }) =>
+      gravar(async () => {
+        const r = await salvarRegra(userId, { termo, categoriaId });
+        return { ...r, regras: await regrasDoUsuario(userId) };
+      }),
+  );
+
+  servidor.registerTool(
+    "excluir_regra_categorizacao",
+    {
+      title: "Excluir regra de categorização",
+      description:
+        "Exclui uma regra de categorização (não dá para desfazer; os lançamentos continuam como estão). Confirme com o usuário antes. Use o id de regras_categorizacao.",
+      inputSchema: z.object({ id: z.number().int().positive() }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+      scopeChallenge: requireScopes(ESCOPO_MCP_ESCRITA),
+    },
+    async ({ id }) =>
+      gravar(async () => {
+        await excluirRegra(userId, id);
+        return { excluida: id };
+      }),
+  );
+
+  servidor.registerTool(
+    "aplicar_regra_categorizacao",
+    {
+      title: "Aplicar regra de categorização",
+      description:
+        "Move para a categoria da regra os lançamentos já cadastrados que ela pega (a regra é a que vale para a descrição) e estão noutra categoria — são os aTrocar de regras_categorizacao. Confirme com o usuário quantos vão mudar antes. Devolve quantos foram alterados.",
+      inputSchema: z.object({ id: z.number().int().positive() }),
+      ...comEscrita,
+    },
+    async ({ id }) => gravar(() => aplicarRegra(userId, id)),
   );
 
   servidor.registerTool(
