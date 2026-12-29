@@ -38,3 +38,16 @@ export type LancamentoAssinaturasEntrada = {
   categoriaId: number;
   formaPagamento: FormaPagamento;
 };
+
+/** Última cobrança reconhecida de uma assinatura no Despezzas. */
+export type UltimaCobranca = {
+  data: string; // YYYY-MM-DD
+  /** Vencimento a que a cobrança corresponde. */
+  vencimento: string;
+  /** Em reais. */
+  valor: number;
+  /** Título da cobrança no cartão. */
+  titulo: string;
+  /** Diferente do valor cadastrado (1% ou mais). */
+  outroValor: boolean;
+};

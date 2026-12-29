@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { AssinaturasView } from "@/components/assinaturas/assinaturas-view";
 import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
+import { ultimasCobrancas } from "@/lib/assinaturas/cobrancas";
 import { assinaturasDoUsuario, mesesLancados } from "@/lib/assinaturas/queries";
 import { listarCategorias } from "@/lib/categorias/queries";
 import { cartoesDoDespezzas } from "@/lib/faturas/despezzas";
@@ -32,17 +33,20 @@ export default function AssinaturasPage() {
 
 async function Conteudo() {
   const user = await requireUser();
-  const [assinaturas, categorias, lancados, cartoes] = await Promise.all([
-    assinaturasDoUsuario(user.id),
-    listarCategorias(user.id),
-    mesesLancados(user.id),
-    cartoesDoDespezzas(user.id),
-  ]);
+  const [assinaturas, categorias, lancados, cartoes, cobrancas] =
+    await Promise.all([
+      assinaturasDoUsuario(user.id),
+      listarCategorias(user.id),
+      mesesLancados(user.id),
+      cartoesDoDespezzas(user.id),
+      ultimasCobrancas(user.id),
+    ]);
   return (
     <AssinaturasView
       assinaturas={assinaturas}
       categorias={categorias.filter((c) => c.tipo === "despesa")}
       lancados={lancados}
+      cobrancas={cobrancas}
       cartoes={cartoes.map(({ id, nome, banco }) => ({ id, nome, banco }))}
       hoje={hojeISO()}
     />

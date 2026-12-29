@@ -2,6 +2,7 @@ import "server-only";
 import { McpServer, requireScopes } from "@modelcontextprotocol/server";
 import { z, ZodError } from "zod";
 import { ESCOPO_MCP_ESCRITA } from "@/lib/auth";
+import { ultimasCobrancas } from "@/lib/assinaturas/cobrancas";
 import { assinaturasDoUsuario } from "@/lib/assinaturas/queries";
 import {
   alterarMovimentosEmLote,
@@ -579,10 +580,21 @@ export function criarServidor(userId: string) {
     {
       title: "Assinaturas",
       description:
-        "Assinaturas e serviços recorrentes: valor mensal, dia do vencimento, cartão da cobrança e nomeNaFatura (trecho do título da cobrança no cartão, se informado).",
+        "Assinaturas e serviços recorrentes: valor mensal, dia do vencimento, cartão da cobrança e nomeNaFatura (trecho do título da cobrança no cartão, se informado) e ultimaCobranca: a última cobrança reconhecida no Despezzas (data, vencimento, valor, título no cartão e outroValor quando difere 1% ou mais do cadastrado; null se não reconhecida).",
       annotations: somenteLeitura,
     },
-    async () => json(await assinaturasDoUsuario(userId)),
+    async () => {
+      const [assinaturas, cobrancas] = await Promise.all([
+        assinaturasDoUsuario(userId),
+        ultimasCobrancas(userId),
+      ]);
+      return json(
+        assinaturas.map((a) => ({
+          ...a,
+          ultimaCobranca: cobrancas[a.id] ?? null,
+        })),
+      );
+    },
   );
 
   servidor.registerTool(

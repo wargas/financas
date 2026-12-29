@@ -34,6 +34,7 @@ import type {
   Assinatura,
   MesLancado,
   OpcaoCartao,
+  UltimaCobranca,
 } from "@/lib/assinaturas/tipos";
 import type { OpcaoCategoria } from "@/lib/categorias/tipos";
 import { formatarData } from "@/lib/datas";
@@ -52,6 +53,7 @@ export function AssinaturasView({
   assinaturas,
   categorias,
   lancados,
+  cobrancas,
   cartoes,
   hoje,
 }: {
@@ -59,6 +61,8 @@ export function AssinaturasView({
   /** Categorias de despesa, para lançar. */
   categorias: OpcaoCategoria[];
   lancados: MesLancado[];
+  /** Última cobrança reconhecida no Despezzas, por id da assinatura. */
+  cobrancas: Record<number, UltimaCobranca>;
   /** Cartões de crédito do Despezzas (vazio sem credenciais). */
   cartoes: OpcaoCartao[];
   /** "YYYY-MM-DD" */
@@ -198,6 +202,9 @@ export function AssinaturasView({
                 <TableHead className="hidden sm:table-cell">
                   Lançado até
                 </TableHead>
+                <TableHead className="hidden text-right md:table-cell">
+                  Última cobrança
+                </TableHead>
                 <TableHead className="text-right">Valor mensal</TableHead>
                 <TableHead className="w-10 sm:w-20">
                   <span className="sr-only">Ações</span>
@@ -230,6 +237,7 @@ export function AssinaturasView({
                 ) : (
                   <span className="text-muted-foreground">Não lançado</span>
                 );
+                const cobranca = cobrancas[a.id];
                 return (
                   <TableRow
                     key={a.id}
@@ -260,6 +268,16 @@ export function AssinaturasView({
                           ? `Lançado até ${rotuloMes(ultimo)}`
                           : "Não lançado"}
                       </div>
+                      {/* Até o md a última cobrança vai para baixo do nome. */}
+                      {cobranca && (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground md:hidden">
+                          <span>
+                            Cobrada {formatarBRL(cobranca.valor)} em{" "}
+                            {formatarData(cobranca.data).slice(0, 5)}
+                          </span>
+                          <Diferenca cobranca={cobranca} valor={a.valor} />
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="hidden tabular-nums sm:table-cell">
                       <div className="flex items-center gap-2">
@@ -268,6 +286,27 @@ export function AssinaturasView({
                     </TableCell>
                     <TableCell className="hidden tabular-nums sm:table-cell">
                       {lancadoAte}
+                    </TableCell>
+                    <TableCell className="hidden text-right tabular-nums md:table-cell">
+                      {cobranca ? (
+                        <div
+                          className="flex flex-col items-end gap-0.5"
+                          title={`Cobrada em ${formatarData(cobranca.data)} como "${cobranca.titulo}"`}
+                        >
+                          <span>{formatarBRL(cobranca.valor)}</span>
+                          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <Diferenca cobranca={cobranca} valor={a.valor} />
+                            {formatarData(cobranca.data).slice(0, 5)}
+                          </span>
+                        </div>
+                      ) : (
+                        <span
+                          className="text-muted-foreground"
+                          title="Nenhuma cobrança reconhecida no Despezzas nos últimos meses. Preencha o nome na fatura da assinatura."
+                        >
+                          —
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatarBRL(a.valor)}
@@ -304,6 +343,7 @@ export function AssinaturasView({
                 <TableCell>Total por mês</TableCell>
                 <TableCell className="hidden sm:table-cell" />
                 <TableCell className="hidden sm:table-cell" />
+                <TableCell className="hidden md:table-cell" />
                 <TableCell className="text-right tabular-nums">
                   {formatarBRL(mensal)}
                 </TableCell>
@@ -323,5 +363,26 @@ export function AssinaturasView({
         hoje={hoje}
       />
     </div>
+  );
+}
+
+/** Diferença da cobrança para o valor cadastrado, quando é de 1% ou mais. */
+function Diferenca({
+  cobranca,
+  valor,
+}: {
+  cobranca: UltimaCobranca;
+  valor: number;
+}) {
+  if (!cobranca.outroValor) return null;
+  const pct = Math.round(((cobranca.valor - valor) / valor) * 100);
+  return (
+    <Badge
+      variant={pct > 0 ? "destructive" : "secondary"}
+      title={`Cadastrada ${formatarBRL(valor)}`}
+    >
+      {pct > 0 ? "+" : "−"}
+      {Math.abs(pct)}%
+    </Badge>
   );
 }

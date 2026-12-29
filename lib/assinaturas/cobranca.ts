@@ -81,8 +81,8 @@ export function cobrancaDoVencimento(
   a: AssinaturaCobrada,
   cobrancas: Cobranca[],
   hoje: string,
+  vencimento = vencimentoAtual(a.diaVencimento, hoje),
 ): (Cobranca & { vencimento: string }) | null {
-  const vencimento = vencimentoAtual(a.diaVencimento, hoje);
   const doCartao = cobrancas.filter(
     (c) => !a.cartaoId || c.cartaoId === a.cartaoId,
   );
@@ -119,3 +119,26 @@ export function cobrancaDoVencimento(
 /** Se a cobrança difere do valor cadastrado o bastante para avisar. */
 export const valorMudou = (cadastrado: number, cobrado: number) =>
   Math.abs(cobrado - cadastrado) >= Math.max(1, cadastrado * DIFERENCA_MINIMA);
+
+/**
+ * A última cobrança reconhecida: a do vencimento atual ou, se ainda não veio, a de
+ * um dos vencimentos anteriores (até `meses` para trás).
+ */
+export function ultimaCobranca(
+  a: AssinaturaCobrada,
+  cobrancas: Cobranca[],
+  hoje: string,
+  meses = 3,
+) {
+  let vencimento = vencimentoAtual(a.diaVencimento, hoje);
+  for (let i = 0; i <= meses; i++) {
+    const c = cobrancaDoVencimento(a, cobrancas, hoje, vencimento);
+    if (c) return c;
+    const [ano, mes] = vencimento.split("-").map(Number);
+    vencimento =
+      mes === 1
+        ? vencimentoNoMes(a.diaVencimento, ano - 1, 12)
+        : vencimentoNoMes(a.diaVencimento, ano, mes - 1);
+  }
+  return null;
+}

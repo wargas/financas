@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   cobrancaDoVencimento,
   tituloAprendido,
+  ultimaCobranca,
   valorMudou,
   vencimentoAtual,
   type AssinaturaCobrada,
@@ -95,4 +96,15 @@ test("valor mudou: pelo menos 1% (e 1 centavo)", () => {
   assert.equal(valorMudou(4490, 4500), false);
   assert.equal(valorMudou(4490, 4540), true);
   assert.equal(valorMudou(50, 51), true);
+});
+
+test("última cobrança: volta aos vencimentos anteriores", () => {
+  const hist = [
+    c("2026-10-24", "PGTO*XPTO", 4490),
+    c("2026-11-25", "PGTO*XPTO", 4990),
+  ];
+  const r = ultimaCobranca(streaming, hist, "2026-12-29");
+  assert.equal(r?.valorCentavos, 4990);
+  assert.equal(r?.vencimento, "2026-11-24");
+  assert.equal(ultimaCobranca(streaming, hist, "2026-12-29", 0), null);
 });
