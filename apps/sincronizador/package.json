@@ -1,0 +1,18 @@
+{
+  "name": "@financas/sincronizador",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun --env-file=../../.env --preload ./preload.ts ./worker.ts",
+    "uma-vez": "bun --env-file=../../.env --preload ./preload.ts ./worker.ts --uma-vez"
+  },
+  "dependencies": {
+    "@financas/core": "workspace:*",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "typescript": "^5"
+  }
+}

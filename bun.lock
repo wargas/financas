@@ -4,22 +4,43 @@
   "workspaces": {
     "": {
       "name": "financas",
+      "devDependencies": {
+        "@types/node": "^20",
+        "eslint": "^10",
+        "eslint-config-next": "16.5.0",
+        "typescript": "^5",
+      },
+    },
+    "apps/sincronizador": {
+      "name": "@financas/sincronizador",
+      "version": "0.1.0",
+      "dependencies": {
+        "@financas/core": "workspace:*",
+        "server-only": "^0.0.1",
+      },
+      "devDependencies": {
+        "@types/node": "^20",
+        "typescript": "^5",
+      },
+    },
+    "apps/web": {
+      "name": "@financas/web",
+      "version": "0.1.0",
       "dependencies": {
         "@base-ui/react": "^1.9.0",
         "@better-auth/cimd": "^1.7.32",
         "@better-auth/mcp": "^1.7.32",
         "@better-auth/oauth-provider": "^1.7.32",
+        "@financas/core": "workspace:*",
         "@modelcontextprotocol/server": "^2.6.0",
         "ag-grid-community": "^36.3.0",
         "ag-grid-react": "^36.3.0",
-        "axios": "^1.22.0",
         "better-auth": "^1.7.32",
         "class-variance-authority": "^0.7.1",
         "cn": "^0.5.2",
         "date-fns": "^4.4.0",
         "drizzle-orm": "^0.45.4",
         "lucide-react": "^1.87.0",
-        "mysql2": "^3.26.1",
         "next": "16.5.0",
         "next-themes": "^0.4.6",
         "react": "19.3.1",
@@ -37,11 +58,24 @@
         "@types/node": "^20",
         "@types/react": "^19",
         "@types/react-dom": "^19",
+        "tailwindcss": "4.3.3",
+        "typescript": "^5",
+      },
+    },
+    "packages/core": {
+      "name": "@financas/core",
+      "version": "0.1.0",
+      "dependencies": {
+        "axios": "^1.22.0",
+        "drizzle-orm": "^0.45.4",
+        "mysql2": "^3.26.1",
+        "server-only": "^0.0.1",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@types/node": "^20",
         "dotenv": "^18.0.10",
         "drizzle-kit": "^0.31.11",
-        "eslint": "^10",
-        "eslint-config-next": "16.5.0",
-        "tailwindcss": "4.3.3",
         "typescript": "^5",
       },
     },
@@ -222,6 +256,12 @@
     "@eslint/object-schema": ["@eslint/object-schema@3.0.5", "", {}, "sha512-vqTaUEgxzm+YDSdElad6PiRoX4t8VGDjCtt05zn4nU810UIx/uNEV7/lZJ6KwFThKZOzOxzXy48da+No7HZaMw=="],
 
     "@eslint/plugin-kit": ["@eslint/plugin-kit@0.7.3", "", { "dependencies": { "@eslint/core": "^1.2.1", "levn": "^0.4.1" } }, "sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q=="],
+
+    "@financas/core": ["@financas/core@workspace:packages/core"],
+
+    "@financas/sincronizador": ["@financas/sincronizador@workspace:apps/sincronizador"],
+
+    "@financas/web": ["@financas/web@workspace:apps/web"],
 
     "@floating-ui/core": ["@floating-ui/core@1.8.0", "", { "dependencies": { "@floating-ui/utils": "^0.2.12" } }, "sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ=="],
 
