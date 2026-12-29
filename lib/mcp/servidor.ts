@@ -66,6 +66,7 @@ import {
 import { HORIZONTES, type Horizonte } from "@/lib/projecao/tipos";
 import { excluirMetas, salvarMetas } from "@/lib/planejamento/servico";
 import { relatorioMetas } from "@/lib/relatorio/queries";
+import { situacaoDosAlertas } from "@/lib/notificacoes/situacao";
 import type { LancamentoLinha } from "@/lib/lancamentos/tipos";
 import {
   candidatosConciliacaoCaixa,
@@ -427,6 +428,38 @@ export function criarServidor(userId: string) {
           ...f,
           link: linkFatura(f.cartaoId, f.mes),
         })),
+      });
+    },
+  );
+
+  servidor.registerTool(
+    "alertas",
+    {
+      title: "Alertas pelo WhatsApp",
+      description:
+        "Situação dos alertas pelo WhatsApp (só leitura, não manda nada): se o WhatsApp está configurado e quais avisos estão ligados (novas transações, metas estouradas, fatura para pagar, saldo projetado baixo), as regras de cada um, o que dispararia hoje com a data em que já foi avisado (avisadaEm/avisadoEm; null se ainda não saiu) e os avisos enviados nos últimos dias (padrão 60). Na chave de fatura, cartaoId:mes; de saldo, baixo|negativo:mês do menor saldo; de meta, categoria:mês.",
+      inputSchema: z.object({
+        dias: z
+          .number()
+          .int()
+          .min(1)
+          .max(365)
+          .optional()
+          .describe("Quantos dias de avisos enviados mostrar (padrão 60)"),
+      }),
+      annotations: somenteLeitura,
+    },
+    async ({ dias }) => {
+      const s = await situacaoDosAlertas(userId, { dias });
+      return json({
+        ...s,
+        hoje: {
+          ...s.hoje,
+          faturasParaPagar: s.hoje.faturasParaPagar.map((f) => ({
+            ...f,
+            link: linkFatura(f.cartaoId, f.mes),
+          })),
+        },
       });
     },
   );

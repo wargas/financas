@@ -25,7 +25,7 @@ const linkDoMes = (mes: string) =>
   ).href;
 
 /** Despesas com meta que o lançado passou no mês. */
-async function estouradasNoMes(
+export async function estouradasNoMes(
   userId: string,
   am: AnoMes,
 ): Promise<(MetaEstourada & { categoriaId: number })[]> {

@@ -20,13 +20,13 @@ import { configuracaoWhatsapp, enviarTexto } from "./whatsapp";
 // worker do espelho a cada rodada; cada alerta sai uma vez (tabela alerta_enviado).
 
 /** Avisa de faturas que vencem daqui a até tantos dias… */
-const DIAS_ANTES = 3;
+export const DIAS_ANTES = 3;
 /** …ou que venceram há até tantos dias sem pagar. */
-const DIAS_DEPOIS = 5;
+export const DIAS_DEPOIS = 5;
 /** Meses da projeção de saldo olhados para o alerta de saldo baixo. */
-const MESES_SALDO = 3 as const;
+export const MESES_SALDO = 3 as const;
 /** Só manda entre essas horas (São Paulo), para não acordar ninguém. */
-const HORARIO = { de: 8, ate: 21 };
+export const HORARIO = { de: 8, ate: 21 };
 
 const horaEmSaoPaulo = () =>
   Number(
