@@ -18,6 +18,13 @@ de `ESPELHO_VALIDADE_HORAS` sem sincronizar.
   data da compra e pelos dias de fechamento e vencimento, a seguinte se a compra
   foi perto do fechamento, e a que estiver guardada como aberta). O aviso no
   WhatsApp mostra o valor novo.
+- Depois de cada rodada, o worker manda os alertas do WhatsApp que dependem da
+  data, se o usuário ligou em Configurações (só entre 8h e 21h, e cada um uma
+  vez só, guardado em `alerta_enviado`):
+  - fatura com saldo a pagar que vence em até 3 dias, ou venceu há até 5, sem o
+    pagamento marcado como pago no caixa;
+  - projeção do saldo dos próximos 3 meses abaixo de R$ 1.000 ou negativa (uma
+    vez por mês do menor saldo e por nível).
 - No app, "Sincronizar agora" (em Contas e nos painéis de conciliação) faz uma
   rodada na hora para o próprio usuário. Salvar as credenciais também dispara uma.
 
@@ -25,7 +32,8 @@ de `ESPELHO_VALIDADE_HORAS` sem sincronizar.
 
 Precisa de um `.env` na raiz do repositório com `DATABASE_URL` e
 `CREDENCIAIS_CHAVE` (as mesmas do app). `ESPELHO_INTERVALO_MIN` é opcional
-(padrão 10).
+(padrão 10). `APP_URL`, o endereço público do app, também é opcional: com ele,
+os alertas levam o link da página.
 
 ```bash
 docker compose -f espelho/docker-compose.yml up -d --build
@@ -44,4 +52,4 @@ O serviço roda no Dokploy como a aplicação `espelho` do projeto `financas`: b
 pelo `espelho/Dockerfile` (contexto na raiz), com deploy automático a cada push no
 `main` que mexa em `espelho/`, `lib/`, `package.json`, `bun.lock` ou
 `tsconfig.json`. As variáveis (`DATABASE_URL`, `CREDENCIAIS_CHAVE`,
-`ESPELHO_INTERVALO_MIN`) ficam na aba Environment do serviço.
+`ESPELHO_INTERVALO_MIN`, `APP_URL`) ficam na aba Environment do serviço.

@@ -35,6 +35,8 @@ export async function salvarConfigWhatsapp(input: {
   telefone: string;
   novasTransacoes: boolean;
   metasEstouradas: boolean;
+  faturasVencendo: boolean;
+  saldoBaixo: boolean;
 }) {
   return executar(async () => {
     const user = await requireUser();

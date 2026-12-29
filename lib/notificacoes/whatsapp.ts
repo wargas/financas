@@ -66,5 +66,7 @@ export async function configuracaoWhatsapp(userId: string) {
     telefone: c.telefone,
     novasTransacoes: c.novasTransacoes,
     metasEstouradas: c.metasEstouradas,
+    faturasVencendo: c.faturasVencendo,
+    saldoBaixo: c.saldoBaixo,
   };
 }

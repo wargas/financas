@@ -37,6 +37,10 @@ export function WhatsappForm({ config }: { config: ConfigWhatsapp | null }) {
   const [metasEstouradas, setMetasEstouradas] = useState(
     config?.metasEstouradas ?? true,
   );
+  const [faturasVencendo, setFaturasVencendo] = useState(
+    config?.faturasVencendo ?? true,
+  );
+  const [saldoBaixo, setSaldoBaixo] = useState(config?.saldoBaixo ?? true);
   const [salvando, startSalvar] = useTransition();
   const [testando, startTestar] = useTransition();
   const [removendo, startRemover] = useTransition();
@@ -49,6 +53,8 @@ export function WhatsappForm({ config }: { config: ConfigWhatsapp | null }) {
         telefone,
         novasTransacoes,
         metasEstouradas,
+        faturasVencendo,
+        saldoBaixo,
       });
       if (!r.ok) return void toast.error(r.erro);
       toast.success("Notificações do WhatsApp salvas");
@@ -153,6 +159,17 @@ export function WhatsappForm({ config }: { config: ConfigWhatsapp | null }) {
               onCheckedChange={setMetasEstouradas}
             />
             Avisar quando uma despesa passar da meta do mês
+          </Label>
+          <Label className="flex items-center gap-3 font-normal">
+            <Switch
+              checked={faturasVencendo}
+              onCheckedChange={setFaturasVencendo}
+            />
+            Avisar de fatura do cartão vencendo (ou vencida) sem pagar
+          </Label>
+          <Label className="flex items-center gap-3 font-normal">
+            <Switch checked={saldoBaixo} onCheckedChange={setSaldoBaixo} />
+            Avisar quando a projeção do saldo ficar baixa ou negativa
           </Label>
         </form>
       </CardContent>

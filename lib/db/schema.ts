@@ -544,8 +544,30 @@ export const notificacaoWhatsapp = mysqlTable("notificacao_whatsapp", {
   novasTransacoes: boolean("novas_transacoes").notNull().default(true),
   /** Avisar quando o lançado de uma despesa passar da meta do mês. */
   metasEstouradas: boolean("metas_estouradas").notNull().default(true),
+  /** Avisar de fatura de cartão perto do vencimento (ou vencida) sem pagar. */
+  faturasVencendo: boolean("faturas_vencendo").notNull().default(true),
+  /** Avisar quando a projeção do saldo ficar abaixo do limite ou negativa. */
+  saldoBaixo: boolean("saldo_baixo").notNull().default(true),
   atualizadoEm: timestamp("atualizado_em", { fsp: 3 }).notNull().defaultNow(),
 });
+
+// Alerta já mandado pelo WhatsApp (fatura vencendo, saldo baixo…): um por tipo e
+// chave (ex.: "<cartão>:<mês>"), para não repetir a cada rodada do worker.
+export const alertaEnviado = mysqlTable(
+  "alerta_enviado",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: varchar("user_id", { length: 36 })
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    tipo: varchar("tipo", { length: 30 }).notNull(),
+    chave: varchar("chave", { length: 120 }).notNull(),
+    enviadoEm: timestamp("enviado_em", { fsp: 3 }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("alerta_enviado_uq").on(t.userId, t.tipo, t.chave),
+  ],
+);
 
 // Aviso de meta estourada já mandado pelo WhatsApp: um por categoria e mês, para
 // não repetir a cada lançamento novo.

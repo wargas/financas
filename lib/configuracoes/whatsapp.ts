@@ -14,6 +14,8 @@ export type ConfigWhatsapp = {
   telefone: string;
   novasTransacoes: boolean;
   metasEstouradas: boolean;
+  faturasVencendo: boolean;
+  saldoBaixo: boolean;
   atualizadoEm: string;
 };
 
@@ -26,6 +28,8 @@ export async function configWhatsapp(
       telefone: notificacaoWhatsapp.telefone,
       novasTransacoes: notificacaoWhatsapp.novasTransacoes,
       metasEstouradas: notificacaoWhatsapp.metasEstouradas,
+      faturasVencendo: notificacaoWhatsapp.faturasVencendo,
+      saldoBaixo: notificacaoWhatsapp.saldoBaixo,
       atualizadoEm: notificacaoWhatsapp.atualizadoEm,
     })
     .from(notificacaoWhatsapp)
@@ -53,22 +57,29 @@ const entrada = z.object({
   telefone,
   novasTransacoes: z.boolean(),
   metasEstouradas: z.boolean().default(true),
+  faturasVencendo: z.boolean().default(true),
+  saldoBaixo: z.boolean().default(true),
 });
 
 export async function salvarConfigWhatsapp(
   userId: string,
   input: z.input<typeof entrada>,
 ) {
-  const { token, telefone, novasTransacoes, metasEstouradas } =
-    entrada.parse(input);
+  const avisos = entrada.parse(input);
+  const { token, telefone } = avisos;
+  const ligados = {
+    novasTransacoes: avisos.novasTransacoes,
+    metasEstouradas: avisos.metasEstouradas,
+    faturasVencendo: avisos.faturasVencendo,
+    saldoBaixo: avisos.saldoBaixo,
+  };
   const atualizadoEm = new Date();
   if (token) {
     const valores = {
       tokenCifrado: cifrar(token),
       tokenFinal: token.slice(-4),
       telefone,
-      novasTransacoes,
-      metasEstouradas,
+      ...ligados,
       atualizadoEm,
     };
     await db
@@ -79,7 +90,7 @@ export async function salvarConfigWhatsapp(
   }
   const r = await db
     .update(notificacaoWhatsapp)
-    .set({ telefone, novasTransacoes, metasEstouradas, atualizadoEm })
+    .set({ telefone, ...ligados, atualizadoEm })
     .where(eq(notificacaoWhatsapp.userId, userId));
   if (r[0].affectedRows === 0)
     throw new ErroDeUsuario("Informe a chave da API do WhatsApp.");
@@ -99,6 +110,6 @@ export async function testarWhatsapp(userId: string) {
   await enviarTexto(
     config.token,
     config.telefone,
-    "*Finanças*: notificações pelo WhatsApp funcionando. Você vai receber os avisos ligados em Configurações (transações novas no Despezzas e metas estouradas).",
+    "*Finanças*: notificações pelo WhatsApp funcionando. Você vai receber os avisos ligados em Configurações (transações novas no Despezzas, metas estouradas, faturas para pagar e saldo baixo).",
   );
 }
