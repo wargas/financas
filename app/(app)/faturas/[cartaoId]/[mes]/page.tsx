@@ -1,17 +1,14 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, ChevronRight, List } from "lucide-react";
+import { CabecalhoFatura } from "@/components/faturas/cabecalho-fatura";
 import { ComprasNoApp } from "@/components/faturas/compras-no-app";
 import { ComprasNoDespezzas } from "@/components/faturas/compras-no-despezzas";
 import { ExportarFatura } from "@/components/faturas/exportar-fatura";
 import { OrigemPizza } from "@/components/faturas/origem-pizza";
-import { SeletorCartao } from "@/components/faturas/seletor-cartao";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { listarCategorias } from "@/lib/categorias/queries";
-import { formatarCompetencia, hojeISO, mesValido } from "@/lib/datas";
-import { somarMesesFatura } from "@/lib/faturas/ciclo";
+import { hojeISO, mesValido } from "@/lib/datas";
 import { faturasNoCaixa } from "@/lib/faturas/caixa";
 import {
   comprasNoApp,
@@ -50,8 +47,12 @@ export default function DetalheFaturaPage({
     <Suspense
       fallback={
         <>
-          <PageHeader titulo="Fatura" />
-          <p className="p-6 text-muted-foreground">Carregando…</p>
+          {/* Trocando de cartão ou mês, o cabeçalho continua (lê a URL); no
+              primeiro carregamento, um cabeçalho simples. */}
+          <Suspense fallback={<PageHeader titulo="Fatura" />}>
+            <CabecalhoFatura />
+          </Suspense>
+          <Carregando />
         </>
       }
     >
@@ -83,54 +84,19 @@ async function Conteudo({
   if (!cartao) notFound();
   const { fatura } = guardada;
 
-  const titulo = `${cartao.nome} · ${formatarCompetencia(mes)}`;
-  const href = (m: string) => `/faturas/${cartaoId}/${m}`;
-  const voltar = `/faturas?${new URLSearchParams({ ano: mes.slice(0, 4), aba: "faturas", mes: mes.slice(5, 7) })}`;
   const resumo = resumoDaFatura(compras);
   const noApp = resumo.soma;
 
   return (
     <>
-      <PageHeader titulo={titulo}>
-        {cartoes.length > 1 && (
-          <SeletorCartao
-            cartoes={(cartoes.some((c) => c.id === cartaoId)
-              ? cartoes
-              : [cartao, ...cartoes]
-            ).map((c) => ({ id: c.id, nome: c.nome }))}
-            cartaoId={cartaoId}
-            mes={mes}
-          />
-        )}
-        <Button
-          variant="ghost"
-          size="sm"
-          nativeButton={false}
-          render={<Link href={voltar} />}
-        >
-          <List /> Todas as faturas
-        </Button>
-        <nav className="flex items-center gap-1" aria-label="Fatura">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Fatura anterior"
-            nativeButton={false}
-            render={<Link href={href(somarMesesFatura(mes, -1))} />}
-          >
-            <ChevronLeft />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Próxima fatura"
-            nativeButton={false}
-            render={<Link href={href(somarMesesFatura(mes, 1))} />}
-          >
-            <ChevronRight />
-          </Button>
-        </nav>
-      </PageHeader>
+      <CabecalhoFatura
+        cartoes={(cartoes.some((c) => c.id === cartaoId)
+          ? cartoes
+          : [cartao, ...cartoes]
+        ).map((c) => ({ id: c.id, nome: c.nome }))}
+        cartaoId={cartaoId}
+        mes={mes}
+      />
       <main className="flex flex-1 flex-col gap-6 p-4 md:p-6">
         <Resumo
           fatura={fatura}
@@ -166,6 +132,30 @@ async function Conteudo({
         <ComprasNoDespezzas cartaoId={cartaoId} mes={mes} />
       </main>
     </>
+  );
+}
+
+/** Enquanto a fatura carrega: o lugar dos cards e da lista de compras. */
+function Carregando() {
+  return (
+    <main
+      className="flex flex-1 flex-col gap-6 p-4 md:p-6"
+      aria-busy="true"
+      aria-label="Carregando a fatura"
+    >
+      <div className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-5">
+        {[1, 2, 3, 4].map((i) => (
+          <Skeleton
+            key={i}
+            className={
+              i === 3 ? "col-span-2 h-28 rounded-xl" : "h-28 rounded-xl"
+            }
+          />
+        ))}
+      </div>
+      <Skeleton className="h-6 w-48 rounded-md" />
+      <Skeleton className="h-96 rounded-xl" />
+    </main>
   );
 }
 
