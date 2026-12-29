@@ -30,6 +30,7 @@ import {
   type CompraNaFatura,
 } from "@/lib/faturas/compras";
 import { rotuloParcelas } from "@/lib/faturas/ciclo";
+import { faturasProjetadas, projecaoDaFatura } from "@/lib/faturas/projecao";
 import {
   alterarFaturasDasCompras,
   deslocarParcelas,
@@ -39,6 +40,7 @@ import {
   comprasDaFatura,
   faturasAbertas,
   faturasDoAno,
+  faturasRecentes,
 } from "@/lib/faturas/despezzas";
 import {
   buscarLancamento,
@@ -434,16 +436,19 @@ export function criarServidor(userId: string) {
     {
       title: "Faturas dos cartões",
       description:
-        "Faturas de cada cartão de crédito (do Despezzas) nos meses do ano: valor, fechamento, vencimento e situação. Em faturasAbertas, a fatura aberta de cada cartão (mês de vencimento) e o link da página dela no app.",
+        "Faturas de cada cartão de crédito (do Despezzas) nos meses do ano: valor, fechamento, vencimento e situação. Em faturasAbertas, a fatura aberta de cada cartão (mês de vencimento), o link da página dela no app e a projecao no fechamento: projetada = atual (o maior entre a soma no app e o valor no banco; fonte diz qual) + assinaturas do cartão a cobrar até o fechamento + aVistaEstimado (a média das compras à vista das 3 faturas anteriores, mediaAVista, na proporção dos diasRestantes do ciclo de diasCiclo).",
       inputSchema: z.object({ ano: ano.optional() }),
       annotations: somenteLeitura,
     },
     async ({ ano }) => {
       const dados = await faturasDoAno(userId, ano ?? anoAtual());
-      const abertas = await faturasAbertas(
-        userId,
-        dados.cartoes.map((c) => c.id),
-      );
+      const [abertas, projecoes] = await Promise.all([
+        faturasAbertas(
+          userId,
+          dados.cartoes.map((c) => c.id),
+        ),
+        faturasRecentes(userId).then((r) => faturasProjetadas(userId, r)),
+      ]);
       return json({
         ...dados,
         faturasAbertas: dados.cartoes.flatMap((c) => {
@@ -455,6 +460,8 @@ export function criarServidor(userId: string) {
                   cartao: c.nome,
                   mes,
                   link: linkFatura(c.id, mes),
+                  projecao:
+                    projecoes[c.id]?.mes === mes ? projecoes[c.id] : null,
                 },
               ]
             : [];
@@ -468,7 +475,7 @@ export function criarServidor(userId: string) {
     {
       title: "Compras de uma fatura",
       description:
-        "Compras de uma fatura de cartão: as do app (lançamentos no cartão com essa fatura; ids para editar) e as do Despezzas (consultado na hora; noApp diz em que fatura do app cada uma está). Em noApp, a soma (sem as sem efeito) e quanto dela é de compras à vista e de parceladas (aVista e parceladas, com valor e quantidade). Sem mes, abre a fatura aberta do cartão. Devolve também o mês da fatura, se é a aberta e o link da página dela no app. Use o id do cartão que vem em faturas_dos_cartoes.",
+        "Compras de uma fatura de cartão: as do app (lançamentos no cartão com essa fatura; ids para editar) e as do Despezzas (consultado na hora; noApp diz em que fatura do app cada uma está). Em noApp, a soma (sem as sem efeito) e quanto dela é de compras à vista e de parceladas (aVista e parceladas, com valor e quantidade). Sem mes, abre a fatura aberta do cartão. Devolve também o mês da fatura, se é a aberta, o link da página dela no app e, na aberta, a projecao no fechamento (como em faturas_dos_cartoes). Use o id do cartão que vem em faturas_dos_cartoes.",
       inputSchema: z.object({
         cartaoId: z.string().describe("Id do cartão no Despezzas"),
         mes: mes
@@ -486,17 +493,19 @@ export function criarServidor(userId: string) {
         return erro(
           "Não há fatura aberta guardada para este cartão; informe mes ou atualize as faturas no app",
         );
-      const [app, despezzas] = await Promise.all([
+      const [app, despezzas, projecao] = await Promise.all([
         comprasNoApp(userId, cartaoId, mes),
         comprasDaFatura(userId, cartaoId, mes).catch((e: unknown) => ({
           erro: e instanceof Error ? e.message : "Falha ao consultar",
         })),
+        mes === aberta ? projecaoDaFatura(userId, cartaoId, mes) : null,
       ]);
       const { soma, aVista, parceladas } = resumoDaFatura(app);
       return json({
         fatura: mes,
         aberta: mes === aberta,
         link: linkFatura(cartaoId, mes),
+        projecao,
         noApp: {
           soma,
           // A soma dividida entre compras à vista (uma parcela) e parceladas.

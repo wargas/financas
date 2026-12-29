@@ -8,7 +8,12 @@ import { assinaturasDoUsuario } from "@/lib/assinaturas/queries";
 import { hojeISO } from "@/lib/datas";
 import { mesDaFatura, somarMesesFatura } from "./ciclo";
 import { totaisNoApp } from "./compras";
-import type { CartaoFatura, FaturasDoAno } from "./despezzas";
+import {
+  cartoesDoDespezzas,
+  faturaGuardada,
+  type CartaoFatura,
+  type FaturasDoAno,
+} from "./despezzas";
 import { projetarFatura } from "./projecao-calculo";
 
 /** Quantas faturas anteriores entram na média das compras à vista. */
@@ -169,4 +174,27 @@ export async function faturasProjetadas(
       ];
     }),
   );
+}
+
+/**
+ * A projeção de uma fatura (cartão e mês do vencimento), se ela é a aberta pelo
+ * que está guardado; senão null.
+ */
+export async function projecaoDaFatura(
+  userId: string,
+  cartaoId: string,
+  mes: string,
+) {
+  const guardada = await faturaGuardada(userId, cartaoId, mes);
+  const { fatura } = guardada;
+  if (fatura?.status !== "OPEN") return null;
+  const cartao =
+    guardada.cartao ??
+    (await cartoesDoDespezzas(userId)).find((c) => c.id === cartaoId);
+  if (!cartao) return null;
+  const r = await faturasProjetadas(userId, {
+    cartoes: [cartao],
+    meses: [{ mes, faturas: { [cartaoId]: fatura } }],
+  });
+  return r[cartaoId] ?? null;
 }
