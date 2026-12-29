@@ -15,6 +15,7 @@ import {
 import { mesDaFatura, somarMesesFatura } from "@/lib/faturas/ciclo";
 import { totaisNoApp } from "@/lib/faturas/compras";
 import { faturasDosMeses } from "@/lib/faturas/despezzas";
+import { faturasProjetadas } from "@/lib/faturas/projecao";
 import { projetarSaldo, valorDaFatura, type EventoProjecao } from "./calculo";
 import {
   HORIZONTE_PADRAO,
@@ -32,7 +33,8 @@ import {
  *   (nem exportada, nem lançada à mão com "fatura" e o nome do cartão no mês do
  *   vencimento) e não está paga no banco: vale o maior entre a soma no app (com as
  *   assinaturas do cartão que ainda não estão em nenhuma fatura) e o que falta
- *   pagar no banco.
+ *   pagar no banco; na fatura aberta, a projeção no fechamento (que soma as
+ *   compras à vista esperadas até lá), se for maior.
  */
 export async function projecaoDeSaldo(
   userId: string,
@@ -88,6 +90,8 @@ export async function projecaoDeSaldo(
     ]);
 
   const cartoes = despezzas.cartoes;
+  // A fatura aberta de cada cartão entra pela projeção no fechamento.
+  const projetadas = await faturasProjetadas(userId, despezzas);
   const doMes = new Map(despezzas.meses.map((m) => [m.mes, m.faturas]));
 
   // Assinaturas do cartão por fatura ("<cartão>:<mês>"), em centavos. Desde o mês
@@ -137,7 +141,16 @@ export async function projecaoDeSaldo(
       const app = Math.round((noApp[chave]?.valor ?? 0) * 100);
       const assin = assinaturasPorFatura.get(chave) ?? 0;
       const saldoBanco = banco ? Math.round(banco.saldo * 100) : null;
-      const { valor, fonte } = valorDaFatura(app + assin, saldoBanco);
+      const doApp = valorDaFatura(app + assin, saldoBanco);
+      const projetada =
+        projetadas[cartao.id]?.mes === mes ? projetadas[cartao.id] : null;
+      const projetadaCentavos = projetada
+        ? Math.round(projetada.projetada * 100)
+        : 0;
+      const { valor, fonte } =
+        projetadaCentavos > doApp.valor
+          ? { valor: projetadaCentavos, fonte: "projecao" as const }
+          : doApp;
       if (valor <= 0) continue;
       // Já venceu: só entra se o banco diz que falta pagar (vai para amanhã).
       const atrasada = vencimento <= hoje;
@@ -151,6 +164,7 @@ export async function projecaoDeSaldo(
         noApp: app / 100,
         assinaturas: assin / 100,
         banco: saldoBanco === null ? null : saldoBanco / 100,
+        aVistaEstimado: fonte === "projecao" ? projetada!.aVistaEstimado : 0,
         fonte,
         atrasada,
       });

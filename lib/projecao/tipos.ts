@@ -13,8 +13,11 @@ export function lerHorizonte(valor: unknown): Horizonte {
     : HORIZONTE_PADRAO;
 }
 
-/** De onde veio o valor estimado de uma fatura. */
-export type FonteFaturaProjetada = "app" | "banco";
+/**
+ * De onde veio o valor estimado de uma fatura: a soma no app, o saldo no banco ou,
+ * na fatura aberta, a projeção no fechamento (com as compras à vista esperadas).
+ */
+export type FonteFaturaProjetada = "app" | "banco" | "projecao";
 
 /** Fatura de um cartão que ainda não está no caixa e entra na projeção. */
 export type FaturaProjetada = {
@@ -23,7 +26,10 @@ export type FaturaProjetada = {
   mes: string; // YYYY-MM (o do vencimento)
   /** Dia em que entra na projeção: o vencimento, ou amanhã se já venceu sem pagar. */
   data: string;
-  /** Valor usado, em reais: o maior entre o estimado no app e o saldo no banco. */
+  /**
+   * Valor usado, em reais: o maior entre o estimado no app e o saldo no banco; na
+   * fatura aberta, a projeção no fechamento, se for maior.
+   */
   valor: number;
   /** Soma das compras ligadas à fatura no app. */
   noApp: number;
@@ -31,6 +37,8 @@ export type FaturaProjetada = {
   assinaturas: number;
   /** Quanto falta pagar no banco (null = o banco ainda não tem essa fatura). */
   banco: number | null;
+  /** Na fatura aberta: as compras à vista esperadas até o fechamento (senão 0). */
+  aVistaEstimado: number;
   fonte: FonteFaturaProjetada;
   atrasada: boolean;
 };

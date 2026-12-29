@@ -400,7 +400,7 @@ export function criarServidor(userId: string) {
     {
       title: "Projeção de saldo",
       description:
-        "Projeção do saldo do caixa de hoje até o fim do período (3, 6 ou 12 meses contando o atual; padrão 6): parte do saldo de hoje, soma o que já está lançado no caixa depois de hoje e as faturas dos cartões com vencimento no período que ainda não estão no caixa nem pagas no banco (vale o maior entre a soma no app, com as assinaturas do cartão ainda não lançadas, e o que falta pagar no banco). Devolve o menor saldo e o dia, o saldo final, o resumo de cada mês, os dias em que o saldo muda e as faturas previstas com o link de cada uma.",
+        "Projeção do saldo do caixa de hoje até o fim do período (3, 6 ou 12 meses contando o atual; padrão 6): parte do saldo de hoje, soma o que já está lançado no caixa depois de hoje e as faturas dos cartões com vencimento no período que ainda não estão no caixa nem pagas no banco (vale o maior entre a soma no app, com as assinaturas do cartão ainda não lançadas, e o que falta pagar no banco; na fatura aberta, a projeção no fechamento, com as compras à vista esperadas pela média das últimas faturas — fonte projecao e aVistaEstimado). Devolve o menor saldo e o dia, o saldo final, o resumo de cada mês, os dias em que o saldo muda e as faturas previstas com o link de cada uma.",
       inputSchema: z.object({
         meses: z
           .union(

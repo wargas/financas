@@ -102,7 +102,9 @@ async function Conteudo({
             <CardDescription>
               Faturas com vencimento no período que não estão no caixa nem pagas
               no banco. Vale o maior entre a soma no app (com as assinaturas do
-              cartão ainda não lançadas) e o que falta pagar no banco.
+              cartão ainda não lançadas) e o que falta pagar no banco; na fatura
+              aberta, a projeção no fechamento, que soma as compras à vista
+              esperadas até lá (a média das últimas faturas).
               {p.erro && (
                 <span className="mt-1 block text-amber-700 dark:text-amber-400">
                   Não deu para consultar o Despezzas ({p.erro}); valem as
@@ -266,6 +268,7 @@ function Faturas({ faturas }: { faturas: FaturaProjetada[] }) {
           <TableHead className="text-right">No app</TableHead>
           <TableHead className="text-right">Assinaturas</TableHead>
           <TableHead className="text-right">No banco</TableHead>
+          <TableHead className="text-right">À vista estimado</TableHead>
           <TableHead className="text-right">Na projeção</TableHead>
         </TableRow>
       </TableHeader>
@@ -296,10 +299,15 @@ function Faturas({ faturas }: { faturas: FaturaProjetada[] }) {
             >
               {f.banco === null ? "—" : formatarBRL(f.banco)}
             </TableCell>
+            <Valor v={f.aVistaEstimado} />
             <TableCell className="text-right font-medium tabular-nums">
               {formatarBRL(f.valor)}
               <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                {f.fonte === "banco" ? "banco" : "app"}
+                {f.fonte === "banco"
+                  ? "banco"
+                  : f.fonte === "projecao"
+                    ? "projeção"
+                    : "app"}
               </span>
             </TableCell>
           </TableRow>
