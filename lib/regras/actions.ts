@@ -33,3 +33,13 @@ export async function aplicarRegra(id: number) {
     return r;
   });
 }
+
+/** As regras para sugerir a categoria enquanto se digita um lançamento. */
+export async function regrasParaSugestao() {
+  return executar(async () => {
+    const user = await requireUser();
+    return (await servico.regrasBase(user.id)).map(
+      ({ id, termo, categoriaId, tipo }) => ({ id, termo, categoriaId, tipo }),
+    );
+  });
+}

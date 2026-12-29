@@ -41,6 +41,8 @@ import {
   type OrigemLancamento,
 } from "@/lib/lancamentos/tipos";
 import { useAdicionarAoCaixa } from "./use-adicionar-caixa";
+import { regraPara } from "@/lib/regras/aplicar";
+import { useRegrasCategorizacao } from "./use-regras";
 
 /** `undefined` = fechado; objeto sem id = novo lançamento (com padrões opcionais). */
 export type LancamentoEmEdicao = Partial<LancamentoLinha>;
@@ -108,6 +110,9 @@ function Formulario({
   const [tipo, setTipo] = useState<TipoCategoria>(inicial.tipo ?? "despesa");
   const [categoriaId, setCategoriaId] = useState(inicial.categoriaId ? String(inicial.categoriaId) : "");
   const [descricao, setDescricao] = useState(inicial.descricao ?? "");
+  // Categoria escolhida à mão (ou que já vinha no lançamento): a regra não a troca sozinha.
+  const [categoriaManual, setCategoriaManual] = useState(editando || !!inicial.categoriaId);
+  const regras = useRegrasCategorizacao();
   const [valor, setValor] = useState<number | null>(inicial.valor ?? null);
   const [data, setData] = useState(inicial.data ?? dataPadrao);
   // Competência guardada como distância da data: acompanha a data se ela mudar.
@@ -130,6 +135,14 @@ function Formulario({
   const [pendente, startTransition] = useTransition();
 
   const opcoes = useMemo(() => categorias.filter((c) => c.tipo === tipo), [categorias, tipo]);
+  // Regra de categorização que vale para a descrição e o tipo (com a categoria existindo).
+  const regra = useMemo(() => {
+    const r = descricao.trim() ? regraPara(descricao, tipo, regras) : null;
+    return r && opcoes.some((c) => c.id === r.categoriaId) ? r : null;
+  }, [descricao, tipo, regras, opcoes]);
+  // Sem escolha à mão, a categoria segue a regra enquanto se digita.
+  const categoriaEfetiva = !categoriaManual && regra ? String(regra.categoriaId) : categoriaId;
+  const nomeDaCategoria = (id: number) => categorias.find((c) => c.id === id)?.nome;
   const itensCategoria = useMemo(
     () => Object.fromEntries(opcoes.map((c) => [String(c.id), c.nome])),
     [opcoes],
@@ -212,13 +225,13 @@ function Formulario({
 
   function salvar(e: React.FormEvent) {
     e.preventDefault();
-    if (!categoriaId) return void toast.error("Escolha a categoria");
+    if (!categoriaEfetiva) return void toast.error("Escolha a categoria");
     if (!valor) return void toast.error("Informe o valor");
     startTransition(async () => {
       const r = await salvarLancamento({
         id: inicial.id,
         descricao,
-        categoriaId: Number(categoriaId),
+        categoriaId: Number(categoriaEfetiva),
         valor: valor ?? 0,
         data,
         competencia: competenciaDe(data, deslocamento),
@@ -292,7 +305,14 @@ function Formulario({
 
         <div className="grid gap-2">
           <Label>Categoria</Label>
-          <Select items={itensCategoria} value={categoriaId || null} onValueChange={(v) => setCategoriaId(String(v ?? ""))}>
+          <Select
+            items={itensCategoria}
+            value={categoriaEfetiva || null}
+            onValueChange={(v) => {
+              setCategoriaId(String(v ?? ""));
+              setCategoriaManual(true);
+            }}
+          >
             <SelectTrigger className="w-full">
               <SelectValue placeholder={opcoes.length ? "Escolha…" : "Cadastre uma categoria primeiro"} />
             </SelectTrigger>
@@ -304,6 +324,28 @@ function Formulario({
               ))}
             </SelectContent>
           </Select>
+          {regra &&
+            (String(regra.categoriaId) === categoriaEfetiva ? (
+              !categoriaManual && (
+                <p className="text-xs text-muted-foreground">
+                  Pela regra “{regra.termo}”. Escolha outra para trocar.
+                </p>
+              )
+            ) : (
+              <p className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
+                A regra “{regra.termo}” sugere {nomeDaCategoria(regra.categoriaId)}.
+                <button
+                  type="button"
+                  className="font-medium text-foreground underline underline-offset-2"
+                  onClick={() => {
+                    setCategoriaId(String(regra.categoriaId));
+                    setCategoriaManual(true);
+                  }}
+                >
+                  Usar
+                </button>
+              </p>
+            ))}
         </div>
 
         <div className="grid grid-cols-2 gap-3">
