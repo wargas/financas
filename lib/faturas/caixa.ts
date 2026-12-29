@@ -16,7 +16,7 @@ import {
 /** De onde vem o valor lançado no caixa: a fatura do banco ou a soma das compras no app. */
 export type FonteValorFatura = "banco" | "app";
 
-const origemFatura = (cartaoId: string, mes: string) =>
+export const origemFatura = (cartaoId: string, mes: string) =>
   `fatura:${cartaoId}:${mes}`;
 
 const normalizar = (t: string) =>
@@ -48,8 +48,28 @@ export async function faturasNoCaixa(userId: string, ano: number) {
   );
 }
 
+/**
+ * Se a descrição de uma saída lançada à mão fala da fatura deste cartão: tem
+ * "fatura" e o nome do cartão inteiro, ou a primeira palavra do banco
+ * ("Bradesco Pessoa Física" → "bradesco").
+ */
+export function falaDaFatura(
+  descricao: string,
+  cartao: Pick<CartaoFatura, "nome" | "banco">,
+) {
+  const d = normalizar(descricao);
+  const palavras = new Set(d.split(/[^a-z0-9]+/));
+  const banco = cartao.banco
+    ? normalizar(cartao.banco).split(/[^a-z0-9]+/)[0]
+    : null;
+  return (
+    palavras.has("fatura") &&
+    (d.includes(normalizar(cartao.nome)) || (!!banco && palavras.has(banco)))
+  );
+}
+
 /** Dia do vencimento no mês (YYYY-MM), sem passar do último dia do mês. */
-function vencimentoNoMes(mes: string, dia: number) {
+export function vencimentoNoMes(mes: string, dia: number) {
   const [a, m] = mes.split("-").map(Number);
   const ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate();
   return `${mes}-${String(Math.min(Math.max(dia, 1), ultimo)).padStart(2, "0")}`;
@@ -125,19 +145,9 @@ export async function exportarFaturaParaCaixa(
           lt(caixaMovimento.data, fim),
         ),
       );
-    // Nome do cartão inteiro, ou a primeira palavra do banco ("Bradesco Pessoa Física" → "bradesco").
-    const nomeCartao = normalizar(cartao.nome);
-    const banco = cartao.banco
-      ? normalizar(cartao.banco).split(/[^a-z0-9]+/)[0]
-      : null;
-    const doCartao = candidatos.filter((c) => {
-      const d = normalizar(c.descricao);
-      const palavras = new Set(d.split(/[^a-z0-9]+/));
-      return (
-        palavras.has("fatura") &&
-        (d.includes(nomeCartao) || (!!banco && palavras.has(banco)))
-      );
-    });
+    const doCartao = candidatos.filter((c) =>
+      falaDaFatura(c.descricao, cartao),
+    );
     if (doCartao.length === 1) existente = doCartao[0];
   }
 

@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   Repeat,
   Tags,
+  TrendingUp,
   Wallet,
 } from "lucide-react";
 import {
@@ -36,6 +37,7 @@ import { formatarBRL } from "@/lib/format";
 const itens = [
   { href: "/", titulo: "Dashboard", icone: LayoutDashboard },
   { href: "/caixa", titulo: "Fluxo de caixa", icone: Landmark },
+  { href: "/projecao", titulo: "Projeção de saldo", icone: TrendingUp },
   { href: "/contas", titulo: "Contas", icone: Building2 },
   { href: "/faturas", titulo: "Cartões", icone: CreditCard },
   { href: "/planejamento", titulo: "Planejamento", icone: CalendarRange },

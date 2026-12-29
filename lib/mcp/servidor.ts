@@ -54,6 +54,8 @@ import {
   salvarLancamento,
 } from "@/lib/lancamentos/servico";
 import { carregarPlano } from "@/lib/planejamento/queries";
+import { projecaoDeSaldo } from "@/lib/projecao/queries";
+import { HORIZONTES, type Horizonte } from "@/lib/projecao/tipos";
 import { excluirMetas, salvarMetas } from "@/lib/planejamento/servico";
 import { relatorioMetas } from "@/lib/relatorio/queries";
 import type { LancamentoLinha } from "@/lib/lancamentos/tipos";
@@ -383,6 +385,40 @@ export function criarServidor(userId: string) {
         ...caixa,
         hoje: { data: hoje, saldo: saldoHoje },
         minimoFuturo,
+      });
+    },
+  );
+
+  servidor.registerTool(
+    "projecao_de_saldo",
+    {
+      title: "Projeção de saldo",
+      description:
+        "Projeção do saldo do caixa de hoje até o fim do período (3, 6 ou 12 meses contando o atual; padrão 6): parte do saldo de hoje, soma o que já está lançado no caixa depois de hoje e as faturas dos cartões com vencimento no período que ainda não estão no caixa nem pagas no banco (vale o maior entre a soma no app, com as assinaturas do cartão ainda não lançadas, e o que falta pagar no banco). Devolve o menor saldo e o dia, o saldo final, o resumo de cada mês, os dias em que o saldo muda e as faturas previstas com o link de cada uma.",
+      inputSchema: z.object({
+        meses: z
+          .union(
+            HORIZONTES.map((n) => z.literal(n)) as [
+              z.ZodLiteral<3>,
+              z.ZodLiteral<6>,
+              z.ZodLiteral<12>,
+            ],
+          )
+          .optional()
+          .describe("Quantos meses projetar: 3, 6 ou 12"),
+      }),
+      annotations: somenteLeitura,
+    },
+    async ({ meses }) => {
+      const p = await projecaoDeSaldo(userId, meses as Horizonte | undefined);
+      return json({
+        ...p,
+        // Só os dias em que o saldo muda (o resto repete o anterior).
+        dias: p.dias.filter((d) => d.entradas || d.saidas),
+        faturas: p.faturas.map((f) => ({
+          ...f,
+          link: linkFatura(f.cartaoId, f.mes),
+        })),
       });
     },
   );
