@@ -73,7 +73,7 @@ async function Conteudo({
 
   return (
     <>
-      <PageHeader titulo="Lançamentos">
+      <PageHeader atualizar titulo="Lançamentos">
         <VisaoNav chaves={chaves} visao={visao} />
         <SeletorMeses selecionados={chaves} visao={visao} />
         <ConciliarDespezzas modo="lancamentos" />

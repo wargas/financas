@@ -33,7 +33,7 @@ async function Planejamento({ searchParams }: Pick<PageProps<"/planejamento">, "
 
   return (
     <>
-      <PageHeader titulo="Planejamento">
+      <PageHeader atualizar titulo="Planejamento">
         <PeriodoNav
           rotulo={String(ano)}
           anterior={`/planejamento?ano=${ano - 1}`}

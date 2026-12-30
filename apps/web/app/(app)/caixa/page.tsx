@@ -60,7 +60,7 @@ async function Conteudo({
 
   return (
     <>
-      <PageHeader titulo="Fluxo de caixa">
+      <PageHeader atualizar titulo="Fluxo de caixa">
         <FiltroPeriodo periodo={periodo} por={por} />
         <ConciliarDespezzas modo="caixa" />
       </PageHeader>

@@ -14,7 +14,7 @@ export default function EmprestimosPage({
 }: PageProps<"/emprestimos">) {
   return (
     <>
-      <PageHeader titulo="Empréstimos" />
+      <PageHeader atualizar titulo="Empréstimos" />
       <main className="flex flex-1 flex-col p-4 md:p-6">
         <Suspense
           fallback={

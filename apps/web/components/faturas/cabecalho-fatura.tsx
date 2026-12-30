@@ -70,7 +70,7 @@ export function CabecalhoFatura({
   const href = (m: string) => `/faturas/${cartaoId}/${m}`;
 
   return (
-    <PageHeader titulo={titulo}>
+    <PageHeader atualizar titulo={titulo}>
       <nav className="flex items-center gap-1" aria-label="Fatura">
         <Button
           variant="ghost"

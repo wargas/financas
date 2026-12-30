@@ -1,12 +1,16 @@
+import { AtualizarDados } from "@/components/atualizar-dados";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
 export function PageHeader({
   titulo,
+  atualizar = false,
   children,
 }: {
   /** Texto, ou um controle no lugar do título (ex.: o seletor de cartão). */
   titulo: React.ReactNode;
+  /** Mostra, ao lado do título, o botão que busca de novo os dados da página. */
+  atualizar?: boolean;
   children?: React.ReactNode;
 }) {
   return (
@@ -14,6 +18,7 @@ export function PageHeader({
       <SidebarTrigger className="-ml-1" />
       <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-center" />
       <h1 className="text-base font-semibold">{titulo}</h1>
+      {atualizar && <AtualizarDados className="-ml-1" />}
       {/* No celular os controles descem para uma segunda linha, ocupando a largura toda. */}
       <div className="ml-auto flex items-center gap-2 empty:hidden max-md:w-full max-md:flex-wrap max-md:justify-between">
         {children}

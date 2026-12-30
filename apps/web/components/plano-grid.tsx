@@ -40,6 +40,13 @@ function somarMeses(linhas: LinhaPlano[]) {
 
 export function PlanoGrid({ ano, linhas: inicial }: { ano: number; linhas: LinhaPlano[] }) {
   const [linhas, setLinhas] = useState(inicial);
+  // Dados novos do servidor (ex.: depois de "Atualizar dados" ou de uma action)
+  // substituem a cópia local, que só guarda as edições otimistas.
+  const [recebidas, setRecebidas] = useState(inicial);
+  if (inicial !== recebidas) {
+    setRecebidas(inicial);
+    setLinhas(inicial);
+  }
   const [, startTransition] = useTransition();
 
   // Linhas fixas no rodapé: totais e saldo planejado.

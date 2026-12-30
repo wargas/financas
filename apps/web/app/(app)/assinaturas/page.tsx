@@ -12,7 +12,7 @@ import { requireUser } from "@/lib/session";
 export default function AssinaturasPage() {
   return (
     <>
-      <PageHeader titulo="Assinaturas" />
+      <PageHeader atualizar titulo="Assinaturas" />
       <main className="flex flex-1 flex-col p-4 md:p-6">
         <Suspense
           fallback={

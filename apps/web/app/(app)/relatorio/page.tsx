@@ -33,7 +33,7 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/relatorio">, "searchP
 
   return (
     <>
-      <PageHeader titulo="Relatórios">
+      <PageHeader atualizar titulo="Relatórios">
         <NavegacaoAno ano={ano} />
       </PageHeader>
       <main className="flex flex-1 flex-col p-4 md:p-6">

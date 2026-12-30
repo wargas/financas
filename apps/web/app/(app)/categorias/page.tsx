@@ -17,7 +17,7 @@ export default function CategoriasPage({
 }: PageProps<"/categorias">) {
   return (
     <>
-      <PageHeader titulo="Categorias" />
+      <PageHeader atualizar titulo="Categorias" />
       <main className="flex flex-1 flex-col p-4 md:p-6">
         <Suspense fallback={
             <EsqueletoPagina main={false} linhas={10} rotulo="Carregando as categorias" />
