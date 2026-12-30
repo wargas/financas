@@ -1,11 +1,10 @@
 "use client";
 
 import { useTransition } from "react";
-import { RefreshCw } from "lucide-react";
+import { CloudDownload, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { atualizarFaturas } from "@/lib/faturas/actions";
-import { cn } from "@/lib/utils";
 
 /** Consulta de novo no Despezzas os cartões e as faturas recentes (o resto vem do que está guardado). */
 export function BotaoAtualizarFaturas() {
@@ -28,8 +27,8 @@ export function BotaoAtualizarFaturas() {
         })
       }
     >
-      <RefreshCw className={cn(pendente && "animate-spin")} />
-      {pendente ? "Atualizando…" : "Atualizar"}
+      {pendente ? <Loader2 className="animate-spin" /> : <CloudDownload />}
+      {pendente ? "Buscando…" : "Buscar no Despezzas"}
     </Button>
   );
 }
