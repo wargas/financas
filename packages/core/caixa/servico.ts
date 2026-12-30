@@ -65,7 +65,10 @@ export async function salvarMovimento(userId: string, input: MovimentoInput) {
   };
   if (d.id) {
     const [atual] = await db
-      .select({ transferenciaId: caixaMovimento.transferenciaId })
+      .select({
+        transferenciaId: caixaMovimento.transferenciaId,
+        contaId: caixaMovimento.contaId,
+      })
       .from(caixaMovimento)
       .where(
         and(eq(caixaMovimento.id, d.id), eq(caixaMovimento.userId, userId)),
@@ -75,7 +78,10 @@ export async function salvarMovimento(userId: string, input: MovimentoInput) {
       throw new ErroDeUsuario(
         "Esta movimentação é parte de uma transferência: edite a transferência.",
       );
-    if (d.contaId) await validarContas(userId, [d.contaId]);
+    // Manter a conta vale mesmo se ela foi removida do Despezzas; trocar, só por
+    // uma que existe.
+    if (d.contaId && d.contaId !== atual.contaId)
+      await validarContas(userId, [d.contaId]);
     const [r] = await db
       .update(caixaMovimento)
       .set({ ...valores, ...(d.contaId && { contaId: d.contaId }) })
@@ -123,10 +129,26 @@ export async function salvarTransferencia(
 ) {
   const t = schemaTransferencia.parse(input);
   const contas = (await listarOrigens(userId)).contas;
+  // Editando, as contas que a transferência já tem valem mesmo se foram
+  // removidas do Despezzas.
+  const atuais = t.id
+    ? (
+        await db
+          .select({ contaId: caixaMovimento.contaId })
+          .from(caixaMovimento)
+          .where(
+            and(
+              eq(caixaMovimento.userId, userId),
+              eq(caixaMovimento.transferenciaId, t.id),
+            ),
+          )
+      ).map((m) => m.contaId)
+    : [];
   const nome = (id: string) => {
     const c = contas.find((x) => x.id === id);
-    if (!c) throw new ErroDeUsuario("Conta não encontrada no Despezzas");
-    return c.nome;
+    if (c) return c.nome;
+    if (atuais.includes(id)) return "Conta removida";
+    throw new ErroDeUsuario("Conta não encontrada no Despezzas");
   };
   const [origem, destino] = [nome(t.contaOrigem), nome(t.contaDestino)];
   const descricao = (

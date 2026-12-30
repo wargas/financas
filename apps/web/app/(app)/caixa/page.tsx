@@ -10,7 +10,7 @@ import {
   lerFiltroPor,
   lerPeriodo,
 } from "@financas/core/caixa/periodo";
-import { contasDoCaixaOuVazio } from "@financas/core/caixa/contas";
+import { contasDaTelaDoCaixa } from "@financas/core/caixa/contas";
 import {
   caixaDoPeriodo,
   caixaMinimoFuturo,
@@ -50,10 +50,10 @@ async function Conteudo({
   const periodo =
     por === "competencia" ? emMesesInteiros(lerPeriodo(sp)) : lerPeriodo(sp);
   const hoje = hojeISO();
-  const [caixa, saldoHoje, contas] = await Promise.all([
+  const [caixa, saldoHoje, { contas, removidas }] = await Promise.all([
     caixaDoPeriodo(user.id, periodo, por, conta),
     saldoNoDia(user.id, hoje, conta),
-    contasDoCaixaOuVazio(user.id),
+    contasDaTelaDoCaixa(user.id),
   ]);
   // Copiar do mês anterior só faz sentido vendo um mês inteiro.
   const [anteriores, minimo] = await Promise.all([
@@ -78,7 +78,7 @@ async function Conteudo({
           periodo={periodo}
           por={por}
           conta={conta}
-          contas={contas}
+          contas={[...contas, ...removidas]}
         />
         <ConciliarDespezzas modo="caixa" />
       </PageHeader>
@@ -88,6 +88,7 @@ async function Conteudo({
           key={`${caixa.de}_${caixa.ate}_${por}_${conta ?? ""}`}
           caixa={caixa}
           contas={contas}
+          removidas={removidas}
           anteriores={anteriores}
           dataPadrao={dataPadrao}
           hoje={{ data: hoje, saldo: saldoHoje }}

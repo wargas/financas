@@ -31,6 +31,44 @@ async function contasOuErro(userId: string) {
   }
 }
 
+/**
+ * Contas que ainda têm movimentações no caixa mas não estão mais no Despezzas
+ * (removidas lá). Numeradas quando há mais de uma, para dar para diferenciar.
+ */
+export async function contasRemovidasDoCaixa(
+  userId: string,
+  contas: ContaCaixa[],
+): Promise<ContaCaixa[]> {
+  const usadas = await db
+    .selectDistinct({ contaId: caixaMovimento.contaId })
+    .from(caixaMovimento)
+    .where(eq(caixaMovimento.userId, userId))
+    .orderBy(caixaMovimento.contaId);
+  const removidas = usadas
+    .map((u) => u.contaId)
+    .filter((id) => !contas.some((c) => c.id === id));
+  return removidas.map((id, i) => ({
+    id,
+    nome: removidas.length > 1 ? `Conta removida ${i + 1}` : "Conta removida",
+    banco: null,
+  }));
+}
+
+/**
+ * Para a tela do caixa: as contas do Despezzas e as removidas lá que ainda têm
+ * movimentações. Se o Despezzas não responder, tudo vazio (não dá para saber
+ * quais foram removidas).
+ */
+export async function contasDaTelaDoCaixa(userId: string) {
+  const contas = await contasDoCaixaOuVazio(userId);
+  return {
+    contas,
+    removidas: contas.length
+      ? await contasRemovidasDoCaixa(userId, contas)
+      : [],
+  };
+}
+
 /** Confere que as contas existem no Despezzas do usuário. */
 export async function validarContas(userId: string, ids: string[]) {
   const contas = await contasOuErro(userId);
@@ -44,15 +82,26 @@ export async function validarContas(userId: string, ids: string[]) {
  * a mais usada no caixa; sem nenhuma, a primeira do Despezzas.
  */
 export async function contaPadrao(userId: string): Promise<string> {
-  const [maisUsada] = await db
+  const usadas = await db
     .select({ contaId: caixaMovimento.contaId, n: count() })
     .from(caixaMovimento)
     .where(eq(caixaMovimento.userId, userId))
     .groupBy(caixaMovimento.contaId)
-    .orderBy(desc(count()))
-    .limit(1);
+    .orderBy(desc(count()));
+  let contas: ContaCaixa[];
+  try {
+    contas = await contasDoCaixa(userId);
+  } catch (e) {
+    // Sem o Despezzas não dá para saber se a mais usada foi removida: fica com ela.
+    if (usadas[0]) return usadas[0].contaId;
+    throw e instanceof ErroDeUsuario
+      ? e
+      : new ErroDeUsuario(mensagemErroDespezzas(e));
+  }
+  // A mais usada entre as que ainda existem no Despezzas.
+  const maisUsada = usadas.find((u) => contas.some((c) => c.id === u.contaId));
   if (maisUsada) return maisUsada.contaId;
-  const [primeira] = await contasOuErro(userId);
+  const [primeira] = contas;
   if (!primeira)
     throw new ErroDeUsuario(
       "Nenhuma conta no Despezzas: cadastre uma para usar o fluxo de caixa.",

@@ -136,6 +136,7 @@ type GrupoConta = {
 export function CaixaView({
   caixa,
   contas,
+  removidas,
   anteriores,
   dataPadrao,
   hoje,
@@ -144,6 +145,8 @@ export function CaixaView({
   caixa: CaixaDoPeriodo;
   /** Contas do Despezzas (vazia se ele não respondeu). */
   contas: ContaCaixa[];
+  /** Contas removidas do Despezzas que ainda têm movimentações no caixa. */
+  removidas: ContaCaixa[];
   /** Movimentações do mês anterior, para copiar (só vendo um mês inteiro). */
   anteriores: MovimentoCaixa[];
   dataPadrao: string;
@@ -156,13 +159,16 @@ export function CaixaView({
   const [aberto, setAberto] = useState<RascunhoMovimento | null>(null);
   const [acaoPendente, startAcao] = useTransition();
   const nomeConta = (id: string) =>
-    contas.find((c) => c.id === id)?.nome ?? "Conta removida";
-  // Nova movimentação: na conta filtrada; senão, na mais usada no período.
+    [...contas, ...removidas].find((c) => c.id === id)?.nome ??
+    "Conta removida";
+  // Nova movimentação: na conta filtrada; senão, na mais usada no período (só
+  // entre as que ainda existem no Despezzas).
   const contaInicial = useMemo(() => {
-    if (caixa.contaId) return caixa.contaId;
+    const existe = (id: string) => contas.some((c) => c.id === id);
+    if (caixa.contaId && existe(caixa.contaId)) return caixa.contaId;
     const uso = new Map<string, number>();
     for (const m of caixa.movimentos)
-      uso.set(m.contaId, (uso.get(m.contaId) ?? 0) + 1);
+      if (existe(m.contaId)) uso.set(m.contaId, (uso.get(m.contaId) ?? 0) + 1);
     return (
       [...uso].sort((a, b) => b[1] - a[1])[0]?.[0] ?? contas[0]?.id ?? ""
     );
