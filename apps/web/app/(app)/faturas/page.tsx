@@ -23,6 +23,10 @@ import {
   faturasProjetadas,
   type FaturaProjetadaNoFechamento,
 } from "@financas/core/faturas/projecao";
+import {
+  cartoesRemovidos,
+  type CartaoRemovido,
+} from "@financas/core/faturas/removidos";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -59,13 +63,16 @@ type FaturaDoMes = { mes: string; fatura: Fatura };
 /** Faturas recentes (do que está guardado) e o instante da consulta, base do "há quanto tempo". */
 async function consultar(userId: string) {
   const dados = await faturasRecentes(userId);
-  const projecoes = await faturasProjetadas(userId, dados);
-  return { dados, projecoes, agora: Date.now() };
+  const [projecoes, removidos] = await Promise.all([
+    faturasProjetadas(userId, dados),
+    cartoesRemovidos(userId),
+  ]);
+  return { dados, projecoes, removidos, agora: Date.now() };
 }
 
 async function Conteudo() {
   const user = await requireUser();
-  const { dados, projecoes, agora } = await consultar(user.id);
+  const { dados, projecoes, removidos, agora } = await consultar(user.id);
 
   return (
     <>
@@ -98,6 +105,7 @@ async function Conteudo() {
         {dados.cartoes.length > 0 && (
           <Cartoes dados={dados} projecoes={projecoes} />
         )}
+        {removidos.length > 0 && <CartoesRemovidos removidos={removidos} />}
       </main>
     </>
   );
@@ -289,6 +297,81 @@ function CardCartao({
         )}
       </div>
     </Card>
+  );
+}
+
+/** Quantas faturas de cada cartão removido mostrar (as mais recentes). */
+const FATURAS_DE_REMOVIDO = 4;
+
+/**
+ * Cartões que saíram do Despezzas mas têm compras no app: só as faturas somadas
+ * pelas compras no app, fora dos totais de cima.
+ */
+function CartoesRemovidos({ removidos }: { removidos: CartaoRemovido[] }) {
+  return (
+    <section className="grid gap-3" aria-labelledby="cartoes-removidos">
+      <div>
+        <h2 id="cartoes-removidos" className="font-medium">
+          Cartões removidos do Despezzas
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          Ainda têm compras no app. Os valores são a soma dessas compras, fora
+          dos totais acima, da projeção e dos avisos.
+        </p>
+      </div>
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {removidos.map(({ cartao: c, faturas }) => (
+          <li key={c.id}>
+            <Card className="h-full gap-3 p-4">
+              <div className="flex items-center gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted">
+                  <CreditCard
+                    className="size-4 text-muted-foreground"
+                    aria-hidden
+                  />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="truncate font-medium">{c.nome}</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Removido do Despezzas
+                    {c.banco && ` · ${c.banco}`}
+                    {c.diaFechamento > 0 &&
+                      ` · fechava dia ${c.diaFechamento}, vencia dia ${c.diaVencimento}`}
+                  </p>
+                </div>
+              </div>
+              <ul className="grid gap-1 text-sm">
+                {faturas.slice(0, FATURAS_DE_REMOVIDO).map((f) => (
+                  <li key={f.mes}>
+                    <Link
+                      href={`/faturas/${c.id}/${f.mes}`}
+                      className="flex items-baseline justify-between gap-2 rounded-md px-2 py-1 -mx-2 hover:bg-muted"
+                    >
+                      <span>
+                        {formatarCompetencia(f.mes)}
+                        <span className="text-xs text-muted-foreground">
+                          {" "}
+                          · {f.compras} {f.compras === 1 ? "compra" : "compras"}
+                        </span>
+                      </span>
+                      <span className="font-medium tabular-nums">
+                        {formatarBRL(f.valor)}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {faturas.length > FATURAS_DE_REMOVIDO && (
+                <p className="text-xs text-muted-foreground">
+                  Mais {faturas.length - FATURAS_DE_REMOVIDO} faturas antigas
+                  com compras no app.
+                </p>
+              )}
+            </Card>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

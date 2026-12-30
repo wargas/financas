@@ -38,6 +38,11 @@ export type CartaoFatura = {
   logo?: string | null;
   /** Conta do Despezzas que paga a fatura; ausente em dados guardados antes de existir. */
   contaId?: string | null;
+  /**
+   * Não está mais no Despezzas: fica guardado (com os dados da última consulta)
+   * só para mostrar as faturas pelas compras no app. Ver `faturas/removidos`.
+   */
+  removido?: boolean;
 };
 
 export type StatusFatura = "OPEN" | "LATE" | "CLOSED" | "PAID" | "FUTURE";
@@ -216,6 +221,31 @@ async function gravarCache(
 }
 
 const CHAVE_CARTOES = "faturas:cartoes";
+
+/**
+ * Os cartões consultados agora, mais os guardados antes que sumiram do Despezzas
+ * (marcados como removidos, sem limite disponível). Um removido que volta a
+ * aparecer deixa de ser removido.
+ */
+function comRemovidos(novos: CartaoFatura[], anteriores?: CartaoFatura[]) {
+  const ids = new Set(novos.map((c) => c.id));
+  return [
+    ...novos,
+    ...(anteriores ?? [])
+      .filter((c) => !ids.has(c.id))
+      .map((c) => ({ ...c, removido: true, disponivel: null })),
+  ];
+}
+
+const ativos = (cartoes: CartaoFatura[]) => cartoes.filter((c) => !c.removido);
+
+/** Todos os cartões guardados, inclusive os removidos do Despezzas. */
+export async function cartoesGuardados(userId: string) {
+  return (
+    (await lerCache<CartaoFatura[]>(userId, [CHAVE_CARTOES])).get(CHAVE_CARTOES)
+      ?.dados ?? []
+  );
+}
 const chaveFatura = (cartaoId: string, mes: string) =>
   `faturas:${cartaoId}:${mes}`;
 
@@ -249,7 +279,7 @@ export async function cartoesDoDespezzas(
   const guardado = (
     await lerCache<CartaoFatura[]>(userId, [CHAVE_CARTOES])
   ).get(CHAVE_CARTOES);
-  if (guardado) return guardado.dados;
+  if (guardado) return ativos(guardado.dados);
   const r = await consultarCartoes(userId);
   if (!r.ok) return [];
   await gravarCache(userId, [{ chave: CHAVE_CARTOES, dados: r.dados }]);
@@ -342,16 +372,19 @@ export async function faturasDosMeses(
   if (!cartoes || atualizar || (await cartoesDoEspelho(userId))) {
     const r = await consultarCartoes(userId);
     if (r.ok) {
-      await gravarCache(userId, [{ chave: CHAVE_CARTOES, dados: r.dados }]);
-      cartoes = { dados: r.dados, atualizadoEm: new Date() };
+      const dados = comRemovidos(r.dados, cartoes?.dados);
+      await gravarCache(userId, [{ chave: CHAVE_CARTOES, dados }]);
+      cartoes = { dados, atualizadoEm: new Date() };
     } else if (cartoes)
       erro = r.erro; // mantém os cartões guardados
     else return { cartoes: [], meses: [], atualizadoEm: null, erro: r.erro };
   }
   datas.push(cartoes.atualizadoEm);
+  // Os removidos do Despezzas ficam fora daqui (totais, projeção, alertas).
+  const doDespezzas = ativos(cartoes.dados);
 
   const pares = meses.flatMap((mes) =>
-    cartoes.dados
+    doDespezzas
       .filter((c) => mes >= c.desde)
       .map((c) => ({ mes, cartaoId: c.id, chave: chaveFatura(c.id, mes) })),
   );
@@ -389,7 +422,7 @@ export async function faturasDosMeses(
   }
   const maisAntiga = datas.reduce((a, b) => (b < a ? b : a));
   return {
-    cartoes: cartoes.dados,
+    cartoes: doDespezzas,
     meses: meses.map((mes) => ({ mes, faturas: porMes.get(mes)! })),
     atualizadoEm: maisAntiga.toISOString(),
     erro,
@@ -428,6 +461,8 @@ export async function atualizarFatura(
     mes,
   );
   if (!cartao) throw new ErroDeUsuario("Cartão não encontrado");
+  if (cartao.removido)
+    throw new ErroDeUsuario("Este cartão foi removido do Despezzas.");
   const r = await consultarFatura(userId, cartaoId, mes);
   if (!r.ok) throw new ErroDeUsuario(r.erro);
   await gravarCache(userId, [

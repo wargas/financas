@@ -32,6 +32,7 @@ import {
   listarOrigensDosLancamentos,
   listarTags,
 } from "@financas/core/lancamentos/queries";
+import { cartaoRemovido } from "@financas/core/faturas/removidos";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -85,7 +86,11 @@ async function Conteudo({
       faturasNoCaixa(user.id, Number(mes.slice(0, 4))),
       cartoesDoDespezzas(user.id),
     ]);
-  const cartao = guardada.cartao ?? cartoes.find((c) => c.id === cartaoId);
+  // Fora do Despezzas, vale o cartão removido que ainda tem compras no app.
+  const cartao =
+    guardada.cartao ??
+    cartoes.find((c) => c.id === cartaoId) ??
+    (await cartaoRemovido(user.id, cartaoId));
   if (!cartao) notFound();
   const { fatura } = guardada;
   // Na fatura aberta, quanto ela deve fechar.
@@ -145,7 +150,14 @@ async function Conteudo({
           origens={origens}
           dataPadrao={hojeISO()}
         />
-        <ComprasNoDespezzas cartaoId={cartaoId} mes={mes} />
+        {cartao.removido ? (
+          <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+            Este cartão foi removido do Despezzas: não dá para consultar as
+            compras dele lá.
+          </p>
+        ) : (
+          <ComprasNoDespezzas cartaoId={cartaoId} mes={mes} />
+        )}
       </main>
     </>
   );
@@ -201,6 +213,7 @@ function Resumo({
     banco: string | null;
     diaFechamento: number;
     diaVencimento: number;
+    removido?: boolean;
   };
 }) {
   const status = fatura
@@ -299,8 +312,12 @@ function Resumo({
           rotulo: "Fechamento / vencimento",
           valor: fatura
             ? `${diaMesAno(fatura.fechamento).slice(0, 5)} · ${diaMesAno(fatura.vencimento).slice(0, 5)}`
-            : `dia ${cartao.diaFechamento} · dia ${cartao.diaVencimento}`,
-          dica: cartao.banco ?? "Cartão manual",
+            : cartao.diaFechamento > 0
+              ? `dia ${cartao.diaFechamento} · dia ${cartao.diaVencimento}`
+              : "—",
+          dica: cartao.removido
+            ? "Cartão removido do Despezzas"
+            : (cartao.banco ?? "Cartão manual"),
         },
   ];
   return (

@@ -6,8 +6,13 @@ import { db } from "../db";
 import { caixaMovimento } from "../db/schema";
 import { intervaloDoMes, lerMes, mesValido } from "../datas";
 import { ErroDeUsuario } from "../erros";
-import { contaConhecida, contaPadrao, contasDoCaixaOuVazio } from "../caixa/contas";
+import {
+  contaConhecida,
+  contaPadrao,
+  contasDoCaixaOuVazio,
+} from "../caixa/contas";
 import { totaisNoApp } from "./compras";
+import { cartaoRemovido } from "./removidos";
 import {
   cartoesDoDespezzas,
   faturaGuardada,
@@ -96,9 +101,14 @@ export async function exportarFaturaParaCaixa(
   const cartao =
     guardada.cartao ??
     (fonte === "app"
-      ? (await cartoesDoDespezzas(userId)).find((c) => c.id === id)
+      ? ((await cartoesDoDespezzas(userId)).find((c) => c.id === id) ??
+        (await cartaoRemovido(userId, id)))
       : undefined);
   if (!cartao) throw new ErroDeUsuario("Cartão não encontrado");
+  if (!fatura?.vencimento && !cartao.diaVencimento)
+    throw new ErroDeUsuario(
+      "Sem o dia de vencimento deste cartão (removido do Despezzas): lance a fatura no caixa à mão.",
+    );
 
   let valor: number;
   if (fonte === "app") {
@@ -120,6 +130,7 @@ export async function exportarFaturaParaCaixa(
     .select({
       id: caixaMovimento.id,
       valorCentavos: caixaMovimento.valorCentavos,
+      contaId: caixaMovimento.contaId,
     })
     .from(caixaMovimento)
     .where(
@@ -135,6 +146,7 @@ export async function exportarFaturaParaCaixa(
         id: caixaMovimento.id,
         descricao: caixaMovimento.descricao,
         valorCentavos: caixaMovimento.valorCentavos,
+        contaId: caixaMovimento.contaId,
       })
       .from(caixaMovimento)
       .where(
@@ -142,6 +154,7 @@ export async function exportarFaturaParaCaixa(
           eq(caixaMovimento.userId, userId),
           eq(caixaMovimento.tipo, "saida"),
           isNull(caixaMovimento.origem),
+          isNull(caixaMovimento.transferenciaId),
           gte(caixaMovimento.data, inicio),
           lt(caixaMovimento.data, fim),
         ),
@@ -152,10 +165,22 @@ export async function exportarFaturaParaCaixa(
     if (doCartao.length === 1) existente = doCartao[0];
   }
 
+  // Sai da conta que paga o cartão no Despezzas; sem ela, da conta padrão.
+  const contas = await contasDoCaixaOuVazio(userId);
+  const contaDaFatura = async () =>
+    contaConhecida(contas, cartao.contaId) ?? (await contaPadrao(userId));
+
   if (existente) {
+    // Se a conta do pagamento foi removida do Despezzas, passa para a atual.
+    const trocarConta =
+      contas.length > 0 && !contaConhecida(contas, existente.contaId);
     await db
       .update(caixaMovimento)
-      .set({ valorCentavos, origem })
+      .set({
+        valorCentavos,
+        origem,
+        ...(trocarConta && { contaId: await contaDaFatura() }),
+      })
       .where(
         and(
           eq(caixaMovimento.id, existente.id),
@@ -169,10 +194,7 @@ export async function exportarFaturaParaCaixa(
       mes: vencimento.slice(0, 7),
     };
   }
-  // Sai da conta que paga o cartão no Despezzas; sem ela, da conta padrão.
-  const contaId =
-    contaConhecida(await contasDoCaixaOuVazio(userId), cartao.contaId) ??
-    (await contaPadrao(userId));
+  const contaId = await contaDaFatura();
   await db.insert(caixaMovimento).values({
     userId,
     data: vencimento,
