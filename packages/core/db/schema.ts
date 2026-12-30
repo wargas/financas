@@ -553,6 +553,17 @@ export const notificacaoWhatsapp = mysqlTable("notificacao_whatsapp", {
   atualizadoEm: timestamp("atualizado_em", { fsp: 3 }).notNull().defaultNow(),
 });
 
+// Preferências do usuário que mudam o comportamento do app (uma linha por usuário;
+// sem linha, valem os padrões).
+export const preferenciaUsuario = mysqlTable("preferencia_usuario", {
+  userId: varchar("user_id", { length: 36 })
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  /** Dias antes ou depois para casar um lançamento com um item do Despezzas. */
+  janelaConciliacao: int("janela_conciliacao").notNull().default(5),
+  atualizadoEm: timestamp("atualizado_em", { fsp: 3 }).notNull().defaultNow(),
+});
+
 // Alerta já mandado pelo WhatsApp (fatura vencendo, saldo baixo…): um por tipo e
 // chave (ex.: "<cartão>:<mês>"), para não repetir a cada rodada do worker.
 export const alertaEnviado = mysqlTable(

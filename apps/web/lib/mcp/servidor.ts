@@ -1247,7 +1247,7 @@ export function criarServidor(userId: string) {
     {
       title: "Candidatos para conciliar movimentação do caixa",
       description:
-        "Transações de conta do Despezzas (consultado na hora) que podem ser a mesma movimentação do caixa lançada à mão: mesmo tipo e valor, até 5 dias antes ou depois, que ainda não estão no caixa. As mais próximas na data primeiro (dias: positivo = a transação é depois). Use a chave em conciliar_movimento_caixa. Movimentações em fluxo_de_caixa (as de vinculo null são as lançadas à mão).",
+        "Transações de conta do Despezzas (consultado na hora) que podem ser a mesma movimentação do caixa lançada à mão: mesmo tipo e valor, até o intervalo de dias definido em Configurações (padrão 5) antes ou depois, que ainda não estão no caixa. As mais próximas na data primeiro (dias: positivo = a transação é depois). Use a chave em conciliar_movimento_caixa. Movimentações em fluxo_de_caixa (as de vinculo null são as lançadas à mão).",
       inputSchema: z.object({
         movimentoId: z
           .number()

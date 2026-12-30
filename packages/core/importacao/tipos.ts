@@ -82,8 +82,12 @@ export function daOrigem(t: { credit_card: unknown }, tipo: TipoOrigem | null | 
 
 export const ORIGEM_REGEX = /^(conta|cartao):[0-9a-f-]{36}$/i;
 
-/** Distância máxima, em dias, entre o lançamento e o item do Despezzas. */
-export const JANELA_CONCILIACAO = 5;
+/**
+ * Distância máxima padrão, em dias, entre o lançamento e o item do Despezzas. Cada
+ * usuário pode mudar em Configurações (ver `configuracoes/preferencias`).
+ */
+export const JANELA_CONCILIACAO_PADRAO = 5;
+export const JANELA_CONCILIACAO_MAXIMA = 60;
 
 /** Item do Despezzas que pode ser o mesmo lançamento cadastrado à mão. */
 export type CandidatoConciliacao = {

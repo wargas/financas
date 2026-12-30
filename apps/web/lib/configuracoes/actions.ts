@@ -6,6 +6,7 @@ import { sincronizarUsuario } from "@financas/core/espelho/sincronizar";
 import { executar } from "@/lib/resultado";
 import { requireUser } from "@/lib/session";
 import * as despezzas from "@financas/core/configuracoes/despezzas";
+import * as preferencias from "@financas/core/configuracoes/preferencias";
 import * as whatsapp from "@financas/core/configuracoes/whatsapp";
 
 export async function salvarCredencialDespezzas(input: {
@@ -58,5 +59,13 @@ export async function testarWhatsapp() {
   return executar(async () => {
     const user = await requireUser();
     await whatsapp.testarWhatsapp(user.id);
+  });
+}
+
+export async function salvarPreferencias(input: { janelaConciliacao: number }) {
+  return executar(async () => {
+    const user = await requireUser();
+    await preferencias.salvarPreferencias(user.id, input);
+    refresh();
   });
 }

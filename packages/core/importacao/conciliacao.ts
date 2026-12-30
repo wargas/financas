@@ -16,7 +16,8 @@ import { ciclosDosCartoes, faturasDoBanco } from "../faturas/despezzas";
 import { ErroDeUsuario } from "../erros";
 import { chavesJaImportadas } from "./chaves";
 import { chavesRelacionadas, montarItens } from "./despezzas";
-import { JANELA_CONCILIACAO, type CandidatoConciliacao } from "./tipos";
+import type { CandidatoConciliacao } from "./tipos";
+import { janelaConciliacao } from "../configuracoes/preferencias";
 
 const diasEntre = (de: string, ate: string) =>
   Math.round(
@@ -44,18 +45,21 @@ async function lancamentoManual(userId: string, id: number) {
 }
 
 /**
- * Itens do Despezzas com o mesmo tipo e valor do lançamento, até
- * JANELA_CONCILIACAO dias antes ou depois, que ainda não estão no app.
+ * Itens do Despezzas com o mesmo tipo e valor do lançamento, até o intervalo de
+ * dias das preferências do usuário antes ou depois, que ainda não estão no app.
  * Compras parceladas também valem pelo total, na data da compra.
  */
 export async function candidatosConciliacao(
   userId: string,
   lancamentoId: number,
 ): Promise<CandidatoConciliacao[]> {
-  const l = await lancamentoManual(userId, lancamentoId);
+  const [l, janela] = await Promise.all([
+    lancamentoManual(userId, lancamentoId),
+    janelaConciliacao(userId),
+  ]);
   const itens = await buscarTransacoes(userId, {
-    de: somarDiasISO(l.data, -JANELA_CONCILIACAO),
-    ate: somarDiasISO(l.data, JANELA_CONCILIACAO),
+    de: somarDiasISO(l.data, -janela),
+    ate: somarDiasISO(l.data, janela),
   })
     .then((t) => montarItens(userId, t))
     .catch((e) => {
@@ -66,7 +70,7 @@ export async function candidatosConciliacao(
     itens.flatMap(chavesRelacionadas),
   );
   const perto = (data: string) =>
-    Math.abs(diasEntre(l.data, data)) <= JANELA_CONCILIACAO;
+    Math.abs(diasEntre(l.data, data)) <= janela;
 
   const candidatos = new Map<string, CandidatoConciliacao>();
   for (const i of itens) {

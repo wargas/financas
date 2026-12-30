@@ -26,9 +26,9 @@ import {
   situacoesNoCaixa,
 } from "./chaves";
 import { montarItens } from "./despezzas";
+import { janelaConciliacao } from "../configuracoes/preferencias";
 import {
   daOrigem,
-  JANELA_CONCILIACAO,
   type CandidatoConciliacao,
   type ConsultaImportacao,
   type ItemCaixa,
@@ -60,9 +60,13 @@ type Candidato = Movimento & {
 /**
  * Movimentações do caixa ainda sem vínculo (lançadas à mão, vindas de um
  * lançamento ou faturas exportadas) que podem ser estes movimentos: mesmo tipo e
- * valor, com data a até JANELA_CONCILIACAO dias.
+ * valor, com data a até `janela` dias.
  */
-async function candidatosNoCaixa(userId: string, movimentos: Movimento[]) {
+async function candidatosNoCaixa(
+  userId: string,
+  movimentos: Movimento[],
+  janela: number,
+) {
   if (!movimentos.length) return [];
   const datas = movimentos.map((m) => m.data).sort();
   return db
@@ -78,11 +82,8 @@ async function candidatosNoCaixa(userId: string, movimentos: Movimento[]) {
     .where(
       and(
         eq(caixaMovimento.userId, userId),
-        gte(caixaMovimento.data, somarDiasISO(datas[0], -JANELA_CONCILIACAO)),
-        lte(
-          caixaMovimento.data,
-          somarDiasISO(datas.at(-1)!, JANELA_CONCILIACAO),
-        ),
+        gte(caixaMovimento.data, somarDiasISO(datas[0], -janela)),
+        lte(caixaMovimento.data, somarDiasISO(datas.at(-1)!, janela)),
         inArray(caixaMovimento.valorCentavos, [
           ...new Set(movimentos.map((m) => m.valorCentavos)),
         ]),
@@ -95,14 +96,19 @@ async function candidatosNoCaixa(userId: string, movimentos: Movimento[]) {
 }
 
 /** A mais próxima na data entre as que batem, fora as já usadas. */
-function parDe(m: Movimento, candidatos: Candidato[], usados: Set<number>) {
+function parDe(
+  m: Movimento,
+  candidatos: Candidato[],
+  usados: Set<number>,
+  janela: number,
+) {
   return candidatos
     .filter(
       (c) =>
         !usados.has(c.id) &&
         c.tipo === m.tipo &&
         c.valorCentavos === m.valorCentavos &&
-        Math.abs(diasEntre(m.data, c.data)) <= JANELA_CONCILIACAO,
+        Math.abs(diasEntre(m.data, c.data)) <= janela,
     )
     .sort(
       (a, b) =>
@@ -150,12 +156,17 @@ export async function itensParaCaixa(
     chavesJaImportadas(userId, chaves),
   ]);
   const soltos = itens.filter((i) => !situacoes.has(i.chave));
-  const candidatos = await candidatosNoCaixa(userId, soltos.map(movimentoDe));
+  const janela = await janelaConciliacao(userId);
+  const candidatos = await candidatosNoCaixa(
+    userId,
+    soltos.map(movimentoDe),
+    janela,
+  );
   const usados = new Set<number>();
   // Na ordem da data, como na hora de lançar.
   const parecidas = new Map<string, ItemCaixa["parecida"]>();
   for (const i of [...soltos].sort((a, b) => a.data.localeCompare(b.data))) {
-    const par = parDe(movimentoDe(i), candidatos, usados);
+    const par = parDe(movimentoDe(i), candidatos, usados, janela);
     if (!par) continue;
     usados.add(par.id);
     parecidas.set(i.chave, {
@@ -250,7 +261,8 @@ export async function lancarNoCaixa(
     ];
   });
 
-  const candidatos = await candidatosNoCaixa(userId, movimentos);
+  const janela = await janelaConciliacao(userId);
+  const candidatos = await candidatosNoCaixa(userId, movimentos, janela);
   const usados = new Set<number>();
   const novos: (typeof caixaMovimento.$inferInsert)[] = [];
   const vincular: {
@@ -266,7 +278,7 @@ export async function lancarNoCaixa(
     (a, b) => a.data.localeCompare(b.data),
   )) {
     const pago = m.data <= hoje;
-    const par = parDe(m, candidatos, usados);
+    const par = parDe(m, candidatos, usados, janela);
     if (!par) {
       novos.push({
         userId,
@@ -412,18 +424,21 @@ async function movimentoSemVinculo(userId: string, id: number) {
 
 /**
  * Transações de conta do Despezzas que podem ser esta movimentação do caixa: mesmo
- * tipo e valor, até JANELA_CONCILIACAO dias antes ou depois, que ainda não estão
+ * tipo e valor, até o intervalo de dias das preferências antes ou depois, que ainda não estão
  * no caixa. Mais próximas na data primeiro.
  */
 export async function candidatosConciliacaoCaixa(
   userId: string,
   movimentoId: number,
 ): Promise<CandidatoConciliacao[]> {
-  const m = await movimentoSemVinculo(userId, movimentoId);
+  const [m, janela] = await Promise.all([
+    movimentoSemVinculo(userId, movimentoId),
+    janelaConciliacao(userId),
+  ]);
   const itens = (
     await itensDoDespezzas(userId, {
-      de: somarDiasISO(m.data, -JANELA_CONCILIACAO),
-      ate: somarDiasISO(m.data, JANELA_CONCILIACAO),
+      de: somarDiasISO(m.data, -janela),
+      ate: somarDiasISO(m.data, janela),
       busca: null,
       origem: null,
       // Compras no cartão não passam pelo caixa: só as contas.
@@ -434,7 +449,7 @@ export async function candidatosConciliacaoCaixa(
       i.natureza !== "saldo_anterior" &&
       movimentoDe(i).tipo === m.tipo &&
       Math.round(i.valor * 100) === m.valorCentavos &&
-      Math.abs(diasEntre(m.data, i.data)) <= JANELA_CONCILIACAO,
+      Math.abs(diasEntre(m.data, i.data)) <= janela,
   );
   const noCaixa = await situacoesNoCaixa(
     userId,

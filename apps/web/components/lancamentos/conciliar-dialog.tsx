@@ -19,10 +19,7 @@ import {
   candidatosConciliacao,
   conciliarLancamento,
 } from "@/lib/importacao/actions";
-import {
-  JANELA_CONCILIACAO,
-  type CandidatoConciliacao,
-} from "@financas/core/importacao/tipos";
+import type { CandidatoConciliacao } from "@financas/core/importacao/tipos";
 import type { LancamentoLinha } from "@financas/core/lancamentos/tipos";
 import { cn } from "@/lib/utils";
 
@@ -52,6 +49,7 @@ const distancia = (dias: number) =>
 
 function Conteudo({ l, onClose }: { l: LancamentoLinha; onClose: () => void }) {
   const [candidatos, setCandidatos] = useState<CandidatoConciliacao[]>();
+  const [janela, setJanela] = useState<number>();
   const [erro, setErro] = useState<string>();
   const [escolhido, setEscolhido] = useState<string>();
   const [salvando, startSalvar] = useTransition();
@@ -61,9 +59,11 @@ function Conteudo({ l, onClose }: { l: LancamentoLinha; onClose: () => void }) {
     candidatosConciliacao(l.id).then((r) => {
       if (!ativo) return;
       if (!r.ok) return setErro(r.erro);
-      setCandidatos(r.dados);
+      const { candidatos, janela } = r.dados;
+      setCandidatos(candidatos);
+      setJanela(janela);
       // Um só candidato: já vem escolhido.
-      if (r.dados.length === 1) setEscolhido(r.dados[0].chave);
+      if (candidatos.length === 1) setEscolhido(candidatos[0].chave);
     });
     return () => {
       ativo = false;
@@ -112,7 +112,7 @@ function Conteudo({ l, onClose }: { l: LancamentoLinha; onClose: () => void }) {
         ) : !candidatos.length ? (
           <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
             Nenhuma transação do Despezzas com o mesmo valor até{" "}
-            {JANELA_CONCILIACAO} dias antes ou depois, que ainda não esteja no
+            {janela} {janela === 1 ? "dia" : "dias"} antes ou depois, que ainda não esteja no
             app.
           </p>
         ) : (

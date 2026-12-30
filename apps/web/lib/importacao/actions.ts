@@ -8,6 +8,7 @@ import { ErroDeUsuario, executar } from "@/lib/resultado";
 import { requireUser } from "@/lib/session";
 import * as caixa from "@financas/core/importacao/caixa";
 import * as conciliacao from "@financas/core/importacao/conciliacao";
+import { janelaConciliacao } from "@financas/core/configuracoes/preferencias";
 import { lerConsulta } from "@financas/core/importacao/consulta";
 import { itensParaImportar } from "@financas/core/importacao/despezzas";
 import * as servico from "@financas/core/importacao/servico";
@@ -35,7 +36,11 @@ export async function marcarSemEfeito(chaves: string[], semEfeito: boolean) {
 export async function candidatosConciliacao(lancamentoId: number) {
   return executar(async () => {
     const user = await requireUser();
-    return conciliacao.candidatosConciliacao(user.id, lancamentoId);
+    const [candidatos, janela] = await Promise.all([
+      conciliacao.candidatosConciliacao(user.id, lancamentoId),
+      janelaConciliacao(user.id),
+    ]);
+    return { candidatos, janela };
   });
 }
 
@@ -140,7 +145,11 @@ export async function desfazerNoCaixa(chaves: string[]) {
 export async function candidatosConciliacaoCaixa(movimentoId: number) {
   return executar(async () => {
     const user = await requireUser();
-    return caixa.candidatosConciliacaoCaixa(user.id, movimentoId);
+    const [candidatos, janela] = await Promise.all([
+      caixa.candidatosConciliacaoCaixa(user.id, movimentoId),
+      janelaConciliacao(user.id),
+    ]);
+    return { candidatos, janela };
   });
 }
 
