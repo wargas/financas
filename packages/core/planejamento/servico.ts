@@ -61,6 +61,43 @@ export async function excluirMetas(
   return existentes.map((m) => ({ mes: m.mes, valor: m.valorCentavos / 100 }));
 }
 
+/**
+ * O que copiarAno faria: quantas metas da origem entram no destino (novas) e
+ * quantas ficam de fora porque o destino já tem meta naquele mês.
+ */
+export async function previaCopiaAno(
+  userId: string,
+  origem: number,
+  destino: number,
+) {
+  anoSchema.parse(origem);
+  anoSchema.parse(destino);
+  const metas = await db
+    .select({
+      categoriaId: metaMensal.categoriaId,
+      mes: metaMensal.mes,
+      ano: metaMensal.ano,
+    })
+    .from(metaMensal)
+    .innerJoin(categoria, eq(categoria.id, metaMensal.categoriaId))
+    .where(
+      and(
+        eq(categoria.userId, userId),
+        inArray(metaMensal.ano, [origem, destino]),
+      ),
+    );
+  const noDestino = new Set(
+    metas
+      .filter((m) => m.ano === destino)
+      .map((m) => `${m.categoriaId}:${m.mes}`),
+  );
+  const daOrigem = metas.filter((m) => m.ano === origem);
+  const novas = daOrigem.filter(
+    (m) => !noDestino.has(`${m.categoriaId}:${m.mes}`),
+  ).length;
+  return { novas, mantidas: daOrigem.length - novas };
+}
+
 /** Copia as metas de um ano para outro, sem sobrescrever o que já existe no destino. */
 export async function copiarAno(
   userId: string,
