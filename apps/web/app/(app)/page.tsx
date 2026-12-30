@@ -123,7 +123,7 @@ async function Dashboard({
 
   return (
     <>
-      <PageHeader titulo="Dashboard">
+      <PageHeader atualizar titulo="Dashboard">
         <PeriodoNav
           rotulo={nomeMes(am)}
           rotuloCurto={formatarCompetencia(chaveMes(am))}
