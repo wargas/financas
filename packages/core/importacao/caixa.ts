@@ -13,6 +13,11 @@ import {
 } from "../datas";
 import { ErroDeUsuario } from "../erros";
 import {
+  contaConhecida,
+  contaPadrao,
+  contasDoCaixaOuVazio,
+} from "../caixa/contas";
+import {
   chaveCaixaFatura,
   chaveCaixaSemEfeito,
   chavesJaImportadas,
@@ -211,6 +216,13 @@ export async function lancarNoCaixa(
     userId,
     itens.map((i) => i.chave),
   );
+  // Na conta do Despezzas por onde a transação passou; compras no cartão, na padrão.
+  const [contas, padrao] = await Promise.all([
+    contasDoCaixaOuVazio(userId),
+    contaPadrao(userId),
+  ]);
+  const contaDoItem = (i: { formaPagamento: string; origemId: string | null }) =>
+    i.formaPagamento === "cartao" ? null : contaConhecida(contas, i.origemId);
   const movimentos = [
     ...new Map(itens.map((i) => [i.chave, i])).values(),
   ].flatMap(({ chave, competencia }) => {
@@ -232,6 +244,7 @@ export async function lancarNoCaixa(
         chave,
         descricao: item.titulo.slice(0, 200),
         competencia: `${competencia ?? competenciaDe(item.data)}-01`,
+        contaDoDespezzas: contaDoItem(item),
         ...movimentoDe(item),
       },
     ];
@@ -240,22 +253,33 @@ export async function lancarNoCaixa(
   const candidatos = await candidatosNoCaixa(userId, movimentos);
   const usados = new Set<number>();
   const novos: (typeof caixaMovimento.$inferInsert)[] = [];
-  const vincular: { id: number; chave: string; pago: boolean }[] = [];
+  const vincular: {
+    id: number;
+    chave: string;
+    pago: boolean;
+    contaId: string | null;
+  }[] = [];
   const faturas: string[] = [];
   // O que já aconteceu no banco (até hoje) entra no caixa como pago.
   const hoje = hojeISO();
-  for (const { chave, ...m } of [...movimentos].sort((a, b) =>
-    a.data.localeCompare(b.data),
+  for (const { chave, contaDoDespezzas, ...m } of [...movimentos].sort(
+    (a, b) => a.data.localeCompare(b.data),
   )) {
     const pago = m.data <= hoje;
     const par = parDe(m, candidatos, usados);
     if (!par) {
-      novos.push({ userId, ...m, pago, origem: origemCaixa(chave) });
+      novos.push({
+        userId,
+        ...m,
+        pago,
+        origem: origemCaixa(chave),
+        contaId: contaDoDespezzas ?? padrao,
+      });
       continue;
     }
     usados.add(par.id);
     if (par.origem) faturas.push(chave);
-    else vincular.push({ id: par.id, chave, pago });
+    else vincular.push({ id: par.id, chave, pago, contaId: contaDoDespezzas });
   }
 
   await db.transaction(async (tx) => {
@@ -270,6 +294,8 @@ export async function lancarNoCaixa(
         .set({
           origem: origemCaixaVinculada(v.chave),
           ...(v.pago && { pago: true }),
+          // A conta passa a ser a da transação no Despezzas.
+          ...(v.contaId && { contaId: v.contaId }),
         })
         .where(
           and(eq(caixaMovimento.id, v.id), eq(caixaMovimento.userId, userId)),
@@ -460,9 +486,18 @@ export async function conciliarMovimentoCaixa(
       "Essa transação do Despezzas não serve mais para esta movimentação (já está no caixa ou mudou). Busque de novo.",
     );
   const pago = item.data <= hojeISO();
+  // A conta passa a ser a da transação no Despezzas.
+  const contaId = contaConhecida(
+    await contasDoCaixaOuVazio(userId),
+    item.origemId,
+  );
   await db
     .update(caixaMovimento)
-    .set({ origem: origemCaixaVinculada(chave), ...(pago && { pago: true }) })
+    .set({
+      origem: origemCaixaVinculada(chave),
+      ...(pago && { pago: true }),
+      ...(contaId && { contaId }),
+    })
     .where(
       and(
         eq(caixaMovimento.id, movimentoId),

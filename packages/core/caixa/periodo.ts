@@ -37,8 +37,22 @@ export function emMesesInteiros(p: Periodo): Periodo {
   };
 }
 
-/** URL do caixa no período (o mês atual, por competência, fica sem parâmetros). */
-export function urlPeriodo(p: Periodo, por: FiltroCaixaPor = "competencia") {
+/** Conta filtrada na URL (`?conta=<id do Despezzas>`); sem ela, todas. */
+export function lerConta(sp: { conta?: unknown }): string | null {
+  return typeof sp.conta === "string" && /^[\w-]{1,64}$/.test(sp.conta)
+    ? sp.conta
+    : null;
+}
+
+/**
+ * URL do caixa no período, filtro e conta (o mês atual, por competência, em
+ * todas as contas, fica sem parâmetros).
+ */
+export function urlPeriodo(
+  p: Periodo,
+  por: FiltroCaixaPor = "competencia",
+  conta: string | null = null,
+) {
   const padrao = periodoPadrao();
   const params = new URLSearchParams();
   if (p.de !== padrao.de || p.ate !== padrao.ate) {
@@ -46,6 +60,7 @@ export function urlPeriodo(p: Periodo, por: FiltroCaixaPor = "competencia") {
     params.set("ate", p.ate);
   }
   if (por === "data") params.set("por", "data");
+  if (conta) params.set("conta", conta);
   const qs = params.toString();
   return qs ? `/caixa?${qs}` : "/caixa";
 }

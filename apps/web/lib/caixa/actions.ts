@@ -8,6 +8,7 @@ import type {
   AlteracaoMovimentosLote,
   FiltroCaixaPor,
   MovimentoInput,
+  TransferenciaInput,
 } from "@financas/core/caixa/tipos";
 
 export async function salvarMovimento(input: MovimentoInput) {
@@ -15,6 +16,15 @@ export async function salvarMovimento(input: MovimentoInput) {
     const user = await requireUser();
     await servico.salvarMovimento(user.id, input);
     refresh();
+  });
+}
+
+export async function salvarTransferencia(input: TransferenciaInput) {
+  return executar(async () => {
+    const user = await requireUser();
+    const r = await servico.salvarTransferencia(user.id, input);
+    refresh();
+    return r;
   });
 }
 

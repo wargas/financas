@@ -8,6 +8,7 @@ import {
   useTransition,
 } from "react";
 import {
+  ArrowLeftRight,
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -17,6 +18,7 @@ import {
   CreditCard,
   EllipsisVertical,
   Link2,
+  Landmark,
   Pencil,
   Plus,
   Search,
@@ -46,6 +48,7 @@ import {
 import {
   LIMITE_ALERTA_CAIXA,
   type CaixaDoPeriodo,
+  type ContaCaixa,
   type MovimentoCaixa,
   type VinculoMovimento,
 } from "@financas/core/caixa/tipos";
@@ -79,7 +82,8 @@ const sinal = (m: MovimentoCaixa) =>
   m.tipo === "entrada" ? m.valor : -m.valor;
 
 /** Como a tabela agrupa as movimentações. Fica guardado no navegador. */
-type Visao = "lancamento" | "dia";
+type Visao = "lancamento" | "dia" | "conta";
+const VISOES: Visao[] = ["lancamento", "dia", "conta"];
 const CHAVE_VISAO = "caixa-visao";
 const EVENTO_VISAO = "caixa-visao-mudou";
 
@@ -95,7 +99,10 @@ function assinarVisao(avisar: () => void) {
 function useVisao() {
   const visao = useSyncExternalStore<Visao>(
     assinarVisao,
-    () => (localStorage.getItem(CHAVE_VISAO) === "dia" ? "dia" : "lancamento"),
+    () => {
+      const v = localStorage.getItem(CHAVE_VISAO) as Visao;
+      return VISOES.includes(v) ? v : "lancamento";
+    },
     () => "lancamento",
   );
   const definir = (v: Visao) => {
@@ -116,14 +123,27 @@ type Dia = {
   saldo: number;
 };
 
+/** Uma conta no agrupamento por conta: saldo inicial, movimentações e saldo final dela. */
+type GrupoConta = {
+  contaId: string;
+  saldoInicial: number;
+  movimentos: LinhaCaixa[];
+  entradas: number;
+  saidas: number;
+  saldo: number;
+};
+
 export function CaixaView({
   caixa,
+  contas,
   anteriores,
   dataPadrao,
   hoje,
   minimo,
 }: {
   caixa: CaixaDoPeriodo;
+  /** Contas do Despezzas (vazia se ele não respondeu). */
+  contas: ContaCaixa[];
   /** Movimentações do mês anterior, para copiar (só vendo um mês inteiro). */
   anteriores: MovimentoCaixa[];
   dataPadrao: string;
@@ -135,8 +155,39 @@ export function CaixaView({
   // Movimentação aberta no drawer (null = fechado).
   const [aberto, setAberto] = useState<RascunhoMovimento | null>(null);
   const [acaoPendente, startAcao] = useTransition();
+  const nomeConta = (id: string) =>
+    contas.find((c) => c.id === id)?.nome ?? "Conta removida";
+  // Nova movimentação: na conta filtrada; senão, na mais usada no período.
+  const contaInicial = useMemo(() => {
+    if (caixa.contaId) return caixa.contaId;
+    const uso = new Map<string, number>();
+    for (const m of caixa.movimentos)
+      uso.set(m.contaId, (uso.get(m.contaId) ?? 0) + 1);
+    return (
+      [...uso].sort((a, b) => b[1] - a[1])[0]?.[0] ?? contas[0]?.id ?? ""
+    );
+  }, [caixa, contas]);
   const novo = () =>
-    setAberto({ tipo: "saida", data: dataPadrao, descricao: "", valor: null });
+    setAberto({
+      tipo: "saida",
+      data: dataPadrao,
+      descricao: "",
+      valor: null,
+      contaId: contaInicial,
+    });
+  const novaTransferencia = () =>
+    setAberto({
+      tipo: "transferencia",
+      data: dataPadrao,
+      descricao: "",
+      valor: null,
+      contaId: contaInicial,
+      contaDestino: contas.find((c) => c.id !== contaInicial)?.id ?? "",
+    });
+  // Vendo todas as contas, a transferência sai de uma e entra na outra: fica
+  // fora dos totais de entradas e saídas (o saldo não muda).
+  const noTotal = (m: MovimentoCaixa) =>
+    caixa.contaId !== null || !m.transferencia;
 
   // Saldo após cada movimentação, a partir do saldo inicial.
   const { linhas, entradas, saidas, saldoFinal } = useMemo(() => {
@@ -146,8 +197,10 @@ export function CaixaView({
     const linhas: LinhaCaixa[] = [];
     for (const m of caixa.movimentos) {
       saldo += sinal(m);
-      if (m.tipo === "entrada") entradas += m.valor;
-      else saidas += m.valor;
+      if (caixa.contaId !== null || !m.transferencia) {
+        if (m.tipo === "entrada") entradas += m.valor;
+        else saidas += m.valor;
+      }
       linhas.push({ ...m, saldo });
     }
     return { linhas, entradas, saidas, saldoFinal: saldo };
@@ -164,19 +217,16 @@ export function CaixaView({
         : linhas,
     [linhas, termo],
   );
-  const totaisFiltrados = useMemo(
-    () => ({
-      entradas: filtradas.reduce(
-        (t, l) => t + (l.tipo === "entrada" ? l.valor : 0),
-        0,
-      ),
-      saidas: filtradas.reduce(
-        (t, l) => t + (l.tipo === "saida" ? l.valor : 0),
-        0,
-      ),
-    }),
-    [filtradas],
-  );
+  const totaisFiltrados = {
+    entradas: filtradas.reduce(
+      (t, l) => t + (l.tipo === "entrada" && noTotal(l) ? l.valor : 0),
+      0,
+    ),
+    saidas: filtradas.reduce(
+      (t, l) => t + (l.tipo === "saida" && noTotal(l) ? l.valor : 0),
+      0,
+    ),
+  };
 
   // Movimentos vêm ordenados por data: agrupa os vizinhos de mesma data.
   const dias = useMemo(() => {
@@ -190,12 +240,54 @@ export function CaixaView({
         dias.push(d);
       }
       d.movimentos.push(m);
-      if (m.tipo === "entrada") d.entradas += m.valor;
-      else d.saidas += m.valor;
+      if (caixa.contaId !== null || !m.transferencia) {
+        if (m.tipo === "entrada") d.entradas += m.valor;
+        else d.saidas += m.valor;
+      }
       d.saldo = saldoDoDia.get(m.data)!;
     }
     return dias;
-  }, [linhas, filtradas]);
+  }, [linhas, filtradas, caixa.contaId]);
+
+  // Por conta: cada uma com o próprio saldo, do saldo inicial dela em diante
+  // (contam todas as movimentações, mesmo filtrando pela descrição).
+  const grupos = useMemo(() => {
+    const porConta = new Map<string, GrupoConta>();
+    const grupo = (contaId: string) => {
+      let g = porConta.get(contaId);
+      if (!g) {
+        const inicial = caixa.saldosIniciais[contaId] ?? 0;
+        g = {
+          contaId,
+          saldoInicial: inicial,
+          movimentos: [],
+          entradas: 0,
+          saidas: 0,
+          saldo: inicial,
+        };
+        porConta.set(contaId, g);
+      }
+      return g;
+    };
+    for (const id of Object.keys(caixa.saldosIniciais)) grupo(id);
+    const visiveis = new Set(filtradas.map((l) => l.id));
+    for (const m of caixa.movimentos) {
+      const g = grupo(m.contaId);
+      g.saldo += sinal(m);
+      if (!visiveis.has(m.id)) continue;
+      if (m.tipo === "entrada") g.entradas += m.valor;
+      else g.saidas += m.valor;
+      g.movimentos.push({ ...m, saldo: g.saldo });
+    }
+    // Na ordem das contas do Despezzas; as removidas por último.
+    const ordem = (id: string) => {
+      const i = contas.findIndex((c) => c.id === id);
+      return i < 0 ? contas.length : i;
+    };
+    return [...porConta.values()]
+      .filter((g) => !termo || g.movimentos.length)
+      .sort((a, b) => ordem(a.contaId) - ordem(b.contaId));
+  }, [caixa, filtradas, termo, contas]);
   const [visao, setVisao] = useVisao();
   // Dias recolhidos no agrupamento por data.
   const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set());
@@ -265,10 +357,34 @@ export function CaixaView({
     });
   }
 
+  // Grupos da visão atual (dias ou contas), para recolher todos.
+  const chavesGrupos =
+    visao === "dia"
+      ? dias.map((d) => d.data)
+      : visao === "conta"
+        ? grupos.map((g) => g.contaId)
+        : [];
   const todosRecolhidos =
-    dias.length > 0 && dias.every((d) => recolhidos.has(d.data));
+    chavesGrupos.length > 0 && chavesGrupos.every((k) => recolhidos.has(k));
+  // A coluna da conta some quando a tela já é de uma conta só.
+  const mostrarConta = caixa.contaId === null && visao !== "conta";
+  const colunas = mostrarConta ? 9 : 8;
 
   function editar(m: MovimentoCaixa) {
+    if (m.transferencia)
+      return setAberto({
+        // Uma das pernas: excluir leva a transferência inteira.
+        id: m.id,
+        transferenciaId: m.transferencia.id,
+        tipo: "transferencia",
+        data: m.data,
+        descricao: m.descricao,
+        valor: m.valor,
+        competencia: m.competencia,
+        pago: m.pago,
+        contaId: m.transferencia.de,
+        contaDestino: m.transferencia.para,
+      });
     setAberto({
       id: m.id,
       tipo: m.tipo,
@@ -277,6 +393,7 @@ export function CaixaView({
       valor: m.valor,
       competencia: m.competencia,
       pago: m.pago,
+      contaId: m.contaId,
     });
   }
 
@@ -292,7 +409,14 @@ export function CaixaView({
   }
 
   function excluir(m: MovimentoCaixa) {
-    if (!confirm(`Excluir "${m.descricao}" (${formatarBRL(m.valor)})?`)) return;
+    if (
+      !confirm(
+        m.transferencia
+          ? `Excluir a transferência "${m.descricao}" (${formatarBRL(m.valor)})? Saem a saída de ${nomeConta(m.transferencia.de)} e a entrada em ${nomeConta(m.transferencia.para)}.`
+          : `Excluir "${m.descricao}" (${formatarBRL(m.valor)})?`,
+      )
+    )
+      return;
     startAcao(async () => {
       const r = await excluirMovimento(m.id);
       if (!r.ok) return void toast.error(r.erro);
@@ -305,7 +429,11 @@ export function CaixaView({
       key={m.id}
       className={cn(
         "group transition-colors hover:bg-muted/40",
-        (aberto?.id === m.id || marcados.has(m.id)) && "bg-primary/5",
+        (aberto?.id === m.id ||
+          (m.transferencia &&
+            aberto?.transferenciaId === m.transferencia.id) ||
+          marcados.has(m.id)) &&
+          "bg-primary/5",
       )}
     >
       <td className="w-px py-2 pr-0 pl-3">
@@ -339,6 +467,19 @@ export function CaixaView({
             {m.descricao}
             <IconeVinculo vinculo={m.vinculo} />
           </span>
+          {m.transferencia ? (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              <ArrowLeftRight className="size-3 shrink-0" aria-hidden />
+              Transferência: {nomeConta(m.transferencia.de)} →{" "}
+              {nomeConta(m.transferencia.para)}
+            </span>
+          ) : (
+            mostrarConta && (
+              <span className="text-xs text-muted-foreground md:hidden">
+                {nomeConta(m.contaId)}
+              </span>
+            )
+          )}
           <span className="text-xs text-muted-foreground tabular-nums md:hidden">
             {formatarData(m.data)} ·{" "}
             <span
@@ -355,6 +496,11 @@ export function CaixaView({
           </span>
         </button>
       </td>
+      {mostrarConta && (
+        <td className="px-3 py-2 whitespace-nowrap text-muted-foreground max-md:hidden">
+          {nomeConta(m.contaId)}
+        </td>
+      )}
       <td
         className={cn(
           "px-3 py-2 text-right tabular-nums max-md:hidden",
@@ -418,7 +564,7 @@ export function CaixaView({
               Editar
             </DropdownMenuItem>
             {/* Só a lançada à mão pode ser ligada; a conciliada pode ser solta. */}
-            {m.vinculo === null && (
+            {m.vinculo === null && !m.transferencia && (
               <DropdownMenuItem onClick={() => setConciliando(m)}>
                 <Link2 />
                 Conciliar com Despezzas
@@ -494,6 +640,7 @@ export function CaixaView({
               [
                 ["lancamento", "Sem grupos", "Lista"],
                 ["dia", "Por data", "Data"],
+                ["conta", "Por conta", "Conta"],
               ] as const
             ).map(([v, nome, curto]) => (
               <button
@@ -513,16 +660,12 @@ export function CaixaView({
               </button>
             ))}
           </div>
-          {visao === "dia" && dias.length > 0 && (
+          {chavesGrupos.length > 0 && (
             <Button
               variant="ghost"
               size="sm"
               onClick={() =>
-                setRecolhidos(
-                  todosRecolhidos
-                    ? new Set()
-                    : new Set(dias.map((d) => d.data)),
-                )
+                setRecolhidos(todosRecolhidos ? new Set() : new Set(chavesGrupos))
               }
               aria-label={todosRecolhidos ? "Expandir todos" : "Recolher todos"}
             >
@@ -565,6 +708,17 @@ export function CaixaView({
               anteriores={anteriores}
               atuais={caixa.movimentos}
             />
+          )}
+          {contas.length > 1 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={novaTransferencia}
+              aria-label="Transferir entre contas"
+            >
+              <ArrowLeftRight />
+              <span className="max-sm:hidden">Transferir</span>
+            </Button>
           )}
           <Button size="sm" onClick={novo} aria-label="Nova movimentação">
             <Plus />
@@ -671,6 +825,9 @@ export function CaixaView({
               <th className="px-3 py-2 text-left font-medium">Data</th>
               <th className="px-3 py-2 text-left font-medium">Competência</th>
               <th className="px-3 py-2 text-left font-medium">Descrição</th>
+              {mostrarConta && (
+                <th className="px-3 py-2 text-left font-medium">Conta</th>
+              )}
               <th className="px-3 py-2 text-right font-medium">Entrada</th>
               <th className="px-3 py-2 text-right font-medium">Saída</th>
               <th className="px-3 py-2 text-right font-medium">Saldo</th>
@@ -686,7 +843,7 @@ export function CaixaView({
                 {formatarData(caixa.de)}
               </td>
               <td className="max-md:hidden" />
-              <td className="px-3 py-2 italic" colSpan={1}>
+              <td className="px-3 py-2 italic" colSpan={mostrarConta ? 2 : 1}>
                 Saldo inicial
               </td>
               <td className="max-md:hidden" colSpan={2} />
@@ -700,13 +857,36 @@ export function CaixaView({
               </td>
               <td />
             </tr>
-            {visao === "dia"
+            {visao === "conta"
+              ? grupos.map((g) => {
+                  const recolhido = recolhidos.has(g.contaId);
+                  return (
+                    <Fragment key={g.contaId}>
+                      <CabecalhoConta
+                        grupo={g}
+                        nome={nomeConta(g.contaId)}
+                        recolhido={recolhido}
+                        onAlternar={alternarDia}
+                        selecao={estadoSelecao(g.movimentos.map((m) => m.id))}
+                        onSelecionar={(v) =>
+                          marcar(
+                            g.movimentos.map((m) => m.id),
+                            v,
+                          )
+                        }
+                      />
+                      {!recolhido && g.movimentos.map(linhaMovimento)}
+                    </Fragment>
+                  );
+                })
+              : visao === "dia"
               ? dias.map((d) => {
                   const recolhido = recolhidos.has(d.data);
                   return (
                     <Fragment key={d.data}>
                       <CabecalhoDia
                         dia={d}
+                        mostrarConta={mostrarConta}
                         recolhido={recolhido}
                         onAlternar={alternarDia}
                         selecao={estadoSelecao(d.movimentos.map((m) => m.id))}
@@ -725,7 +905,7 @@ export function CaixaView({
             {linhas.length > 0 && !filtradas.length && (
               <tr>
                 <td
-                  colSpan={8}
+                  colSpan={colunas}
                   className="px-3 py-8 text-center text-muted-foreground"
                 >
                   Nenhuma movimentação com “{busca.trim()}” na descrição.
@@ -735,7 +915,7 @@ export function CaixaView({
             {!linhas.length && (
               <tr>
                 <td
-                  colSpan={8}
+                  colSpan={colunas}
                   className="px-3 py-8 text-center text-muted-foreground"
                 >
                   Nenhuma entrada ou saída neste período. Use “Nova
@@ -750,7 +930,7 @@ export function CaixaView({
                 <td />
                 <td className="px-3 py-2 max-md:hidden" />
                 <td className="max-md:hidden" />
-                <td className="px-3 py-2">
+                <td className="px-3 py-2" colSpan={mostrarConta ? 2 : 1}>
                   Total filtrado
                   <span className="ml-1 font-normal text-muted-foreground">
                     ({filtradas.length}{" "}
@@ -797,7 +977,15 @@ export function CaixaView({
                 <td />
                 <td className="px-3 py-2 max-md:hidden" />
                 <td className="max-md:hidden" />
-                <td className="px-3 py-2">Saldo final</td>
+                <td className="px-3 py-2" colSpan={mostrarConta ? 2 : 1}>
+                  Saldo final
+                  {caixa.contaId === null &&
+                    caixa.movimentos.some((m) => m.transferencia) && (
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        Transferências entre contas fora das entradas e saídas
+                      </span>
+                    )}
+                </td>
                 <td
                   className={cn(
                     "px-3 py-2 text-right tabular-nums max-md:hidden",
@@ -828,13 +1016,19 @@ export function CaixaView({
           )}
         </table>
       </div>
-      <MovimentoSheet movimento={aberto} onClose={() => setAberto(null)} />
+      <MovimentoSheet
+        movimento={aberto}
+        contas={contas}
+        onClose={() => setAberto(null)}
+      />
       <ConciliarMovimentoDialog
         movimento={conciliando}
         onClose={() => setConciliando(null)}
       />
       <MovimentosLoteSheet
         ids={editandoLote}
+        contas={contas}
+        comTransferencias={selecionadas.some((l) => l.transferencia)}
         onClose={() => setEditandoLote(null)}
         onAplicado={() => setMarcados(new Set())}
       />
@@ -957,12 +1151,14 @@ function SaldoInicial({ caixa }: { caixa: CaixaDoPeriodo }) {
 /** Cabeçalho de um dia no agrupamento por data; clique recolhe as movimentações. */
 function CabecalhoDia({
   dia: d,
+  mostrarConta,
   recolhido,
   onAlternar,
   selecao,
   onSelecionar,
 }: {
   dia: Dia;
+  mostrarConta: boolean;
   recolhido: boolean;
   onAlternar: (data: string) => void;
   selecao: { checked: boolean; indeterminate: boolean };
@@ -1022,6 +1218,7 @@ function CabecalhoDia({
           )}
         </span>
       </td>
+      {mostrarConta && <td className="max-md:hidden" />}
       <td
         className={cn(
           "px-3 py-2 text-right tabular-nums max-md:hidden",
@@ -1045,6 +1242,105 @@ function CabecalhoDia({
         )}
       >
         {formatarBRL(d.saldo)}
+      </td>
+      <td />
+    </tr>
+  );
+}
+
+/** Cabeçalho de uma conta no agrupamento por conta; clique recolhe as movimentações. */
+function CabecalhoConta({
+  grupo: g,
+  nome,
+  recolhido,
+  onAlternar,
+  selecao,
+  onSelecionar,
+}: {
+  grupo: GrupoConta;
+  nome: string;
+  recolhido: boolean;
+  onAlternar: (contaId: string) => void;
+  selecao: { checked: boolean; indeterminate: boolean };
+  onSelecionar: (marcar: boolean) => void;
+}) {
+  const n = g.movimentos.length;
+  const seta = (
+    <ChevronDown
+      className={cn(
+        "size-4 shrink-0 text-muted-foreground transition-transform",
+        recolhido && "-rotate-90",
+      )}
+    />
+  );
+  return (
+    <tr
+      className="cursor-pointer bg-muted/60 font-medium hover:bg-muted"
+      onClick={() => onAlternar(g.contaId)}
+    >
+      <td className="w-px py-2 pr-0 pl-3" onClick={(e) => e.stopPropagation()}>
+        {n > 0 && (
+          <Checkbox
+            {...selecao}
+            onCheckedChange={onSelecionar}
+            aria-label={`Selecionar as movimentações de ${nome}`}
+          />
+        )}
+      </td>
+      <td className="px-3 py-2 max-md:hidden">{seta}</td>
+      <td className="px-3 py-2 text-xs font-normal whitespace-nowrap text-muted-foreground tabular-nums max-md:hidden">
+        início {formatarBRL(g.saldoInicial)}
+      </td>
+      <td className="px-3 py-2">
+        <button
+          type="button"
+          aria-expanded={!recolhido}
+          className="flex w-full items-center gap-2 text-left"
+        >
+          <span className="md:hidden">{seta}</span>
+          <Landmark className="size-4 shrink-0 text-muted-foreground" />
+          <span className="flex min-w-0 flex-col md:flex-row md:items-baseline md:gap-2">
+            <span>{nome}</span>
+            <span className="text-xs font-normal text-muted-foreground">
+              {n === 1 ? "1 movimentação" : `${n} movimentações`}
+            </span>
+          </span>
+        </button>
+        <span className="flex flex-wrap gap-x-2 pl-6 text-xs whitespace-nowrap tabular-nums md:hidden">
+          <span className="text-muted-foreground">
+            início {formatarBRL(g.saldoInicial)}
+          </span>
+          {g.entradas > 0 && (
+            <span className={corEntrada}>+ {formatarBRL(g.entradas)}</span>
+          )}
+          {g.saidas > 0 && (
+            <span className={corSaida}>− {formatarBRL(g.saidas)}</span>
+          )}
+        </span>
+      </td>
+      <td
+        className={cn(
+          "px-3 py-2 text-right tabular-nums max-md:hidden",
+          corEntrada,
+        )}
+      >
+        {g.entradas > 0 && formatarBRL(g.entradas)}
+      </td>
+      <td
+        className={cn(
+          "px-3 py-2 text-right tabular-nums max-md:hidden",
+          corSaida,
+        )}
+      >
+        {g.saidas > 0 && formatarBRL(g.saidas)}
+      </td>
+      <td
+        className={cn(
+          "px-3 py-2 text-right whitespace-nowrap tabular-nums",
+          corSaldo(g.saldo),
+        )}
+      >
+        {formatarBRL(g.saldo)}
       </td>
       <td />
     </tr>

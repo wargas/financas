@@ -9,7 +9,9 @@ import {
   alterarMovimentosEmLote,
   excluirMovimentos,
   salvarMovimento,
+  salvarTransferencia,
 } from "@financas/core/caixa/servico";
+import { contasDoCaixaOuVazio } from "@financas/core/caixa/contas";
 import {
   caixaDoPeriodo,
   caixaMinimoFuturo,
@@ -367,7 +369,7 @@ export function criarServidor(userId: string) {
     {
       title: "Fluxo de caixa",
       description:
-        "Movimentações do caixa num período, com saldo inicial, se cada uma já foi paga, o saldo de hoje e o dia futuro de caixa mais baixo. Sem datas, o mês atual.",
+        "Movimentações do caixa num período, com saldo inicial (no total e por conta), a conta de cada uma, se já foi paga, o saldo de hoje e o dia futuro de caixa mais baixo. Com contaId, só aquela conta (saldos dela). Transferências entre contas vêm como uma saída e uma entrada com o mesmo transferencia.id. Sem datas, o mês atual.",
       inputSchema: z.object({
         de: z.string().optional().describe("Início (YYYY-MM-DD), inclusivo"),
         ate: z.string().optional().describe("Fim (YYYY-MM-DD), inclusivo"),
@@ -375,10 +377,15 @@ export function criarServidor(userId: string) {
           .enum(["data", "competencia"])
           .optional()
           .describe("Filtrar pela data (padrão) ou pelo mês de competência"),
+        contaId: z
+          .string()
+          .max(64)
+          .optional()
+          .describe("Só esta conta (id de contas_e_cartoes); sem ela, todas"),
       }),
       annotations: somenteLeitura,
     },
-    async ({ de, ate, por = "data" }) => {
+    async ({ de, ate, por = "data", contaId }) => {
       const hoje = hojeISO();
       const [d, a] = [diaValido(de), diaValido(ate)];
       const periodo =
@@ -387,13 +394,20 @@ export function criarServidor(userId: string) {
             ? { de: d, ate: a }
             : { de: a, ate: d }
           : periodoDoMes(hoje.slice(0, 7));
-      const [caixa, saldoHoje] = await Promise.all([
-        caixaDoPeriodo(userId, periodo, por),
-        saldoNoDia(userId, hoje),
+      const [caixa, saldoHoje, contas] = await Promise.all([
+        caixaDoPeriodo(userId, periodo, por, contaId ?? null),
+        saldoNoDia(userId, hoje, contaId),
+        contasDoCaixaOuVazio(userId),
       ]);
-      const minimoFuturo = await caixaMinimoFuturo(userId, hoje, saldoHoje);
+      const minimoFuturo = await caixaMinimoFuturo(
+        userId,
+        hoje,
+        saldoHoje,
+        contaId,
+      );
       return json({
         ...caixa,
+        contas: Object.fromEntries(contas.map((c) => [c.id, c.nome])),
         hoje: { data: hoje, saldo: saldoHoje },
         minimoFuturo,
       });
@@ -1031,12 +1045,20 @@ export function criarServidor(userId: string) {
     "registrar_movimento_caixa",
     {
       title: "Registrar no caixa",
-      description: "Registra uma entrada ou saída no fluxo de caixa.",
+      description:
+        "Registra uma entrada ou saída no fluxo de caixa, numa conta. Para passar dinheiro de uma conta para outra, use transferir_entre_contas.",
       inputSchema: z.object({
         data: dia,
         descricao: z.string().min(1).max(200),
         tipo: z.enum(["entrada", "saida"]),
         valor,
+        contaId: z
+          .string()
+          .max(64)
+          .optional()
+          .describe(
+            "Conta (id de contas_e_cartoes); sem ela, a mais usada no caixa",
+          ),
         competencia: mes.optional().describe("Sem ela, o mês da data"),
         pago: z
           .boolean()
@@ -1052,14 +1074,58 @@ export function criarServidor(userId: string) {
   );
 
   servidor.registerTool(
+    "transferir_entre_contas",
+    {
+      title: "Transferir entre contas",
+      description:
+        "Transfere dinheiro entre duas contas no fluxo de caixa: lança uma saída na conta de origem e uma entrada na de destino, com a mesma data, valor e competência (ligadas pelo mesmo transferencia.id). Excluir ou alterar uma das duas leva a outra junto.",
+      inputSchema: z.object({
+        data: dia,
+        valor,
+        contaOrigem: z
+          .string()
+          .max(64)
+          .describe("Conta de saída (id de contas_e_cartoes)"),
+        contaDestino: z
+          .string()
+          .max(64)
+          .describe("Conta de entrada (id de contas_e_cartoes)"),
+        descricao: z
+          .string()
+          .max(200)
+          .optional()
+          .describe("Padrão: \"Transferência <origem> → <destino>\""),
+        competencia: mes.optional().describe("Sem ela, o mês da data"),
+        pago: z
+          .boolean()
+          .optional()
+          .describe("Padrão: feita se a data já chegou"),
+      }),
+      ...comEscrita,
+    },
+    async (a) =>
+      gravar(() =>
+        salvarTransferencia(userId, {
+          ...a,
+          pago: a.pago ?? a.data <= hojeISO(),
+        }),
+      ),
+  );
+
+  servidor.registerTool(
     "alterar_movimentos_caixa",
     {
       title: "Alterar movimentações do caixa",
       description:
-        "Altera uma ou mais movimentações do caixa: só os campos informados mudam (ex.: marcar como pagas, trocar data ou valor).",
+        "Altera uma ou mais movimentações do caixa: só os campos informados mudam (ex.: marcar como pagas, trocar data, valor ou conta). Numa transferência, data, descrição, valor, pago e competência mudam nas duas pernas; tipo e conta não mudam.",
       inputSchema: z.object({
         ids,
         tipo: z.enum(["entrada", "saida"]).optional(),
+        contaId: z
+          .string()
+          .max(64)
+          .optional()
+          .describe("Nova conta (id de contas_e_cartoes)"),
         data: dia.optional(),
         descricao: z.string().min(1).max(200).optional(),
         valor: valor.optional(),
@@ -1137,7 +1203,7 @@ export function criarServidor(userId: string) {
     {
       title: "Excluir movimentações do caixa",
       description:
-        "Exclui movimentações do fluxo de caixa de vez (não dá para desfazer). Confirme com o usuário antes. Devolve o que foi excluído.",
+        "Exclui movimentações do fluxo de caixa de vez (não dá para desfazer). Uma transferência sai inteira (a saída e a entrada). Confirme com o usuário antes. Devolve o que foi excluído.",
       inputSchema: z.object({
         ids: z.array(z.number().int().positive()).min(1).max(100),
       }),
@@ -1165,6 +1231,11 @@ export function criarServidor(userId: string) {
             descricao: m.descricao,
             tipo: m.tipo,
             valor: m.valor,
+            contaId: m.contaId,
+            ...(m.transferencia && {
+              transferencia: m.transferencia,
+              observacao: "A outra perna da transferência também foi excluída.",
+            }),
           })),
           naoEncontrados: ids.filter((id) => !achados.some((m) => m.id === id)),
         };

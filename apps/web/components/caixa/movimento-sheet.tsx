@@ -1,7 +1,12 @@
 "use client";
 
 import { useMemo, useRef, useState, useTransition } from "react";
-import { ArrowDownLeft, ArrowUpRight, Loader2 } from "lucide-react";
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Loader2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,8 +32,13 @@ import {
   alterarMovimentosEmLote,
   excluirMovimento,
   salvarMovimento,
+  salvarTransferencia,
 } from "@/lib/caixa/actions";
-import type { AlteracaoMovimentosLote, TipoMovimento } from "@financas/core/caixa/tipos";
+import type {
+  AlteracaoMovimentosLote,
+  ContaCaixa,
+  TipoMovimento,
+} from "@financas/core/caixa/tipos";
 import {
   chaveMes,
   competenciaDe,
@@ -46,7 +56,9 @@ export const corSaida = "text-red-600 dark:text-red-400";
 
 export type RascunhoMovimento = {
   id?: number;
-  tipo: TipoMovimento;
+  /** Transferência existente (as duas pernas mudam juntas). */
+  transferenciaId?: string;
+  tipo: TipoMovimento | "transferencia";
   data: string;
   descricao: string;
   valor: number | null;
@@ -54,7 +66,66 @@ export type RascunhoMovimento = {
   competencia?: string;
   /** Sem ele (nova), pago se a data já passou ou é hoje. */
   pago?: boolean;
+  /** Conta da movimentação; na transferência, a de saída. */
+  contaId: string;
+  /** Na transferência, a conta de entrada. */
+  contaDestino?: string;
 };
+
+/** Seletor de conta do Despezzas. */
+function SeletorConta({
+  id,
+  rotulo,
+  contas,
+  valor,
+  onChange,
+  placeholder = "Escolha a conta",
+  extra,
+}: {
+  id: string;
+  rotulo: string;
+  contas: ContaCaixa[];
+  valor: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  /** Opções antes das contas (ex.: "Manter"). */
+  extra?: Record<string, string>;
+}) {
+  const itens = {
+    ...extra,
+    ...Object.fromEntries(
+      contas.map((c) => [
+        c.id,
+        c.banco && c.banco !== c.nome ? `${c.nome} · ${c.banco}` : c.nome,
+      ]),
+    ),
+    // A conta atual que não está mais no Despezzas continua escolhível.
+    ...(valor &&
+      !extra?.[valor] &&
+      !contas.some((c) => c.id === valor) && { [valor]: "Conta removida" }),
+  };
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor={id}>{rotulo}</Label>
+      <Select
+        items={itens}
+        value={valor || null}
+        onValueChange={(v) => onChange(v ?? "")}
+      >
+        <SelectTrigger id={id} className="w-full" aria-label={rotulo}>
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        <SelectContent>
+          {Object.entries(itens).map(([v, nome]) => (
+            <SelectItem key={v} value={v}>
+              {nome}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
 
 /** Opções de competência na edição em lote. */
 const COMPETENCIA_LOTE: Record<string, string> = {
@@ -76,9 +147,11 @@ const rotuloDeslocamento = (n: number) =>
 /** Drawer para registrar ou editar uma movimentação do caixa (null = fechado). */
 export function MovimentoSheet({
   movimento,
+  contas,
   onClose,
 }: {
   movimento: RascunhoMovimento | null;
+  contas: ContaCaixa[];
   onClose: () => void;
 }) {
   return (
@@ -89,8 +162,9 @@ export function MovimentoSheet({
       >
         {movimento && (
           <Formulario
-            key={movimento.id ?? "novo"}
+            key={movimento.id ?? movimento.transferenciaId ?? "novo"}
             inicial={movimento}
+            contas={contas}
             onClose={onClose}
           />
         )}
@@ -101,15 +175,30 @@ export function MovimentoSheet({
 
 function Formulario({
   inicial,
+  contas,
   onClose,
 }: {
   inicial: RascunhoMovimento;
+  contas: ContaCaixa[];
   onClose: () => void;
 }) {
   const [form, setForm] = useState(inicial);
   const [pendente, startTransition] = useTransition();
   const descricaoRef = useRef<HTMLInputElement>(null);
-  const editando = inicial.id !== undefined;
+  const editando =
+    inicial.id !== undefined || inicial.transferenciaId !== undefined;
+  const transferencia = form.tipo === "transferencia";
+  // Uma movimentação existente não vira transferência (nem o contrário).
+  const tipos = (
+    [
+      ["entrada", "Entrada", ArrowDownLeft],
+      ["saida", "Saída", ArrowUpRight],
+      ["transferencia", "Transferir", ArrowLeftRight],
+    ] as const
+  ).filter(
+    ([t]) =>
+      !editando || (t === "transferencia") === (inicial.tipo === "transferencia"),
+  );
   // Competência guardada como distância da data: acompanha a data se ela mudar.
   const [deslocamento, setDeslocamento] = useState(() =>
     inicial.competencia
@@ -135,22 +224,54 @@ function Formulario({
 
   function salvar(e: React.FormEvent) {
     e.preventDefault();
-    if (!form.descricao.trim()) return void toast.error("Informe a descrição");
+    if (!transferencia && !form.descricao.trim())
+      return void toast.error("Informe a descrição");
     if (!form.valor) return void toast.error("Informe o valor");
+    if (!form.contaId)
+      return void toast.error(
+        transferencia ? "Escolha a conta de saída" : "Escolha a conta",
+      );
+    if (transferencia && !form.contaDestino)
+      return void toast.error("Escolha a conta de entrada");
+    if (transferencia && form.contaDestino === form.contaId)
+      return void toast.error("Escolha contas diferentes");
     startTransition(async () => {
-      const r = await salvarMovimento({
-        ...form,
-        pago,
-        valor: form.valor!,
-        competencia: competenciaDe(form.data, deslocamento),
-      });
+      const competencia = competenciaDe(form.data, deslocamento);
+      const r =
+        form.tipo === "transferencia"
+          ? await salvarTransferencia({
+              id: form.transferenciaId,
+              data: form.data,
+              descricao: form.descricao.trim() || undefined,
+              valor: form.valor!,
+              contaOrigem: form.contaId,
+              contaDestino: form.contaDestino!,
+              competencia,
+              pago,
+            })
+          : await salvarMovimento({
+              id: form.id,
+              tipo: form.tipo,
+              data: form.data,
+              descricao: form.descricao,
+              valor: form.valor!,
+              contaId: form.contaId,
+              competencia,
+              pago,
+            });
       if (!r.ok) return void toast.error(r.erro);
       if (editando) {
-        toast.success("Movimentação atualizada");
+        toast.success(
+          transferencia ? "Transferência atualizada" : "Movimentação atualizada",
+        );
         return onClose();
       }
       toast.success(
-        form.tipo === "entrada" ? "Entrada registrada" : "Saída registrada",
+        transferencia
+          ? "Transferência registrada"
+          : form.tipo === "entrada"
+            ? "Entrada registrada"
+            : "Saída registrada",
       );
       // Continua aberto, com o tipo e a data, para lançar a próxima em sequência.
       setForm((f) => ({ ...f, descricao: "", valor: null, pago: undefined }));
@@ -161,7 +282,9 @@ function Formulario({
   function excluir() {
     if (
       !confirm(
-        `Excluir "${inicial.descricao}" (${formatarBRL(inicial.valor ?? 0)})?`,
+        inicial.transferenciaId
+          ? `Excluir a transferência "${inicial.descricao}" (${formatarBRL(inicial.valor ?? 0)})? Saem as duas movimentações, a saída e a entrada.`
+          : `Excluir "${inicial.descricao}" (${formatarBRL(inicial.valor ?? 0)})?`,
       )
     )
       return;
@@ -177,37 +300,57 @@ function Formulario({
     <form onSubmit={salvar} className="flex min-h-full flex-col">
       <SheetHeader>
         <SheetTitle>
-          {editando ? "Editar movimentação" : "Nova movimentação"}
+          {transferencia
+            ? editando
+              ? "Editar transferência"
+              : "Transferir entre contas"
+            : editando
+              ? "Editar movimentação"
+              : "Nova movimentação"}
         </SheetTitle>
         <SheetDescription>
-          {editando
-            ? "Altere a entrada ou saída do caixa."
-            : "Registre uma entrada ou saída do caixa. O drawer continua aberto para a próxima."}
+          {transferencia
+            ? "Lança uma saída na conta de origem e uma entrada na de destino, com a mesma data e valor."
+            : editando
+              ? "Altere a entrada ou saída do caixa."
+              : "Registre uma entrada ou saída do caixa. O drawer continua aberto para a próxima."}
         </SheetDescription>
       </SheetHeader>
 
       <div className="flex flex-col gap-4 px-4">
         <div
-          className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+          className={cn(
+            "grid gap-1 rounded-lg bg-muted p-1",
+            tipos.length === 3 ? "grid-cols-3" : "grid-cols-2",
+            tipos.length === 1 && "hidden",
+          )}
           role="radiogroup"
           aria-label="Tipo"
         >
-          {(
-            [
-              ["entrada", "Entrada", ArrowDownLeft],
-              ["saida", "Saída", ArrowUpRight],
-            ] as const
-          ).map(([t, nome, Icone]) => (
+          {tipos.map(([t, nome, Icone]) => (
             <button
               key={t}
               type="button"
               role="radio"
               aria-checked={form.tipo === t}
-              onClick={() => setForm((f) => ({ ...f, tipo: t }))}
+              onClick={() =>
+                setForm((f) => ({
+                  ...f,
+                  tipo: t,
+                  // Ao virar transferência, sugere outra conta para a entrada.
+                  ...(t === "transferencia" &&
+                    !f.contaDestino && {
+                      contaDestino:
+                        contas.find((c) => c.id !== f.contaId)?.id ?? "",
+                    }),
+                }))
+              }
               className={cn(
                 "flex items-center justify-center gap-1 rounded-md py-1.5 text-sm font-medium text-muted-foreground transition-colors",
-                form.tipo === t && "bg-background shadow-sm",
-                form.tipo === t && (t === "entrada" ? corEntrada : corSaida),
+                form.tipo === t && "bg-background text-foreground shadow-sm",
+                form.tipo === t &&
+                  t !== "transferencia" &&
+                  (t === "entrada" ? corEntrada : corSaida),
               )}
             >
               <Icone className="size-4" /> {nome}
@@ -215,16 +358,54 @@ function Formulario({
           ))}
         </div>
 
+        {transferencia ? (
+          <div className="grid gap-3">
+            <SeletorConta
+              id="m-conta"
+              rotulo="Conta de saída"
+              contas={contas}
+              valor={form.contaId}
+              onChange={(contaId) => setForm((f) => ({ ...f, contaId }))}
+            />
+            <SeletorConta
+              id="m-conta-destino"
+              rotulo="Conta de entrada"
+              contas={contas.filter((c) => c.id !== form.contaId)}
+              valor={form.contaDestino ?? ""}
+              onChange={(contaDestino) =>
+                setForm((f) => ({ ...f, contaDestino }))
+              }
+            />
+          </div>
+        ) : (
+          <SeletorConta
+            id="m-conta"
+            rotulo="Conta"
+            contas={contas}
+            valor={form.contaId}
+            onChange={(contaId) => setForm((f) => ({ ...f, contaId }))}
+          />
+        )}
+
         <div className="grid gap-2">
-          <Label htmlFor="m-desc">Descrição</Label>
+          <Label htmlFor="m-desc">
+            Descrição
+            {transferencia && (
+              <span className="font-normal text-muted-foreground">
+                (opcional)
+              </span>
+            )}
+          </Label>
           <Input
             id="m-desc"
             ref={descricaoRef}
             autoFocus
             placeholder={
-              form.tipo === "entrada"
-                ? "Ex.: venda, pix recebido…"
-                : "Ex.: mercado, conta de luz…"
+              transferencia
+                ? "Transferência <saída> → <entrada>"
+                : form.tipo === "entrada"
+                  ? "Ex.: venda, pix recebido…"
+                  : "Ex.: mercado, conta de luz…"
             }
             value={form.descricao}
             onChange={(e) =>
@@ -284,7 +465,11 @@ function Formulario({
             checked={pago}
             onCheckedChange={(v) => setForm((f) => ({ ...f, pago: v }))}
           />
-          {form.tipo === "entrada" ? "Recebido" : "Pago"}
+          {transferencia
+            ? "Já transferido"
+            : form.tipo === "entrada"
+              ? "Recebido"
+              : "Pago"}
         </Label>
       </div>
 
@@ -314,10 +499,15 @@ function Formulario({
  */
 export function MovimentosLoteSheet({
   ids,
+  contas,
+  comTransferencias,
   onClose,
   onAplicado,
 }: {
   ids: number[] | null;
+  contas: ContaCaixa[];
+  /** A seleção tem transferências (aí tipo e conta não mudam). */
+  comTransferencias: boolean;
   onClose: () => void;
   onAplicado: () => void;
 }) {
@@ -328,23 +518,36 @@ export function MovimentosLoteSheet({
         className="overflow-y-auto max-sm:data-[side=right]:w-full"
       >
         {ids && (
-          <FormularioLote ids={ids} onClose={onClose} onAplicado={onAplicado} />
+          <FormularioLote
+            ids={ids}
+            contas={contas}
+            comTransferencias={comTransferencias}
+            onClose={onClose}
+            onAplicado={onAplicado}
+          />
         )}
       </SheetContent>
     </Sheet>
   );
 }
 
+const MANTER = "manter";
+
 function FormularioLote({
   ids,
+  contas,
+  comTransferencias,
   onClose,
   onAplicado,
 }: {
   ids: number[];
+  contas: ContaCaixa[];
+  comTransferencias: boolean;
   onClose: () => void;
   onAplicado: () => void;
 }) {
   const [tipo, setTipo] = useState<TipoMovimento | null>(null);
+  const [conta, setConta] = useState(MANTER);
   const [data, setData] = useState("");
   const [descricao, setDescricao] = useState("");
   const [valor, setValor] = useState<number | null>(null);
@@ -372,6 +575,7 @@ function FormularioLote({
         : undefined;
   const alteracao: AlteracaoMovimentosLote = {
     ...(tipo && { tipo }),
+    ...(conta !== MANTER && { contaId: conta }),
     ...(data && { data }),
     ...(descricao.trim() && { descricao: descricao.trim() }),
     ...(valor && { valor }),
@@ -407,7 +611,23 @@ function FormularioLote({
       </SheetHeader>
 
       <div className="flex flex-col gap-4 px-4">
-        <div className="grid gap-2">
+        {comTransferencias && (
+          <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+            A seleção tem transferências: nelas data, descrição, valor e
+            competência mudam nas duas pernas; tipo e conta não mudam.
+          </p>
+        )}
+        {!comTransferencias && (
+          <SeletorConta
+            id="lote-conta"
+            rotulo="Conta"
+            contas={contas}
+            valor={conta}
+            onChange={(v) => setConta(v || MANTER)}
+            extra={{ [MANTER]: "Manter" }}
+          />
+        )}
+        <div className={cn("grid gap-2", comTransferencias && "hidden")}>
           <Label id="lote-tipo">Tipo</Label>
           <div
             className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1"

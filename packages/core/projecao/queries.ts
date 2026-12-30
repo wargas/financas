@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gte, isNotNull, lte } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, lte } from "drizzle-orm";
 import { db } from "../db";
 import { caixaMovimento, lancamento, lancamentoFatura } from "../db/schema";
 import { assinaturasDoUsuario } from "../assinaturas/queries";
@@ -64,6 +64,8 @@ export async function projecaoDeSaldo(
             eq(caixaMovimento.userId, userId),
             gte(caixaMovimento.data, `${mesAtual}-01`),
             lte(caixaMovimento.data, ate),
+            // Transferências entre contas não mudam o saldo total.
+            isNull(caixaMovimento.transferenciaId),
           ),
         ),
       faturasDosMeses(userId, meses),

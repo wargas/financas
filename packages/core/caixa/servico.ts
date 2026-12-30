@@ -1,5 +1,6 @@
 import "server-only";
-import { and, count, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, count, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
 import { caixaMovimento, categoria, lancamento } from "../db/schema";
@@ -12,10 +13,18 @@ import {
   somarMesesISO,
 } from "../datas";
 import { ErroDeUsuario } from "../erros";
+import { listarOrigens } from "../despezzas";
+import {
+  contaConhecida,
+  contaOuPadrao,
+  contaPadrao,
+  validarContas,
+} from "./contas";
 import type {
   AlteracaoMovimentosLote,
   FiltroCaixaPor,
   MovimentoInput,
+  TransferenciaInput,
 } from "./tipos";
 
 /** Competência guardada (YYYY-MM-01): a informada ou, sem ela, o mês da data. */
@@ -39,7 +48,10 @@ const schemaMovimento = z.object({
     .refine((m) => mesValido(m) !== null, "Competência inválida")
     .optional(),
   pago: z.boolean().optional(),
+  contaId: z.string().min(1).max(64).optional(),
 });
+
+const idConta = z.string().min(1, "Escolha a conta").max(64);
 
 export async function salvarMovimento(userId: string, input: MovimentoInput) {
   const d = schemaMovimento.parse(input);
@@ -52,37 +64,180 @@ export async function salvarMovimento(userId: string, input: MovimentoInput) {
     ...(d.pago !== undefined && { pago: d.pago }),
   };
   if (d.id) {
+    const [atual] = await db
+      .select({ transferenciaId: caixaMovimento.transferenciaId })
+      .from(caixaMovimento)
+      .where(
+        and(eq(caixaMovimento.id, d.id), eq(caixaMovimento.userId, userId)),
+      );
+    if (!atual) throw new ErroDeUsuario("Movimentação não encontrada");
+    if (atual.transferenciaId)
+      throw new ErroDeUsuario(
+        "Esta movimentação é parte de uma transferência: edite a transferência.",
+      );
+    if (d.contaId) await validarContas(userId, [d.contaId]);
     const [r] = await db
       .update(caixaMovimento)
-      .set(valores)
+      .set({ ...valores, ...(d.contaId && { contaId: d.contaId }) })
       .where(
         and(eq(caixaMovimento.id, d.id), eq(caixaMovimento.userId, userId)),
       );
     if (!r.affectedRows) throw new ErroDeUsuario("Movimentação não encontrada");
   } else {
-    await db.insert(caixaMovimento).values({ userId, ...valores });
+    const contaId = await contaOuPadrao(userId, d.contaId);
+    await db.insert(caixaMovimento).values({ userId, ...valores, contaId });
   }
 }
 
+const schemaTransferencia = z
+  .object({
+    id: z.string().uuid().optional(),
+    data: z.string().refine((d) => diaValido(d) !== null, "Data inválida"),
+    descricao: z.string().trim().max(200).optional(),
+    valor: z
+      .number()
+      .finite()
+      .positive("O valor deve ser maior que zero")
+      .max(100_000_000),
+    contaOrigem: idConta,
+    contaDestino: idConta,
+    competencia: z
+      .string()
+      .refine((m) => mesValido(m) !== null, "Competência inválida")
+      .optional(),
+    pago: z.boolean().optional(),
+  })
+  .refine(
+    (t) => t.contaOrigem !== t.contaDestino,
+    "As contas de saída e de entrada devem ser diferentes",
+  );
+
+/**
+ * Transfere dinheiro entre contas: uma saída na conta de origem e uma entrada na
+ * de destino, com a mesma data, valor e competência (ligadas pelo mesmo id). Com
+ * `id`, altera as duas da transferência existente.
+ */
+export async function salvarTransferencia(
+  userId: string,
+  input: TransferenciaInput,
+) {
+  const t = schemaTransferencia.parse(input);
+  const contas = (await listarOrigens(userId)).contas;
+  const nome = (id: string) => {
+    const c = contas.find((x) => x.id === id);
+    if (!c) throw new ErroDeUsuario("Conta não encontrada no Despezzas");
+    return c.nome;
+  };
+  const [origem, destino] = [nome(t.contaOrigem), nome(t.contaDestino)];
+  const descricao = (
+    t.descricao || `Transferência ${origem} → ${destino}`
+  ).slice(0, 200);
+  const comuns = {
+    data: t.data,
+    descricao,
+    valorCentavos: centavos(t.valor),
+    competencia: competenciaDoMovimento(t.data, t.competencia),
+    ...(t.pago !== undefined && { pago: t.pago }),
+  };
+  if (!t.id) {
+    const id = randomUUID();
+    await db.insert(caixaMovimento).values([
+      {
+        userId,
+        ...comuns,
+        tipo: "saida",
+        contaId: t.contaOrigem,
+        transferenciaId: id,
+      },
+      {
+        userId,
+        ...comuns,
+        tipo: "entrada",
+        contaId: t.contaDestino,
+        transferenciaId: id,
+      },
+    ]);
+    return { id };
+  }
+  const daTransferencia = and(
+    eq(caixaMovimento.userId, userId),
+    eq(caixaMovimento.transferenciaId, t.id),
+  );
+  const [{ n }] = await db
+    .select({ n: count() })
+    .from(caixaMovimento)
+    .where(daTransferencia);
+  if (!n) throw new ErroDeUsuario("Transferência não encontrada");
+  await db.transaction(async (tx) => {
+    for (const [tipo, contaId] of [
+      ["saida", t.contaOrigem],
+      ["entrada", t.contaDestino],
+    ] as const)
+      await tx
+        .update(caixaMovimento)
+        .set({ ...comuns, contaId })
+        .where(and(daTransferencia, eq(caixaMovimento.tipo, tipo)));
+  });
+  return { id: t.id };
+}
+
+/** Os ids mais as outras pernas das transferências entre eles (do usuário). */
+async function comPernasDasTransferencias(userId: string, ids: number[]) {
+  const transferencias = await db
+    .selectDistinct({ id: caixaMovimento.transferenciaId })
+    .from(caixaMovimento)
+    .where(
+      and(
+        eq(caixaMovimento.userId, userId),
+        inArray(caixaMovimento.id, ids),
+        isNotNull(caixaMovimento.transferenciaId),
+      ),
+    );
+  if (!transferencias.length) return { ids, transferencias: 0 };
+  const pernas = await db
+    .select({ id: caixaMovimento.id })
+    .from(caixaMovimento)
+    .where(
+      and(
+        eq(caixaMovimento.userId, userId),
+        inArray(
+          caixaMovimento.transferenciaId,
+          transferencias.map((t) => t.id!),
+        ),
+      ),
+    );
+  return {
+    ids: [...new Set([...ids, ...pernas.map((p) => p.id)])],
+    transferencias: transferencias.length,
+  };
+}
+
+/** Exclui a movimentação (a transferência inteira, se for parte de uma). */
 export async function excluirMovimento(userId: string, id: number) {
+  const { ids } = await comPernasDasTransferencias(userId, [
+    z.number().int().positive().parse(id),
+  ]);
   const [r] = await db
     .delete(caixaMovimento)
     .where(
-      and(
-        eq(caixaMovimento.id, z.number().int().positive().parse(id)),
-        eq(caixaMovimento.userId, userId),
-      ),
+      and(inArray(caixaMovimento.id, ids), eq(caixaMovimento.userId, userId)),
     );
   if (!r.affectedRows) throw new ErroDeUsuario("Movimentação não encontrada");
 }
 
-/** Exclui várias movimentações de uma vez; devolve quantas foram excluídas. */
+/**
+ * Exclui várias movimentações de uma vez (as transferências, inteiras); devolve
+ * quantas foram excluídas.
+ */
 export async function excluirMovimentos(userId: string, ids: number[]) {
-  const lista = z
-    .array(z.number().int().positive())
-    .min(1, "Selecione ao menos uma movimentação")
-    .max(5000)
-    .parse(ids);
+  const { ids: lista } = await comPernasDasTransferencias(
+    userId,
+    z
+      .array(z.number().int().positive())
+      .min(1, "Selecione ao menos uma movimentação")
+      .max(5000)
+      .parse(ids),
+  );
   const [r] = await db
     .delete(caixaMovimento)
     .where(
@@ -112,6 +267,7 @@ const schemaAlteracaoLote = z
       .max(100_000_000)
       .optional(),
     pago: z.boolean().optional(),
+    contaId: z.string().min(1).max(64).optional(),
     competencia: z
       .union([
         z.object({
@@ -130,19 +286,30 @@ const schemaAlteracaoLote = z
 
 /**
  * Altera várias movimentações de uma vez: só os campos informados mudam, os
- * outros ficam como estão em cada uma. Devolve quantas foram alteradas.
+ * outros ficam como estão em cada uma. Numa transferência, data, descrição,
+ * valor, pago e competência mudam nas duas pernas; tipo e conta não mudam.
+ * Devolve quantas foram alteradas (as escolhidas, sem contar as outras pernas).
  */
 export async function alterarMovimentosEmLote(
   userId: string,
   ids: number[],
   alteracao: AlteracaoMovimentosLote,
 ) {
-  const lista = z
+  const escolhidas = z
     .array(z.number().int().positive())
     .min(1, "Selecione ao menos uma movimentação")
     .max(5000)
     .parse(ids);
   const a = schemaAlteracaoLote.parse(alteracao);
+  const { ids: lista, transferencias } = await comPernasDasTransferencias(
+    userId,
+    escolhidas,
+  );
+  if (transferencias && (a.tipo || a.contaId))
+    throw new ErroDeUsuario(
+      "Transferências não mudam de tipo nem de conta em lote: tire-as da seleção ou edite cada transferência.",
+    );
+  if (a.contaId) await validarContas(userId, [a.contaId]);
   const doUsuario = and(
     inArray(caixaMovimento.id, lista),
     eq(caixaMovimento.userId, userId),
@@ -151,13 +318,19 @@ export async function alterarMovimentosEmLote(
   const [{ n }] = await db
     .select({ n: count() })
     .from(caixaMovimento)
-    .where(doUsuario);
+    .where(
+      and(
+        inArray(caixaMovimento.id, escolhidas),
+        eq(caixaMovimento.userId, userId),
+      ),
+    );
   if (!n) throw new ErroDeUsuario("Movimentações não encontradas");
   const campos = {
     ...(a.tipo && { tipo: a.tipo }),
     ...(a.descricao && { descricao: a.descricao }),
     ...(a.valor && { valorCentavos: centavos(a.valor) }),
     ...(a.pago !== undefined && { pago: a.pago }),
+    ...(a.contaId && { contaId: a.contaId }),
   };
   if (Object.keys(campos).length)
     await db.update(caixaMovimento).set(campos).where(doUsuario);
@@ -242,6 +415,13 @@ export async function copiarMovimentos(
   if (!originais.length)
     throw new ErroDeUsuario("Movimentações não encontradas");
   const meses = deslocamentoCompetencia(`${mo}-01`, md);
+  // Cada transferência copiada vira uma nova (as pernas copiadas juntas seguem ligadas).
+  const novasTransferencias = new Map<string, string>();
+  const transferenciaNova = (id: string | null) => {
+    if (!id) return null;
+    if (!novasTransferencias.has(id)) novasTransferencias.set(id, randomUUID());
+    return novasTransferencias.get(id)!;
+  };
   await db.insert(caixaMovimento).values(
     originais.map((m) => ({
       userId,
@@ -250,6 +430,8 @@ export async function copiarMovimentos(
       tipo: m.tipo,
       valorCentavos: m.valorCentavos,
       competencia: somarMesesISO(m.competencia, meses),
+      contaId: m.contaId,
+      transferenciaId: transferenciaNova(m.transferenciaId),
     })),
   );
   return { copiados: originais.length };
@@ -276,6 +458,8 @@ export async function adicionarLancamentosAoCaixa(
       competencia: lancamento.competencia,
       pago: lancamento.pago,
       tipo: categoria.tipo,
+      formaPagamento: lancamento.formaPagamento,
+      origemId: lancamento.origemId,
     })
     .from(lancamento)
     .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
@@ -304,6 +488,13 @@ export async function adicionarLancamentosAoCaixa(
       ),
     );
   const jaNoCaixa = new Set(existentes.map(chave));
+  // Na conta por onde o lançamento passou (à vista); senão, na padrão.
+  const [contas, padrao] = await Promise.all([
+    listarOrigens(userId)
+      .then((o) => o.contas)
+      .catch(() => []),
+    contaPadrao(userId),
+  ]);
 
   const novos = new Map<string, typeof caixaMovimento.$inferInsert>();
   for (const o of origens) {
@@ -316,6 +507,9 @@ export async function adicionarLancamentosAoCaixa(
       // A competência e o pago do lançamento vêm junto.
       competencia: o.competencia,
       pago: o.pago,
+      contaId:
+        (o.formaPagamento !== "cartao" && contaConhecida(contas, o.origemId)) ||
+        padrao,
     };
     const k = chave(mov);
     if (!jaNoCaixa.has(k)) novos.set(k, mov);

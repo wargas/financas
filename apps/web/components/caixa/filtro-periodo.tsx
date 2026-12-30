@@ -2,9 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
+import { Landmark } from "lucide-react";
 import { SeletorPeriodo } from "@/components/seletor-periodo";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { urlPeriodo, type Periodo } from "@financas/core/caixa/periodo";
-import type { FiltroCaixaPor } from "@financas/core/caixa/tipos";
+import type { ContaCaixa, FiltroCaixaPor } from "@financas/core/caixa/tipos";
 import { cn } from "@/lib/utils";
 
 const OPCOES = [
@@ -17,24 +25,59 @@ const OPCOES = [
   ],
 ] as const;
 
+const TODAS = "todas";
+
 /**
- * Período do fluxo de caixa e se ele filtra pela data ou pela competência; os
- * dois vão para a URL (`?de=&ate=&por=`).
+ * Período do fluxo de caixa, se ele filtra pela data ou pela competência e a
+ * conta; os três vão para a URL (`?de=&ate=&por=&conta=`).
  */
 export function FiltroPeriodo({
   periodo,
   por,
+  conta,
+  contas,
 }: {
   periodo: Periodo;
   por: FiltroCaixaPor;
+  /** Conta filtrada (null = todas). */
+  conta: string | null;
+  contas: ContaCaixa[];
 }) {
   const router = useRouter();
   const [navegando, startNavegar] = useTransition();
-  const ir = (p: Periodo, filtro: FiltroCaixaPor) =>
-    startNavegar(() => router.push(urlPeriodo(p, filtro), { scroll: false }));
+  const ir = (p: Periodo, filtro: FiltroCaixaPor, c = conta) =>
+    startNavegar(() =>
+      router.push(urlPeriodo(p, filtro, c), { scroll: false }),
+    );
+  const itensConta = {
+    [TODAS]: "Todas as contas",
+    ...Object.fromEntries(contas.map((c) => [c.id, c.nome])),
+    // Conta da URL que não está mais no Despezzas.
+    ...(conta && !contas.some((c) => c.id === conta) && { [conta]: "Conta removida" }),
+  };
 
   return (
-    <div className="flex items-center gap-2 max-md:w-full">
+    <div className="flex flex-wrap items-center gap-2 max-md:w-full">
+      <Select
+        items={itensConta}
+        value={conta ?? TODAS}
+        onValueChange={(v) => ir(periodo, por, !v || v === TODAS ? null : v)}
+      >
+        <SelectTrigger
+          className="max-md:flex-1 md:w-52"
+          aria-label="Conta"
+        >
+          <Landmark className="text-muted-foreground" />
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {Object.entries(itensConta).map(([v, nome]) => (
+            <SelectItem key={v} value={v}>
+              {nome}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       <div
         className="flex shrink-0 gap-1 rounded-xl bg-muted p-1"
         role="radiogroup"

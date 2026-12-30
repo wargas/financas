@@ -4,7 +4,13 @@ import { FiltroPeriodo } from "@/components/caixa/filtro-periodo";
 import { ConciliarDespezzas } from "@/components/importacao/conciliar-despezzas";
 import { EsqueletoPagina } from "@/components/esqueleto-pagina";
 import { PageHeader } from "@/components/page-header";
-import { emMesesInteiros, lerFiltroPor, lerPeriodo } from "@financas/core/caixa/periodo";
+import {
+  emMesesInteiros,
+  lerConta,
+  lerFiltroPor,
+  lerPeriodo,
+} from "@financas/core/caixa/periodo";
+import { contasDoCaixaOuVazio } from "@financas/core/caixa/contas";
 import {
   caixaDoPeriodo,
   caixaMinimoFuturo,
@@ -39,20 +45,27 @@ async function Conteudo({
   const user = await requireUser();
   const sp = await searchParams;
   const por = lerFiltroPor(sp);
+  const conta = lerConta(sp);
   // Por competência o período vira meses inteiros (é o mês que conta).
   const periodo =
     por === "competencia" ? emMesesInteiros(lerPeriodo(sp)) : lerPeriodo(sp);
   const hoje = hojeISO();
-  const [caixa, saldoHoje] = await Promise.all([
-    caixaDoPeriodo(user.id, periodo, por),
-    saldoNoDia(user.id, hoje),
+  const [caixa, saldoHoje, contas] = await Promise.all([
+    caixaDoPeriodo(user.id, periodo, por, conta),
+    saldoNoDia(user.id, hoje, conta),
+    contasDoCaixaOuVazio(user.id),
   ]);
   // Copiar do mês anterior só faz sentido vendo um mês inteiro.
   const [anteriores, minimo] = await Promise.all([
     caixa.mes
-      ? movimentosDoMes(user.id, deslocarMes(lerMes(caixa.mes), -1), por)
+      ? movimentosDoMes(
+          user.id,
+          deslocarMes(lerMes(caixa.mes), -1),
+          por,
+          conta,
+        )
       : [],
-    caixaMinimoFuturo(user.id, hoje, saldoHoje),
+    caixaMinimoFuturo(user.id, hoje, saldoHoje, conta),
   ]);
   // Nova movimentação: hoje se estiver no período, senão o primeiro dia dele.
   const dataPadrao =
@@ -61,14 +74,20 @@ async function Conteudo({
   return (
     <>
       <PageHeader atualizar titulo="Fluxo de caixa">
-        <FiltroPeriodo periodo={periodo} por={por} />
+        <FiltroPeriodo
+          periodo={periodo}
+          por={por}
+          conta={conta}
+          contas={contas}
+        />
         <ConciliarDespezzas modo="caixa" />
       </PageHeader>
       <main className="flex flex-1 flex-col p-4 md:p-6">
         {/* Recomeça o formulário a cada período. */}
         <CaixaView
-          key={`${caixa.de}_${caixa.ate}_${por}`}
+          key={`${caixa.de}_${caixa.ate}_${por}_${conta ?? ""}`}
           caixa={caixa}
+          contas={contas}
           anteriores={anteriores}
           dataPadrao={dataPadrao}
           hoje={{ data: hoje, saldo: saldoHoje }}

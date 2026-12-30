@@ -6,6 +6,7 @@ import { db } from "../db";
 import { caixaMovimento } from "../db/schema";
 import { intervaloDoMes, lerMes, mesValido } from "../datas";
 import { ErroDeUsuario } from "../erros";
+import { contaConhecida, contaPadrao, contasDoCaixaOuVazio } from "../caixa/contas";
 import { totaisNoApp } from "./compras";
 import {
   cartoesDoDespezzas,
@@ -168,6 +169,10 @@ export async function exportarFaturaParaCaixa(
       mes: vencimento.slice(0, 7),
     };
   }
+  // Sai da conta que paga o cartão no Despezzas; sem ela, da conta padrão.
+  const contaId =
+    contaConhecida(await contasDoCaixaOuVazio(userId), cartao.contaId) ??
+    (await contaPadrao(userId));
   await db.insert(caixaMovimento).values({
     userId,
     data: vencimento,
@@ -176,6 +181,7 @@ export async function exportarFaturaParaCaixa(
     valorCentavos,
     competencia: `${vencimento.slice(0, 7)}-01`,
     origem,
+    contaId,
   });
   return {
     acao: "adicionado" as const,

@@ -36,6 +36,8 @@ export type CartaoFatura = {
   ilimitado?: boolean;
   /** Logo do banco (URL); ausente em dados guardados antes de existir. */
   logo?: string | null;
+  /** Conta do Despezzas que paga a fatura; ausente em dados guardados antes de existir. */
+  contaId?: string | null;
 };
 
 export type StatusFatura = "OPEN" | "LATE" | "CLOSED" | "PAID" | "FUTURE";
@@ -68,6 +70,7 @@ async function consultarCartoes(
     available_limit?: number | null;
     is_unlimited?: boolean;
     logo?: string | null;
+    account_id?: string | null;
     connection?: {
       bank_name?: string | null;
       bank_icon?: string | null;
@@ -93,6 +96,7 @@ async function consultarCartoes(
             c.available_limit != null ? c.available_limit / 100 : null,
           ilimitado: c.is_unlimited ?? false,
           logo: c.logo ?? c.connection?.bank_icon ?? null,
+          contaId: c.account_id ?? null,
         }))
         .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
     };

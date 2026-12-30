@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gt, gte, inArray, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
 import { caixaMovimento } from "../db/schema";
 import {
@@ -18,26 +18,44 @@ import {
   type ResumoMesCaixa,
 } from "./tipos";
 
+/** Movimentações do usuário, só da conta quando informada. */
+const doUsuario = (userId: string, contaId?: string | null): SQL =>
+  contaId
+    ? and(
+        eq(caixaMovimento.userId, userId),
+        eq(caixaMovimento.contaId, contaId),
+      )!
+    : eq(caixaMovimento.userId, userId);
+
+/** Fora as transferências entre contas (no total de todas, entram e saem igual). */
+const semTransferencias = isNull(caixaMovimento.transferenciaId);
+
 /**
  * Saldo (em centavos) ao fim do dia anterior a `inicio` (YYYY-MM-DD): a soma de
  * todas as movimentações antes dessa data. O saldo inicial de um período é sempre
  * o saldo final da véspera.
  */
-async function saldoFinalAntesDe(userId: string, inicio: string) {
+async function saldoFinalAntesDe(
+  userId: string,
+  inicio: string,
+  contaId?: string | null,
+) {
   const [{ soma }] = await db
     .select({ soma: somaComSinal })
     .from(caixaMovimento)
-    .where(
-      and(eq(caixaMovimento.userId, userId), lt(caixaMovimento.data, inicio)),
-    );
+    .where(and(doUsuario(userId, contaId), lt(caixaMovimento.data, inicio)));
   return Number(soma);
 }
 
 const somaComSinal = sql<string>`coalesce(sum(case when ${caixaMovimento.tipo} = 'entrada' then ${caixaMovimento.valorCentavos} else -${caixaMovimento.valorCentavos} end), 0)`;
 
-/** Saldo (em reais) ao fim do dia `dia` (YYYY-MM-DD), com tudo até ele. */
-export async function saldoNoDia(userId: string, dia: string) {
-  return (await saldoFinalAntesDe(userId, somarDiasISO(dia, 1))) / 100;
+/** Saldo (em reais) ao fim do dia `dia` (YYYY-MM-DD), com tudo até ele; só da conta, se informada. */
+export async function saldoNoDia(
+  userId: string,
+  dia: string,
+  contaId?: string | null,
+) {
+  return (await saldoFinalAntesDe(userId, somarDiasISO(dia, 1), contaId)) / 100;
 }
 
 /**
@@ -49,13 +67,12 @@ export async function caixaMinimoFuturo(
   userId: string,
   hoje: string,
   saldoHoje: number,
+  contaId?: string | null,
 ): Promise<{ data: string; saldo: number } | null> {
   const dias = await db
     .select({ data: caixaMovimento.data, soma: somaComSinal })
     .from(caixaMovimento)
-    .where(
-      and(eq(caixaMovimento.userId, userId), gt(caixaMovimento.data, hoje)),
-    )
+    .where(and(doUsuario(userId, contaId), gt(caixaMovimento.data, hoje)))
     .groupBy(caixaMovimento.data)
     .orderBy(asc(caixaMovimento.data));
 
@@ -78,14 +95,11 @@ const colunasMovimento = {
   competencia: caixaMovimento.competencia,
   pago: caixaMovimento.pago,
   origem: caixaMovimento.origem,
+  contaId: caixaMovimento.contaId,
+  transferenciaId: caixaMovimento.transferenciaId,
 };
 
-const paraMovimento = ({
-  valorCentavos,
-  competencia,
-  origem,
-  ...m
-}: {
+type LinhaMovimento = {
   id: number;
   data: string;
   descricao: string;
@@ -94,12 +108,54 @@ const paraMovimento = ({
   competencia: string;
   pago: boolean;
   origem: string | null;
-}): MovimentoCaixa => ({
-  ...m,
-  valor: valorCentavos / 100,
-  competencia: competencia.slice(0, 7),
-  vinculo: vinculoDaOrigem(origem),
-});
+  contaId: string;
+  transferenciaId: string | null;
+};
+
+/**
+ * Converte as linhas, com as duas contas de cada transferência (a outra perna
+ * pode estar fora do período ou do filtro de conta).
+ */
+async function paraMovimentos(
+  userId: string,
+  rows: LinhaMovimento[],
+): Promise<MovimentoCaixa[]> {
+  const ids = [
+    ...new Set(rows.flatMap((r) => (r.transferenciaId ? [r.transferenciaId] : []))),
+  ];
+  const pernas = ids.length
+    ? await db
+        .select({
+          transferenciaId: caixaMovimento.transferenciaId,
+          tipo: caixaMovimento.tipo,
+          contaId: caixaMovimento.contaId,
+        })
+        .from(caixaMovimento)
+        .where(
+          and(
+            eq(caixaMovimento.userId, userId),
+            inArray(caixaMovimento.transferenciaId, ids),
+          ),
+        )
+    : [];
+  const conta = (id: string, tipo: "entrada" | "saida") =>
+    pernas.find((p) => p.transferenciaId === id && p.tipo === tipo)?.contaId;
+  return rows.map(
+    ({ valorCentavos, competencia, origem, transferenciaId, ...m }) => ({
+      ...m,
+      valor: valorCentavos / 100,
+      competencia: competencia.slice(0, 7),
+      vinculo: vinculoDaOrigem(origem),
+      transferencia: transferenciaId
+        ? {
+            id: transferenciaId,
+            de: conta(transferenciaId, "saida") ?? m.contaId,
+            para: conta(transferenciaId, "entrada") ?? m.contaId,
+          }
+        : null,
+    }),
+  );
+}
 
 /**
  * Caixa do período. Por data: saldo inicial = o final da véspera de `de` e as
@@ -111,9 +167,10 @@ export async function caixaDoPeriodo(
   userId: string,
   periodo: Periodo,
   por: FiltroCaixaPor = "data",
+  contaId: string | null = null,
 ): Promise<CaixaDoPeriodo> {
   const { de, ate } = periodo;
-  const doUsuario = eq(caixaMovimento.userId, userId);
+  const daConsulta = doUsuario(userId, contaId);
   const [primeiroMes, ultimoMes] = [
     `${de.slice(0, 7)}-01`,
     `${ate.slice(0, 7)}-01`,
@@ -126,28 +183,43 @@ export async function caixaDoPeriodo(
         )
       : and(gte(caixaMovimento.data, de), lte(caixaMovimento.data, ate));
 
-  const [saldoCentavos, movimentos] = await Promise.all([
-    por === "competencia"
-      ? db
-          .select({ soma: somaComSinal })
-          .from(caixaMovimento)
-          .where(and(doUsuario, lt(caixaMovimento.competencia, primeiroMes)))
-          .then(([r]) => Number(r.soma))
-      : saldoFinalAntesDe(userId, de),
+  const [porConta, movimentos] = await Promise.all([
+    // Saldo inicial de cada conta: o do período é a soma delas.
+    db
+      .select({ contaId: caixaMovimento.contaId, soma: somaComSinal })
+      .from(caixaMovimento)
+      .where(
+        and(
+          daConsulta,
+          por === "competencia"
+            ? lt(caixaMovimento.competencia, primeiroMes)
+            : lt(caixaMovimento.data, de),
+        ),
+      )
+      .groupBy(caixaMovimento.contaId),
     db
       .select(colunasMovimento)
       .from(caixaMovimento)
-      .where(and(doUsuario, noPeriodo))
-      .orderBy(asc(caixaMovimento.data), asc(caixaMovimento.id)),
+      .where(and(daConsulta, noPeriodo))
+      .orderBy(asc(caixaMovimento.data), asc(caixaMovimento.id))
+      .then((rows) => paraMovimentos(userId, rows)),
   ]);
+  const saldosIniciais = Object.fromEntries(
+    porConta
+      .filter((c) => Number(c.soma) !== 0)
+      .map((c) => [c.contaId, Number(c.soma) / 100]),
+  );
 
   return {
     de,
     ate,
     mes: mesInteiro(periodo),
     por,
-    saldoInicial: saldoCentavos / 100,
-    movimentos: movimentos.map(paraMovimento),
+    contaId,
+    saldoInicial:
+      porConta.reduce((t, c) => t + Number(c.soma), 0) / 100,
+    saldosIniciais,
+    movimentos,
   };
 }
 
@@ -156,6 +228,7 @@ export async function movimentosDoMes(
   userId: string,
   am: AnoMes,
   por: FiltroCaixaPor = "data",
+  contaId: string | null = null,
 ): Promise<MovimentoCaixa[]> {
   const { inicio, fim } = intervaloDoMes(am);
   const rows = await db
@@ -163,14 +236,14 @@ export async function movimentosDoMes(
     .from(caixaMovimento)
     .where(
       and(
-        eq(caixaMovimento.userId, userId),
+        doUsuario(userId, contaId),
         por === "competencia"
           ? eq(caixaMovimento.competencia, inicio)
           : and(gte(caixaMovimento.data, inicio), lt(caixaMovimento.data, fim)),
       ),
     )
     .orderBy(asc(caixaMovimento.data), asc(caixaMovimento.id));
-  return rows.map(paraMovimento);
+  return paraMovimentos(userId, rows);
 }
 
 /** As movimentações do usuário com esses ids (as que não existem ficam de fora). */
@@ -186,7 +259,7 @@ export async function movimentosPorIds(
       and(eq(caixaMovimento.userId, userId), inArray(caixaMovimento.id, ids)),
     )
     .orderBy(asc(caixaMovimento.data), asc(caixaMovimento.id));
-  return rows.map(paraMovimento);
+  return paraMovimentos(userId, rows);
 }
 
 /**
@@ -216,6 +289,7 @@ export async function fluxoCaixaDoAno(
           eq(caixaMovimento.userId, userId),
           gte(caixaMovimento.data, inicio),
           lt(caixaMovimento.data, fim),
+          semTransferencias,
         ),
       )
       .groupBy(mes, caixaMovimento.tipo),
@@ -267,6 +341,7 @@ export async function fluxoCaixaDiarioDoAno(
           eq(caixaMovimento.userId, userId),
           gte(caixaMovimento.data, inicio),
           lt(caixaMovimento.data, fim),
+          semTransferencias,
         ),
       )
       .groupBy(caixaMovimento.data, caixaMovimento.tipo),

@@ -708,10 +708,10 @@ export const mapeamentoDespezzas = mysqlTable(
 );
 
 // ---------------------------------------------------------------------------
-// Fluxo de caixa simples (uma conta só, independente dos lançamentos)
+// Fluxo de caixa (por conta, independente dos lançamentos)
 // ---------------------------------------------------------------------------
 
-// Entrada ou saída do caixa.
+// Entrada ou saída do caixa, numa conta do Despezzas.
 export const caixaMovimento = mysqlTable(
   "caixa_movimento",
   {
@@ -729,10 +729,16 @@ export const caixaMovimento = mysqlTable(
     pago: boolean("pago").notNull().default(false),
     // Origem do movimento (ex.: "fatura:<cartão>:<YYYY-MM>"), para atualizá-lo em vez de duplicar.
     origem: varchar("origem", { length: 120 }),
+    // Conta do Despezzas (id dele) em que o dinheiro entrou ou saiu.
+    contaId: varchar("conta_id", { length: 64 }).notNull(),
+    // Transferência entre contas: a saída e a entrada levam o mesmo id.
+    transferenciaId: varchar("transferencia_id", { length: 36 }),
     createdAt: timestamp("created_at", { fsp: 3 }).notNull().defaultNow(),
   },
   (t) => [
     index("caixa_movimento_user_data_idx").on(t.userId, t.data),
+    index("caixa_movimento_user_conta_idx").on(t.userId, t.contaId, t.data),
+    index("caixa_movimento_transferencia_idx").on(t.transferenciaId),
     index("caixa_movimento_user_competencia_idx").on(t.userId, t.competencia),
     uniqueIndex("caixa_movimento_user_origem_uq").on(t.userId, t.origem),
   ],
