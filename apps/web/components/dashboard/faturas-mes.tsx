@@ -1,11 +1,10 @@
-import Link from "next/link";
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
+import { Indicador } from "@/components/dashboard/indicador";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MENSAGEM_SEM_CREDENCIAIS } from "@financas/core/despezzas";
 import { faturasDosMeses, type StatusFatura } from "@financas/core/faturas/despezzas";
@@ -121,23 +120,12 @@ function Moldura({
   children: React.ReactNode;
 }) {
   return (
-    <Card size="sm" className="relative">
-      <CardHeader>
-        <CardDescription>
-          {/* O cartão inteiro leva à página de faturas. */}
-          <Link
-            href={`/faturas?ano=${mes.slice(0, 4)}`}
-            className="after:absolute after:inset-0"
-          >
-            {titulo}
-          </Link>
-        </CardDescription>
-        <CardTitle className="text-2xl tabular-nums">{valor}</CardTitle>
-      </CardHeader>
-      <CardContent className="text-xs text-muted-foreground">
-        {children}
-      </CardContent>
-    </Card>
+    <Indicador
+      titulo={titulo}
+      valor={valor}
+      detalhe={children}
+      href={`/faturas?ano=${mes.slice(0, 4)}`}
+    />
   );
 }
 
@@ -149,7 +137,7 @@ export function FaturasMesCarregando({ mesProximo }: { mesProximo?: string }) {
         <CardDescription>
           {mesProximo ? tituloProximo(mesProximo) : TITULO}
         </CardDescription>
-        <Skeleton className="h-8 w-36" />
+        <Skeleton className="h-7 w-32" />
       </CardHeader>
       <CardContent>
         <Skeleton className="h-4 w-44" />

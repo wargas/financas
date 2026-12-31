@@ -1,6 +1,9 @@
 "use client";
 
-import { Bar, BarChart, LabelList, XAxis, YAxis } from "recharts";
+import { useState } from "react";
+import { Bar, BarChart, Cell, LabelList, XAxis, YAxis } from "recharts";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   ChartContainer,
   ChartTooltip,
@@ -23,13 +26,20 @@ function situacao(tipo: MetaCategoria["tipo"], lancado: number, meta: number) {
   };
 }
 
+/** Cor de cada tipo, a mesma dos gráficos (receitas em azul, despesas em laranja). */
+const COR_TIPO = {
+  despesa: "bg-[#f47230] dark:bg-[#e76624]",
+  receita: "bg-[#257de0] dark:bg-[#338ced]",
+};
+
 function Barra({
+  tipo,
   fracao,
   estourou,
-  atingiu,
   rotulo,
   className,
 }: {
+  tipo: MetaCategoria["tipo"];
   fracao: number | null;
   estourou: boolean;
   atingiu: boolean;
@@ -48,14 +58,8 @@ function Barra({
       className={cn("h-2 overflow-hidden rounded-full bg-muted", className)}
     >
       <div
-        className={cn(
-          "h-full rounded-full",
-          estourou
-            ? "bg-destructive"
-            : atingiu
-              ? "bg-emerald-500"
-              : "bg-primary",
-        )}
+        // Acima da meta, em vermelho; senão, a cor do tipo.
+        className={cn("h-full rounded-full", estourou ? "bg-destructive" : COR_TIPO[tipo])}
         style={{ width: `${largura}%` }}
       />
     </div>
@@ -114,7 +118,7 @@ function Resumo({
           {meta > 0 ? `de ${formatarBRL(meta)}` : "sem meta"}
         </span>
       </div>
-      <Barra {...s} rotulo={`${titulo} do mês em relação à meta`} />
+      <Barra {...s} tipo={tipo} rotulo={`${titulo} do mês em relação à meta`} />
       {meta > 0 && (
         <span
           className={cn(
@@ -141,8 +145,9 @@ function Resumo({
   );
 }
 
-// Mesma paleta dos outros gráficos: despesas em laranja, receitas em azul. A meta
-// é o trilho cinza, com um traço no fim; o lançado passa do traço quando estoura.
+// Mesma paleta dos outros gráficos: despesas em laranja, receitas em azul; acima
+// da meta, vermelho. A meta é o trilho cinza, com um traço no fim; o lançado passa
+// do traço quando estoura.
 const config = {
   despesa: { label: "Lançado", theme: { light: "#f47230", dark: "#e76624" } },
   receita: { label: "Lançado", theme: { light: "#257de0", dark: "#338ced" } },
@@ -186,7 +191,8 @@ function GraficoMetas({ categorias }: { categorias: MetaCategoria[] }) {
       <BarChart
         data={linhas}
         layout="vertical"
-        margin={{ left: 0, right: celular ? 44 : 120, top: 0, bottom: 0 }}
+        // Espaço para o rótulo depois da barra mais longa (ex.: "R$ 55,2 mil · 101%").
+        margin={{ left: 0, right: celular ? 56 : 160, top: 0, bottom: 0 }}
         barSize={ALTURA_BARRA}
         // As barras de cada categoria ficam sobrepostas.
         barGap={-ALTURA_BARRA}
@@ -238,7 +244,15 @@ function GraficoMetas({ categorias }: { categorias: MetaCategoria[] }) {
           fill={cor}
           radius={4}
           isAnimationActive={false}
-        />
+        >
+          {/* Acima da meta, a barra fica vermelha. */}
+          {linhas.map((l) => (
+            <Cell
+              key={l.id}
+              fill={l.estourou ? "var(--destructive)" : cor}
+            />
+          ))}
+        </Bar>
         {/* Invisível, até o fim da linha (lançado ou meta): só posiciona o rótulo. */}
         <Bar dataKey="fim" fill="transparent" isAnimationActive={false}>
           <LabelList
@@ -369,16 +383,46 @@ function DicaMeta({
   );
 }
 
+/** Quantas categorias de despesa mostrar antes de "ver todas" (as estouradas sempre aparecem). */
+const DESPESAS_VISIVEIS = 8;
+
+/**
+ * Despesas na ordem de quem mais pede atenção: as acima da meta primeiro (por
+ * quanto passaram, em reais), depois as outras pelo valor lançado.
+ */
+function ordenarDespesas(lista: MetaCategoria[]) {
+  const passou = (c: MetaCategoria) => (c.meta > 0 ? c.lancado - c.meta : 0);
+  return [...lista].sort((a, b) => {
+    const pa = passou(a) > 0 ? passou(a) : 0;
+    const pb = passou(b) > 0 ? passou(b) : 0;
+    if (pa || pb) return pb - pa;
+    return b.lancado - a.lancado;
+  });
+}
+
 /** Conteúdo do card de metas do mês: resumo por tipo e cada categoria. */
 export function MetasMes({ categorias }: { categorias: MetaCategoria[] }) {
+  const [todas, setTodas] = useState(false);
   if (!categorias.length)
     return (
       <p className="text-sm text-muted-foreground">
         Sem lançamentos ou metas neste mês.
       </p>
     );
-  const despesas = categorias.filter((c) => c.tipo === "despesa");
+  const despesas = ordenarDespesas(
+    categorias.filter((c) => c.tipo === "despesa"),
+  );
   const receitas = categorias.filter((c) => c.tipo === "receita");
+  // Resumido: as estouradas e as maiores, sem as que não tiveram lançamento.
+  const estouradas = despesas.filter((c) => c.meta > 0 && c.lancado > c.meta);
+  const resumidas = despesas
+    .filter((c) => c.lancado > 0)
+    .slice(0, Math.max(DESPESAS_VISIVEIS, estouradas.length));
+  const despesasVisiveis = todas ? despesas : resumidas;
+  const receitasVisiveis = todas ? receitas : receitas.filter((c) => c.lancado > 0);
+  const escondidas =
+    despesas.length - resumidas.length + receitas.length - receitas.filter((c) => c.lancado > 0).length;
+
   return (
     <div className="grid gap-6">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -387,19 +431,49 @@ export function MetasMes({ categorias }: { categorias: MetaCategoria[] }) {
       </div>
       {(
         [
-          ["Despesas", despesas],
-          ["Receitas", receitas],
+          [
+            "Despesas",
+            despesasVisiveis,
+            estouradas.length
+              ? `${estouradas.length} acima da meta`
+              : "todas dentro da meta",
+          ],
+          ["Receitas", receitasVisiveis, null],
         ] as const
       ).map(
-        ([titulo, lista]) =>
+        ([titulo, lista, nota]) =>
           lista.length > 0 && (
             <section key={titulo} className="grid gap-3">
-              <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              <h3 className="flex items-baseline gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
                 {titulo}
+                {nota && (
+                  <span
+                    className={cn(
+                      "font-normal tracking-normal normal-case",
+                      estouradas.length && "text-destructive",
+                    )}
+                  >
+                    · {nota}
+                  </span>
+                )}
               </h3>
               <GraficoMetas categorias={lista} />
             </section>
           ),
+      )}
+      {escondidas > 0 && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="justify-self-start text-muted-foreground"
+          onClick={() => setTodas((v) => !v)}
+          aria-expanded={todas}
+        >
+          {todas ? <ChevronUp /> : <ChevronDown />}
+          {todas
+            ? "Mostrar só as principais"
+            : `Ver todas as categorias (mais ${escondidas})`}
+        </Button>
       )}
     </div>
   );

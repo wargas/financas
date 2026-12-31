@@ -51,9 +51,11 @@ const horaEmSaoPaulo = () =>
 export async function faturasParaPagar(
   userId: string,
   hoje = hojeISO(),
+  /** Dias antes do vencimento e depois dele (o padrão é o do alerta). */
+  janela = { antes: DIAS_ANTES, depois: DIAS_DEPOIS },
 ): Promise<(FaturaVencendo & { cartaoId: string })[]> {
-  const de = somarDiasISO(hoje, -DIAS_DEPOIS);
-  const ate = somarDiasISO(hoje, DIAS_ANTES);
+  const de = somarDiasISO(hoje, -janela.depois);
+  const ate = somarDiasISO(hoje, janela.antes);
   const [dados, pagos] = await Promise.all([
     faturasRecentes(userId),
     // Pagamentos de fatura no caixa já marcados como pagos, nas datas olhadas

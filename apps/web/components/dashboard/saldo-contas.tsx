@@ -1,11 +1,10 @@
-import Link from "next/link";
-import { CircleAlert } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CircleAlert, RefreshCcwDot } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { haQuanto, resumoContas } from "@financas/core/contas";
 import { listarContas, SemCredenciaisDespezzas } from "@financas/core/despezzas";
 import { formatarBRL } from "@financas/core/format";
-import { cn } from "@/lib/utils";
+import { Indicador } from "@/components/dashboard/indicador";
 
 const TITULO = "Saldo nas contas";
 
@@ -29,35 +28,48 @@ export async function SaldoContas({ userId }: { userId: string }) {
   const semCredenciais = consulta === "sem_credenciais";
   const r = semCredenciais ? null : consulta;
   return (
-    <Card size="sm" className="relative">
-      <CardHeader>
-        <CardDescription>
-          {/* O cartão inteiro leva à página de contas. */}
-          <Link href="/contas" className="after:absolute after:inset-0">
-            {TITULO}
-          </Link>
-        </CardDescription>
-        <CardTitle className={cn("text-2xl tabular-nums", r && r.resumo.total < 0 && "text-destructive")}>
-          {r ? formatarBRL(r.resumo.total) : "—"}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="text-xs text-muted-foreground">
-        {semCredenciais ? (
+    <Indicador
+      destaque
+      titulo={TITULO}
+      href="/contas"
+      valor={r ? formatarBRL(r.resumo.total) : "—"}
+      tom={r && r.resumo.total < 0 ? "negativo" : "normal"}
+      detalhe={
+        semCredenciais ? (
           "Cadastre as credenciais do Despezzas em Configurações"
         ) : !r ? (
           "Não foi possível consultar o Despezzas"
         ) : r.resumo.comAtencao > 0 ? (
           <span className="flex items-center gap-1 text-destructive">
             <CircleAlert className="size-3" />
-            {r.resumo.comAtencao === 1 ? "1 conta precisa de atenção" : `${r.resumo.comAtencao} contas precisam de atenção`}
+            {r.resumo.comAtencao === 1
+              ? "1 conta precisa de atenção"
+              : `${r.resumo.comAtencao} contas precisam de atenção`}
           </span>
         ) : (
-          `${r.resumo.contasNoTotal} ${r.resumo.contasNoTotal === 1 ? "conta" : "contas"}${
-            r.resumo.maisAntiga ? ` · sincronizado ${haQuanto(r.resumo.maisAntiga, r.agora)}` : ""
-          }`
-        )}
-      </CardContent>
-    </Card>
+          `${r.resumo.contasNoTotal} ${r.resumo.contasNoTotal === 1 ? "conta" : "contas"}`
+        )
+      }
+    />
+  );
+}
+
+/**
+ * Aviso discreto, no cabeçalho, de quando os bancos foram sincronizados no
+ * Despezzas pela última vez (vale para a página toda). Some se não houver dado.
+ */
+export async function SincronizacaoBancos({ userId }: { userId: string }) {
+  const r = await consultar(userId);
+  if (!r || r === "sem_credenciais" || !r.resumo.maisAntiga) return null;
+  const quando = haQuanto(r.resumo.maisAntiga, r.agora);
+  return (
+    <span
+      className="hidden items-center gap-1.5 text-xs text-muted-foreground md:flex"
+      title="Última sincronização dos bancos no Despezzas (a conta mais desatualizada)"
+    >
+      <RefreshCcwDot className="size-3.5" aria-hidden />
+      Bancos sincronizados {quando}
+    </span>
   );
 }
 

@@ -17,7 +17,6 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import {
   ChartContainer,
   ChartLegend,
-  ChartLegendContent,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
@@ -253,7 +252,7 @@ export function CaixaChart({
               />
             }
           />
-          <ChartLegend content={<ChartLegendContent />} itemSorter={null} />
+          <ChartLegend content={<LegendaCaixa />} />
           <Bar
             dataKey="entradas"
             stackId="mov"
@@ -293,6 +292,43 @@ export function CaixaChart({
           />
         </ComposedChart>
       </ChartContainer>
+    </div>
+  );
+}
+
+/**
+ * Legenda com a forma de cada série: quadrado nas barras, linha cheia no saldo e
+ * tracejada no saldo previsto (as duas têm a mesma cor).
+ */
+function LegendaCaixa() {
+  const itens: [string, string, "barra" | "linha" | "tracejada"][] = [
+    ["Entradas", "var(--color-entradas)", "barra"],
+    ["Saídas", "var(--color-saidas)", "barra"],
+    ["Saldo", "var(--color-saldo)", "linha"],
+    ["Saldo previsto", "var(--color-previsto)", "tracejada"],
+  ];
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-4 pt-3 text-xs">
+      {itens.map(([nome, cor, forma]) => (
+        <span key={nome} className="flex items-center gap-1.5">
+          {forma === "barra" ? (
+            <span className="size-2.5 rounded-[2px]" style={{ background: cor }} />
+          ) : (
+            <svg width="16" height="4" aria-hidden>
+              <line
+                x1="0"
+                y1="2"
+                x2="16"
+                y2="2"
+                stroke={cor}
+                strokeWidth="2"
+                strokeDasharray={forma === "tracejada" ? "4 3" : undefined}
+              />
+            </svg>
+          )}
+          {nome}
+        </span>
+      ))}
     </div>
   );
 }
