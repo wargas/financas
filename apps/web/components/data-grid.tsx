@@ -17,14 +17,27 @@ const tema = themeQuartz.withPart(colorSchemeVariable).withParams({
   wrapperBorderRadius: 10,
 });
 
+// Linhas alternadas levemente destacadas e mais baixas: para listas longas.
+const temaZebra = tema.withParams({
+  oddRowBackgroundColor: "color-mix(in oklab, var(--muted) 45%, transparent)",
+  rowHeight: 38,
+  headerHeight: 40,
+});
+
 export function DataGrid<T>({
   className,
   ref,
+  zebra = false,
   ...props
-}: AgGridReactProps<T> & { className?: string; ref?: React.Ref<AgGridReact<T>> }) {
+}: AgGridReactProps<T> & {
+  className?: string;
+  ref?: React.Ref<AgGridReact<T>>;
+  /** Linhas alternadas e mais compactas. */
+  zebra?: boolean;
+}) {
   return (
     <div className={cn("h-[500px] w-full", className)}>
-      <AgGridReact<T> ref={ref} theme={tema} {...props} />
+      <AgGridReact<T> ref={ref} theme={zebra ? temaZebra : tema} {...props} />
     </div>
   );
 }

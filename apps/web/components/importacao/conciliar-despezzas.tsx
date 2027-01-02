@@ -55,7 +55,14 @@ function filtrosIniciais(
 }
 
 /** Botão "Conciliar com Despezzas" e o painel com a conciliação da tela. */
-export function ConciliarDespezzas({ modo }: { modo: ModoConciliacao }) {
+export function ConciliarDespezzas({
+  modo,
+  compacto = false,
+}: {
+  modo: ModoConciliacao;
+  /** Botão secundário discreto (só "Despezzas"), para telas com outra ação principal. */
+  compacto?: boolean;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -173,8 +180,14 @@ export function ConciliarDespezzas({ modo }: { modo: ModoConciliacao }) {
 
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => abrir()}>
-        <RefreshCw /> Conciliar com Despezzas
+      <Button
+        variant={compacto ? "ghost" : "outline"}
+        size="sm"
+        onClick={() => abrir()}
+        title="Conciliar com o Despezzas"
+      >
+        <RefreshCw />
+        {compacto ? "Despezzas" : "Conciliar com Despezzas"}
       </Button>
       <Dialog open={aberto} onOpenChange={(o) => !o && fechar()}>
         <DialogContent className="flex h-[calc(100svh-2rem)] w-[calc(100vw-2rem)] max-w-none flex-col gap-4 p-4 sm:max-w-[min(100vw-2rem,1600px)] sm:p-6">

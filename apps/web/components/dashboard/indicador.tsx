@@ -7,6 +7,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { COR_FUNDO_TIPO } from "@/lib/cores";
 import { cn } from "@/lib/utils";
 
 /** Selo ao lado do título: comparação com a meta ou o planejado. */
@@ -18,6 +19,22 @@ const TOM_SELO: Record<Selo["tom"], string> = {
   atencao: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
   neutro: "bg-muted text-muted-foreground",
 };
+
+const pct = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
+
+/** Selo de lançado x meta: despesa acima da meta é ruim; receita abaixo, atenção. */
+export function seloDaMeta(
+  tipo: "receita" | "despesa",
+  lancado: number,
+  meta: number,
+): Selo | null {
+  if (!(meta > 0)) return null;
+  const fracao = lancado / meta;
+  const texto = `${pct.format(fracao * 100)}% da meta`;
+  if (tipo === "despesa")
+    return { texto, tom: fracao > 1 ? "ruim" : fracao > 0.9 ? "atencao" : "bom" };
+  return { texto, tom: fracao >= 1 ? "bom" : "neutro" };
+}
 
 const TOM_VALOR = {
   normal: "",
@@ -38,6 +55,7 @@ export function Indicador({
   destaque = false,
   selo,
   tom = "normal",
+  cor,
 }: {
   titulo: string;
   valor: React.ReactNode;
@@ -46,6 +64,8 @@ export function Indicador({
   destaque?: boolean;
   selo?: Selo | null;
   tom?: keyof typeof TOM_VALOR;
+  /** Ponto de cor de identidade antes do título (receitas azul, despesas laranja). */
+  cor?: keyof typeof COR_FUNDO_TIPO;
 }) {
   return (
     <Card
@@ -59,6 +79,9 @@ export function Indicador({
         <CardDescription
           className={cn("flex flex-wrap items-center gap-x-2 gap-y-1", href && "pr-5")}
         >
+          {cor && (
+            <span aria-hidden className={cn("-mr-0.5 size-2 rounded-full", COR_FUNDO_TIPO[cor])} />
+          )}
           {href ? (
             <Link href={href} className="after:absolute after:inset-0">
               {titulo}

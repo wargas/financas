@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   CalendarClock,
+  ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
   CircleSlash,
@@ -14,9 +15,13 @@ import {
   CloudDownload,
   Landmark,
   Merge,
+  ReceiptText,
   Repeat,
   RotateCcw,
+  SearchX,
   SlidersHorizontal,
+  Tag,
+  Tags,
   Trash2,
   X,
 } from "lucide-react";
@@ -44,7 +49,14 @@ import {
   type GrupoLancamentos,
 } from "@financas/core/lancamentos/agrupar";
 import { desfazerConciliacao as desfazerConciliacaoAction } from "@/lib/importacao/actions";
+import { PARAM_CONCILIAR } from "@/components/importacao/conciliar-despezzas";
+import { Indicador, seloDaMeta } from "@/components/dashboard/indicador";
 import { Badge } from "@/components/ui/badge";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -94,6 +106,7 @@ import {
   type FiltroTipo,
   type FiltrosLancamentos,
 } from "@financas/core/lancamentos/url";
+import { COR_TEXTO_RECEITA } from "@/lib/cores";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { LancamentoSheet, type LancamentoEmEdicao } from "./lancamento-sheet";
@@ -161,6 +174,129 @@ function Segmentos<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+const MESES_CURTOS = [
+  "jan", "fev", "mar", "abr", "mai", "jun",
+  "jul", "ago", "set", "out", "nov", "dez",
+];
+
+/** "12 dez" (com o ano, "12 dez 25", quando não é o ano de hoje). */
+function dataCurta(iso: string, hoje: string) {
+  const [a, m, d] = iso.split("-");
+  const base = `${Number(d)} ${MESES_CURTOS[Number(m) - 1]}`;
+  return a === hoje.slice(0, 4) ? base : `${base} ${a.slice(2)}`;
+}
+
+/** Ícone da forma de pagamento e o nome da conta ou do cartão, à direita da descrição. */
+function OrigemDaLinha({
+  lancamento: l,
+  origemPorId,
+}: {
+  lancamento: LancamentoLinha;
+  origemPorId: Map<string, OrigemLancamento>;
+}) {
+  const cartao = l.formaPagamento === "cartao";
+  const Icone = cartao ? CreditCard : Banknote;
+  const nome = nomeDaOrigem(l.origemId, origemPorId);
+  const forma = [FORMAS_PAGAMENTO_ROTULO[l.formaPagamento], nome]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <span
+      className="ml-auto flex max-w-44 shrink-0 items-center gap-1.5 pl-2 text-xs text-muted-foreground"
+      title={forma}
+    >
+      <Icone className="size-3.5 shrink-0" aria-label={forma} />
+      {nome && <span className="truncate">{nome}</span>}
+    </span>
+  );
+}
+
+/** Lista vazia: explica por quê e oferece o próximo passo. */
+function EstadoVazio({
+  texto,
+  filtrado,
+  onLimpar,
+  onNovo,
+  onImportar,
+}: {
+  texto: string;
+  filtrado: boolean;
+  onLimpar: () => void;
+  onNovo: () => void;
+  onImportar: () => void;
+}) {
+  return (
+    <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed p-8 text-center">
+      <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        {filtrado ? (
+          <SearchX className="size-6" />
+        ) : (
+          <ReceiptText className="size-6" />
+        )}
+      </span>
+      <div className="flex flex-col gap-1">
+        <p className="font-medium">
+          {filtrado ? "Nada encontrado com esses filtros" : texto}
+        </p>
+        <p className="max-w-sm text-sm text-muted-foreground">
+          {filtrado
+            ? "Tire algum filtro ou a busca para ver mais lançamentos."
+            : "Registre à mão ou traga as transações das suas contas e cartões no Despezzas."}
+        </p>
+      </div>
+      <div className="flex flex-wrap justify-center gap-2">
+        {filtrado ? (
+          <Button variant="outline" size="sm" onClick={onLimpar}>
+            <X /> Limpar filtros
+          </Button>
+        ) : (
+          <>
+            <Button size="sm" onClick={onNovo}>
+              <Plus /> Novo lançamento
+            </Button>
+            <Button variant="outline" size="sm" onClick={onImportar}>
+              <CloudDownload /> Importar do Despezzas
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Botão da barra de seleção que abre uma edição em lote num popover. */
+function EdicaoLote({
+  aberto,
+  onAbertoChange,
+  icone,
+  rotulo,
+  titulo,
+  children,
+}: {
+  aberto: boolean;
+  onAbertoChange: (v: boolean) => void;
+  icone: React.ReactNode;
+  rotulo: string;
+  titulo: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Popover open={aberto} onOpenChange={onAbertoChange}>
+      <PopoverTrigger
+        render={<Button size="sm" variant="outline" className="bg-background" />}
+      >
+        {icone}
+        {rotulo}
+        <ChevronDown className="opacity-60" />
+      </PopoverTrigger>
+      <PopoverContent side="top" align="start" className="w-80 gap-3 rounded-2xl">
+        <p className="text-xs font-medium text-muted-foreground">{titulo}</p>
+        {children}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -291,6 +427,7 @@ export function LancamentosView({
   dataPadrao,
   filtros,
   metas,
+  hoje,
 }: {
   visao: VisaoMes;
   /** Mais de um mês selecionado: mostra a competência de cada lançamento. */
@@ -305,6 +442,8 @@ export function LancamentosView({
   filtros: FiltrosLancamentos;
   /** Meta e realizado de cada categoria nos meses da tela (agrupado por categoria). */
   metas: Record<number, MetaDoPeriodo>;
+  /** Dia de hoje (YYYY-MM-DD), para o que está atrasado. */
+  hoje: string;
 }) {
   const [editando, setEditando] = useState<LancamentoEmEdicao>();
   const vazioPeriodo = filtros.fatura
@@ -344,6 +483,11 @@ export function LancamentosView({
     setTagsFiltro([]);
     // A fatura muda os lançamentos carregados: sair dela recarrega os meses.
     if (fatura) irParaFatura("", "");
+  }
+  /** Filtros do painel e a busca. */
+  function limparTudo() {
+    limparFiltros();
+    setBusca("");
   }
   const [agrupar, setAgrupar] = useState<Agrupamento>(filtros.agrupar);
   const origemPorId = useMemo(
@@ -424,6 +568,10 @@ export function LancamentosView({
   const [adicionandoCaixa, adicionarAoCaixa] = useAdicionarAoCaixa();
   const [conciliando, setConciliando] = useState<LancamentoLinha | null>(null);
   const [unificarAberto, setUnificarAberto] = useState(false);
+  // Qual das edições em lote (popover) está aberta.
+  const [loteAberto, setLoteAberto] = useState<
+    "categoria" | "conta" | "tags" | null
+  >(null);
 
   // Categorias oferecidas no filtro: as do tipo escolhido.
   const opcoesCategoria = useMemo(
@@ -525,17 +673,145 @@ export function LancamentosView({
   ) as LancamentoLinha[];
 
   const totais = useMemo(() => {
-    const t = { receitas: 0, despesas: 0, pendente: 0 };
+    const t = {
+      receitas: 0,
+      despesas: 0,
+      pendente: 0,
+      nPendentes: 0,
+      atrasado: 0,
+      nAtrasados: 0,
+    };
     for (const l of daCategoria) {
       if (l.semEfeito) continue; // fica na lista, fora dos totais
       if (l.tipo === "receita") t.receitas += l.valor;
       else {
         t.despesas += l.valor;
-        if (!l.pago) t.pendente += l.valor;
+        if (!l.pago) {
+          t.pendente += l.valor;
+          t.nPendentes++;
+          if (l.data < hoje) {
+            t.atrasado += l.valor;
+            t.nAtrasados++;
+          }
+        }
       }
     }
     return t;
-  }, [daCategoria]);
+  }, [daCategoria, hoje]);
+
+  // Totais do que está na lista agora (com tipo e status), para o rodapé.
+  const totaisLista = useMemo(() => {
+    const t = { receitas: 0, despesas: 0, semEfeito: 0 };
+    for (const l of linhas) {
+      if (l.semEfeito) t.semEfeito++;
+      else if (l.tipo === "receita") t.receitas += l.valor;
+      else t.despesas += l.valor;
+    }
+    return t;
+  }, [linhas]);
+
+  // Planejado das categorias nos meses da tela (as metas), por tipo.
+  const planejado = useMemo(() => {
+    const tipoDe = new Map(categorias.map((c) => [c.id, c.tipo]));
+    const p = { receitas: 0, despesas: 0 };
+    for (const [id, m] of Object.entries(metas)) {
+      const t = tipoDe.get(Number(id));
+      if (t === "receita") p.receitas += m.meta;
+      else if (t === "despesa") p.despesas += m.meta;
+    }
+    return p;
+  }, [categorias, metas]);
+
+  /** Filtro aplicado, com o texto do chip e como tirá-lo. `total`: muda os totais. */
+  type FiltroAtivo = {
+    chave: string;
+    rotulo: string;
+    total: boolean;
+    limpar: () => void;
+  };
+  const ROTULOS_STATUS: Record<FiltroStatus, string> = {
+    todos: "",
+    pendente: "Pendentes",
+    pago: "Pagos",
+    sem_efeito: "Sem efeito",
+  };
+  const ativos: FiltroAtivo[] = [];
+  if (tipo !== "todos")
+    ativos.push({
+      chave: "tipo",
+      rotulo: tipo === "receita" ? "Receitas" : "Despesas",
+      total: false,
+      limpar: () => setTipo("todos"),
+    });
+  if (status !== "todos")
+    ativos.push({
+      chave: "status",
+      rotulo: ROTULOS_STATUS[status],
+      total: false,
+      limpar: () => setStatus("todos"),
+    });
+  if (origem !== "todos")
+    ativos.push({
+      chave: "origem",
+      rotulo: origem === "importado" ? "Importados" : "Manuais",
+      total: true,
+      limpar: () => setOrigem("todos"),
+    });
+  if (pagamento !== "todos")
+    ativos.push({
+      chave: "pagamento",
+      rotulo: FORMAS_PAGAMENTO_ROTULO[pagamento],
+      total: true,
+      limpar: () => setPagamento("todos"),
+    });
+  if (conta)
+    ativos.push({
+      chave: "conta",
+      rotulo:
+        conta === "sem"
+          ? "Sem conta/cartão"
+          : (nomeDaOrigem(conta, origemPorId) ?? "Conta removida"),
+      total: true,
+      limpar: () => (fatura ? irParaFatura("", "") : setConta("")),
+    });
+  if (fatura)
+    ativos.push({
+      chave: "fatura",
+      rotulo: `Fatura ${formatarCompetencia(fatura)}`,
+      total: true,
+      limpar: () => irParaFatura(conta, ""),
+    });
+  if (categoriasFiltro.length)
+    ativos.push({
+      chave: "categorias",
+      rotulo:
+        categoriasFiltro.length === 1
+          ? (categorias.find((c) => String(c.id) === categoriasFiltro[0])
+              ?.nome ?? "1 categoria")
+          : `${categoriasFiltro.length} categorias`,
+      total: true,
+      limpar: () => setCategoriasFiltro([]),
+    });
+  for (const t of tagsFiltro)
+    ativos.push({
+      chave: `tag:${t}`,
+      rotulo: `#${t}`,
+      total: true,
+      limpar: () => alternarTagFiltro(t),
+    });
+  if (busca.trim())
+    ativos.push({
+      chave: "busca",
+      rotulo: `“${busca.trim()}”`,
+      total: true,
+      limpar: () => setBusca(""),
+    });
+  const filtrosNosTotais = ativos.filter((f) => f.total);
+  // Comparar com o planejado só faz sentido com todos os lançamentos do período.
+  const comparaPlano = !filtrosNosTotais.length && !fatura;
+  const saldo = totais.receitas - totais.despesas;
+  const saldoPlanejado = planejado.receitas - planejado.despesas;
+  const diferencaSaldo = saldo - saldoPlanejado;
 
   // Busca da lista do celular (na grade, quem filtra é o quickFilter do AG Grid).
   // Seleção para as ações em lote: só o que está visível na lista.
@@ -635,6 +911,7 @@ export function LancamentosView({
       );
       limparSelecao();
       setCategoriaLote("");
+      setLoteAberto(null);
     });
   }
 
@@ -661,6 +938,7 @@ export function LancamentosView({
       );
       limparSelecao();
       setOrigemLote("");
+      setLoteAberto(null);
     });
   }
 
@@ -696,25 +974,24 @@ export function LancamentosView({
     {
       field: "data",
       headerName: "Data",
-      width: 170,
+      width: 124,
       initialSort: "asc",
-      valueFormatter: (p) => (p.value ? formatarData(p.value) : ""),
+      valueFormatter: (p) => (p.value ? dataCurta(p.value, hoje) : ""),
+      tooltipValueGetter: (p) => (p.value ? formatarData(p.value) : ""),
       cellRenderer: (p: ICellRendererParams<LancamentoLinha>) =>
         p.data && (
-          <div className="flex h-full items-center gap-2">
+          <div className="flex h-full items-center gap-1.5 tabular-nums">
             <span>{p.valueFormatted}</span>
             {!varios && p.data.competencia !== p.data.data.slice(0, 7) && (
-              <Badge
-                variant="outline"
-                className="gap-1 font-normal"
+              <span
+                className="inline-flex text-amber-600 dark:text-amber-400"
                 title={`Competência: ${formatarCompetencia(p.data.competencia)} (diferente do mês da data)`}
               >
-                <CalendarClock />
-                {formatarCompetencia(p.data.competencia).replace(
-                  /\/\d{2}(\d{2})$/,
-                  "/$1",
-                )}
-              </Badge>
+                <CalendarClock
+                  className="size-3.5"
+                  aria-label={`Competência ${formatarCompetencia(p.data.competencia)}`}
+                />
+              </span>
             )}
           </div>
         ),
@@ -771,12 +1048,8 @@ export function LancamentosView({
                 {p.data.parcela}/{p.data.totalParcelas}
               </Badge>
             )}
-            {/* A conta ou o cartão, à direita (uma coluna a mais não cabe na tela). */}
-            {p.data.origemId && (
-              <span className="ml-auto max-w-40 shrink-0 truncate pl-2 text-xs text-muted-foreground">
-                {nomeDaOrigem(p.data.origemId, origemPorId)}
-              </span>
-            )}
+            {/* A forma de pagamento e a conta ou o cartão, à direita. */}
+            <OrigemDaLinha lancamento={p.data} origemPorId={origemPorId} />
           </div>
         ),
     },
@@ -814,42 +1087,14 @@ export function LancamentosView({
         ),
     },
     {
-      field: "tipo",
-      headerName: "Tipo",
-      headerTooltip:
-        "Tipo e forma de pagamento (cartão ou à vista); a conta ou o cartão aparece na descrição e ao passar o mouse no ícone",
-      width: 120,
-      valueFormatter: (p) => (p.value === "receita" ? "Receita" : "Despesa"),
-      // Ao lado do tipo, o ícone da forma de pagamento (uma coluna a mais não cabe na tela).
-      cellRenderer: (p: ICellRendererParams<LancamentoLinha>) => {
-        if (!p.data) return null;
-        const cartao = p.data.formaPagamento === "cartao";
-        const Icone = cartao ? CreditCard : Banknote;
-        const nome = nomeDaOrigem(p.data.origemId, origemPorId);
-        const forma = [FORMAS_PAGAMENTO_ROTULO[p.data.formaPagamento], nome]
-          .filter(Boolean)
-          .join(" · ");
-        return (
-          <span className="inline-flex items-center gap-2">
-            {p.valueFormatted}
-            <span title={forma} className="inline-flex">
-              <Icone
-                className={cn(
-                  "size-4",
-                  cartao ? "text-foreground" : "text-muted-foreground",
-                )}
-                aria-label={forma}
-              />
-            </span>
-          </span>
-        );
-      },
-    },
-    {
       field: "valor",
       headerName: "Valor",
-      width: 180,
+      width: 150,
       type: "rightAligned",
+      // Receita e despesa: o sinal e a cor do valor dizem o tipo.
+      comparator: (a, b, na, nb) =>
+        (na.data?.tipo === "receita" ? a : -a) -
+        (nb.data?.tipo === "receita" ? b : -b),
       valueFormatter: (p) =>
         p.data
           ? `${p.data.tipo === "receita" ? "+" : "−"} ${formatarBRL(p.value ?? 0)}`
@@ -857,14 +1102,15 @@ export function LancamentosView({
       // cellClass próprio substitui a classe do type "rightAligned"; repete aqui.
       cellClass: (p) =>
         cn(
-          "ag-right-aligned-cell tabular-nums",
+          "ag-right-aligned-cell font-medium tabular-nums",
+          p.data?.tipo === "receita" && COR_TEXTO_RECEITA,
           p.data?.semEfeito && "line-through",
         ),
     },
     {
       colId: "acoes",
       headerName: "Status",
-      width: 136,
+      width: 164,
       pinned: "right",
       sortable: false,
       cellRendererParams: ignorarCliqueEmControles,
@@ -872,7 +1118,9 @@ export function LancamentosView({
         p.data && (
           <AcoesLancamento
             lancamento={p.data}
-            className="h-full justify-between"
+            className="h-full"
+            acoesNoHover
+            hoje={hoje}
             onEditar={setEditando}
             onPago={marcarPago}
             onCaixa={(l) => adicionarAoCaixa([l.id])}
@@ -887,25 +1135,98 @@ export function LancamentosView({
   return (
     <div
       className={cn(
-        "flex flex-col gap-4",
-        celular && (selecionados.length ? "pb-72" : "pb-20"),
+        "relative flex flex-col gap-4",
+        celular && (selecionados.length ? "pb-36" : "pb-20"),
       )}
     >
-      <dl className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
-        {[
-          ["Receitas", totais.receitas],
-          ["Despesas", totais.despesas],
-          ["Saldo", totais.receitas - totais.despesas],
-          ["Despesas a pagar", totais.pendente],
-        ].map(([rotulo, valor]) => (
-          <div key={rotulo} className="rounded-xl border p-3">
-            <dt className="text-xs text-muted-foreground">{rotulo}</dt>
-            <dd className="text-base font-semibold tabular-nums md:text-lg">
-              {formatarBRL(valor as number)}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <section className="flex flex-col gap-2">
+        <div
+          className={cn(
+            "grid grid-cols-2 gap-2 md:gap-3",
+            totais.pendente > 0 ? "lg:grid-cols-4" : "lg:grid-cols-3",
+          )}
+        >
+          <Indicador
+            cor="receita"
+            titulo="Receitas"
+            valor={formatarBRL(totais.receitas)}
+            selo={
+              comparaPlano
+                ? seloDaMeta("receita", totais.receitas, planejado.receitas)
+                : null
+            }
+            detalhe={
+              comparaPlano && planejado.receitas > 0
+                ? `Planejado ${formatarBRL(planejado.receitas)}`
+                : undefined
+            }
+          />
+          <Indicador
+            cor="despesa"
+            titulo="Despesas"
+            valor={formatarBRL(totais.despesas)}
+            selo={
+              comparaPlano
+                ? seloDaMeta("despesa", totais.despesas, planejado.despesas)
+                : null
+            }
+            detalhe={
+              comparaPlano && planejado.despesas > 0
+                ? `Planejado ${formatarBRL(planejado.despesas)}`
+                : undefined
+            }
+          />
+          <Indicador
+            titulo="Saldo"
+            valor={formatarBRL(saldo)}
+            tom={saldo < 0 ? "negativo" : "normal"}
+            selo={
+              comparaPlano && saldoPlanejado
+                ? {
+                    texto: `${diferencaSaldo >= 0 ? "+" : "−"}${formatarBRL(Math.abs(diferencaSaldo))} vs plano`,
+                    tom: diferencaSaldo >= 0 ? "bom" : "ruim",
+                  }
+                : null
+            }
+            detalhe={
+              comparaPlano && saldoPlanejado
+                ? `Planejado ${formatarBRL(saldoPlanejado)}`
+                : "Receitas menos despesas"
+            }
+          />
+          {totais.pendente > 0 && (
+            <Indicador
+              titulo="A pagar"
+              valor={formatarBRL(totais.pendente)}
+              tom="atencao"
+              selo={
+                totais.nAtrasados
+                  ? {
+                      texto: `${totais.nAtrasados} ${totais.nAtrasados === 1 ? "atrasada" : "atrasadas"}`,
+                      tom: "ruim",
+                    }
+                  : null
+              }
+              detalhe={
+                `${totais.nPendentes} ${totais.nPendentes === 1 ? "despesa pendente" : "despesas pendentes"}` +
+                (totais.atrasado
+                  ? ` · ${formatarBRL(totais.atrasado)} em atraso`
+                  : "")
+              }
+            />
+          )}
+        </div>
+        {filtrosNosTotais.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            <SlidersHorizontal className="mr-1 inline size-3 align-[-1px]" />
+            Totais só com:{" "}
+            <span className="text-foreground">
+              {filtrosNosTotais.map((f) => f.rotulo).join(" · ")}
+            </span>
+            {" "}— sem comparação com o planejado.
+          </p>
+        )}
+      </section>
 
       <div className="flex flex-wrap items-center gap-2">
         <Input
@@ -1128,6 +1449,37 @@ export function LancamentosView({
             </SheetFooter>
           </SheetContent>
         </Sheet>
+        {ativos.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 max-md:order-last max-md:w-full">
+            {ativos.map((f) => (
+              <Badge
+                key={f.chave}
+                variant="secondary"
+                className="h-7 gap-1 pr-1 pl-2.5 font-normal"
+              >
+                <span className="max-w-40 truncate">{f.rotulo}</span>
+                <button
+                  type="button"
+                  onClick={f.limpar}
+                  className="rounded-full p-0.5 hover:bg-foreground/10"
+                  aria-label={`Tirar o filtro ${f.rotulo}`}
+                  title="Tirar este filtro"
+                >
+                  <X className="size-3" />
+                </button>
+              </Badge>
+            ))}
+            {ativos.length > 1 && (
+              <button
+                type="button"
+                onClick={limparTudo}
+                className="px-1 text-xs text-muted-foreground hover:text-foreground hover:underline"
+              >
+                Limpar tudo
+              </button>
+            )}
+          </div>
+        )}
         <Select
           items={AGRUPAMENTOS_ROTULO}
           value={agrupar}
@@ -1173,162 +1525,82 @@ export function LancamentosView({
         </Button>
       </div>
 
+      {/* Barra flutuante da seleção: tudo numa linha; as edições abrem em popovers. */}
       {selecionados.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 text-sm max-md:fixed max-md:rounded-2xl max-md:inset-x-3 max-md:bottom-[calc(0.75rem+env(safe-area-inset-bottom))] max-md:z-30 max-md:max-h-[60svh] max-md:overflow-y-auto max-md:bg-background max-md:shadow-xl">
-          <div className="flex flex-wrap items-center gap-2 max-md:pr-8">
-            <span className="font-medium">
-              {selecionados.length}{" "}
-              {selecionados.length === 1 ? "selecionado" : "selecionados"}
+        <div
+          role="toolbar"
+          aria-label="Ações nos selecionados"
+          className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-30 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-2xl border bg-background/95 py-2 pr-2 pl-3 text-sm shadow-xl backdrop-blur md:absolute md:inset-x-auto md:bottom-16 md:left-1/2 md:w-max md:max-w-[calc(100%-2rem)] md:-translate-x-1/2"
+        >
+          <span className="font-medium whitespace-nowrap">
+            {selecionados.length}{" "}
+            {selecionados.length === 1 ? "selecionado" : "selecionados"}
+            <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
+              {totalSelecionado < 0 ? "−" : "+"}{" "}
+              {formatarBRL(Math.abs(totalSelecionado))}
             </span>
-            <span className="text-muted-foreground tabular-nums">
-              ({totalSelecionado < 0 ? "−" : "+"}{" "}
-              {formatarBRL(Math.abs(totalSelecionado))})
-            </span>
-            {nSemEfeito < selecionados.length && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="ml-auto bg-background max-md:ml-0 max-md:flex-1"
-                onClick={() => marcarSemEfeito(true)}
-                disabled={marcandoSemEfeito}
-                title="Mantém o lançamento e o valor, mas tira de todos os totais"
-              >
-                {marcandoSemEfeito ? (
-                  <Loader2 className="animate-spin" />
-                ) : (
-                  <CircleSlash />
-                )}
-                <span className="md:hidden">Sem efeito</span>
-                <span className="max-md:hidden">Marcar sem efeito</span>
-              </Button>
-            )}
-            {nSemEfeito > 0 && (
-              <Button
-                size="sm"
-                variant="outline"
-                className={cn(
-                  "bg-background max-md:flex-1",
-                  nSemEfeito === selecionados.length && "ml-auto max-md:ml-0",
-                )}
-                onClick={() => marcarSemEfeito(false)}
-                disabled={marcandoSemEfeito}
-              >
-                {marcandoSemEfeito ? (
-                  <Loader2 className="animate-spin" />
-                ) : (
-                  <RotateCcw />
-                )}
-                Voltar a contar
-              </Button>
-            )}
-            {selecionados.length >= 2 && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="bg-background max-md:flex-1"
-                onClick={() => setUnificarAberto(true)}
-                disabled={selecionados.length > 50}
-                title={
-                  selecionados.length > 50
-                    ? "Selecione no máximo 50 lançamentos para unificar"
-                    : "Junta lançamentos duplicados em um só"
-                }
-              >
-                <Merge />
-                Unificar
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              className="bg-background max-md:flex-1"
-              onClick={() => adicionarAoCaixa(idsSelecionados, limparSelecao)}
-              disabled={adicionandoCaixa}
-              title="Lança os selecionados no fluxo de caixa, na data de cada um"
-            >
-              {adicionandoCaixa ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                <Landmark />
-              )}
-              <span className="md:hidden">Caixa</span>
-              <span className="max-md:hidden">Adicionar ao caixa</span>
-            </Button>
-            <Button
-              size="sm"
-              variant="destructive"
-              className="max-md:flex-1"
-              onClick={excluirSelecionados}
-              disabled={excluindo}
-            >
-              {excluindo ? <Loader2 className="animate-spin" /> : <Trash2 />}
-              Excluir
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={limparSelecao}
-              aria-label="Limpar seleção"
-              className="max-md:absolute max-md:top-1.5 max-md:right-1.5"
-            >
-              <X /> <span className="max-md:hidden">Limpar seleção</span>
-            </Button>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <div className="flex flex-wrap items-center gap-2 max-md:w-full max-md:flex-nowrap">
-              <span className="text-muted-foreground max-md:sr-only">
-                Categoria:
-              </span>
-              {tipoLote ? (
-                <>
-                  <Select
-                    items={itensLote}
-                    value={categoriaLote || null}
-                    onValueChange={(v) => setCategoriaLote(String(v ?? ""))}
-                  >
-                    <SelectTrigger
-                      size="sm"
-                      className="w-52 bg-background max-md:w-auto max-md:min-w-0 max-md:flex-1"
-                      aria-label="Nova categoria"
-                    >
-                      <SelectValue
-                        placeholder={
-                          tipoLote === "receita"
-                            ? "Categoria de receita…"
-                            : "Categoria de despesa…"
-                        }
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {opcoesLote.map((c) => (
-                        <SelectItem key={c.id} value={String(c.id)}>
-                          {c.nome}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button
+          </span>
+          <span aria-hidden className="h-5 w-px bg-border max-md:hidden" />
+          <EdicaoLote
+            aberto={loteAberto === "categoria"}
+            onAbertoChange={(v) => setLoteAberto(v ? "categoria" : null)}
+            icone={<Tag />}
+            rotulo="Categoria"
+            titulo="Mover os selecionados para a categoria"
+          >
+            {tipoLote ? (
+              <div className="flex gap-2">
+                <Select
+                  items={itensLote}
+                  value={categoriaLote || null}
+                  onValueChange={(v) => setCategoriaLote(String(v ?? ""))}
+                >
+                  <SelectTrigger
                     size="sm"
-                    onClick={aplicarCategoria}
-                    disabled={!categoriaLote || aplicando}
+                    className="min-w-0 flex-1"
+                    aria-label="Nova categoria"
                   >
-                    {aplicando && <Loader2 className="animate-spin" />}
-                    <span className="md:hidden">Alterar</span>
-                    <span className="max-md:hidden">Alterar categoria</span>
-                  </Button>
-                </>
-              ) : (
-                <span className="text-muted-foreground">
-                  há receitas e despesas na seleção; selecione só um tipo para
-                  trocar.
-                </span>
-              )}
-            </div>
-            {origens.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 max-md:w-full max-md:flex-nowrap">
-                <span className="text-muted-foreground max-md:sr-only">
-                  Conta/cartão:
-                </span>
+                    <SelectValue
+                      placeholder={
+                        tipoLote === "receita"
+                          ? "Categoria de receita…"
+                          : "Categoria de despesa…"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {opcoesLote.map((c) => (
+                      <SelectItem key={c.id} value={String(c.id)}>
+                        {c.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  size="sm"
+                  onClick={aplicarCategoria}
+                  disabled={!categoriaLote || aplicando}
+                >
+                  {aplicando && <Loader2 className="animate-spin" />}
+                  Aplicar
+                </Button>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Há receitas e despesas na seleção; selecione só um tipo para
+                trocar a categoria.
+              </p>
+            )}
+          </EdicaoLote>
+          {origens.length > 0 && (
+            <EdicaoLote
+              aberto={loteAberto === "conta"}
+              onAbertoChange={(v) => setLoteAberto(v ? "conta" : null)}
+              icone={<Landmark />}
+              rotulo="Conta"
+              titulo="Ligar os selecionados à conta ou ao cartão"
+            >
+              <div className="flex gap-2">
                 <Select
                   items={{
                     nenhuma: "Sem conta/cartão",
@@ -1339,7 +1611,7 @@ export function LancamentosView({
                 >
                   <SelectTrigger
                     size="sm"
-                    className="w-52 bg-background max-md:w-auto max-md:min-w-0 max-md:flex-1"
+                    className="min-w-0 flex-1"
                     aria-label="Nova conta ou cartão"
                   >
                     <SelectValue placeholder="Conta ou cartão…" />
@@ -1369,24 +1641,31 @@ export function LancamentosView({
                   size="sm"
                   onClick={aplicarOrigem}
                   disabled={!origemLote || aplicandoOrigem}
-                  title="A forma de pagamento acompanha: cartão de crédito → cartão; conta → à vista"
                 >
                   {aplicandoOrigem && <Loader2 className="animate-spin" />}
-                  <span className="md:hidden">Alterar</span>
-                  <span className="max-md:hidden">Alterar conta/cartão</span>
+                  Aplicar
                 </Button>
               </div>
-            )}
+              <p className="text-xs text-muted-foreground">
+                A forma de pagamento acompanha: cartão de crédito → cartão;
+                conta → à vista.
+              </p>
+            </EdicaoLote>
+          )}
+          <EdicaoLote
+            aberto={loteAberto === "tags"}
+            onAbertoChange={(v) => setLoteAberto(v ? "tags" : null)}
+            icone={<Tags />}
+            rotulo="Tags"
+            titulo="Tags dos selecionados"
+          >
             <form
-              className="flex flex-wrap items-center gap-2 max-md:w-full"
+              className="flex gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 alterarTags({ adicionar: [tagLote] });
               }}
             >
-              <span className="text-muted-foreground max-md:sr-only">
-                Tags:
-              </span>
               <Input
                 list="tags-lote"
                 value={tagLote}
@@ -1394,7 +1673,7 @@ export function LancamentosView({
                 placeholder="Nova tag…"
                 maxLength={TAG_MAX_CARACTERES}
                 aria-label="Tag para adicionar"
-                className="h-7 w-40 bg-background max-md:w-auto max-md:min-w-0 max-md:flex-1"
+                className="h-8 min-w-0 flex-1"
               />
               <datalist id="tags-lote">
                 {tagsExistentes.map((t) => (
@@ -1405,45 +1684,144 @@ export function LancamentosView({
                 size="sm"
                 type="submit"
                 disabled={!tagLote.trim() || alterandoTags}
-                aria-label="Adicionar tag"
               >
                 {alterandoTags ? (
                   <Loader2 className="animate-spin" />
                 ) : (
                   <Plus />
                 )}
-                <span className="md:hidden">Tag</span>
-                <span className="max-md:hidden">Adicionar tag</span>
+                Adicionar
               </Button>
-              {tagsDaSelecao.map(([t, n]) => (
-                <Badge
-                  key={t}
-                  variant="secondary"
-                  className="gap-0.5 pr-0.5 font-normal"
-                >
-                  {t}
-                  {n < selecionados.length && (
-                    <span className="text-muted-foreground">({n})</span>
-                  )}
-                  <button
-                    type="button"
-                    disabled={alterandoTags}
-                    onClick={() => alterarTags({ remover: [t] })}
-                    className="rounded-full p-0.5 hover:bg-foreground/10"
-                    title={`Remover "${t}" dos selecionados`}
-                    aria-label={`Remover tag ${t} dos selecionados`}
-                  >
-                    <X />
-                  </button>
-                </Badge>
-              ))}
             </form>
-          </div>
+            {tagsDaSelecao.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {tagsDaSelecao.map(([t, n]) => (
+                  <Badge
+                    key={t}
+                    variant="secondary"
+                    className="gap-0.5 pr-0.5 font-normal"
+                  >
+                    {t}
+                    {n < selecionados.length && (
+                      <span className="text-muted-foreground">({n})</span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={alterandoTags}
+                      onClick={() => alterarTags({ remover: [t] })}
+                      className="rounded-full p-0.5 hover:bg-foreground/10"
+                      title={`Remover "${t}" dos selecionados`}
+                      aria-label={`Remover tag ${t} dos selecionados`}
+                    >
+                      <X />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </EdicaoLote>
+          <span aria-hidden className="h-5 w-px bg-border max-md:hidden" />
+          {nSemEfeito < selecionados.length && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => marcarSemEfeito(true)}
+              disabled={marcandoSemEfeito}
+              title="Mantém o lançamento e o valor, mas tira de todos os totais"
+            >
+              {marcandoSemEfeito ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <CircleSlash />
+              )}
+              Sem efeito
+            </Button>
+          )}
+          {nSemEfeito > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => marcarSemEfeito(false)}
+              disabled={marcandoSemEfeito}
+              title="Volta a contar nos totais"
+            >
+              {marcandoSemEfeito ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <RotateCcw />
+              )}
+              Voltar a contar
+            </Button>
+          )}
+          {selecionados.length >= 2 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setUnificarAberto(true)}
+              disabled={selecionados.length > 50}
+              title={
+                selecionados.length > 50
+                  ? "Selecione no máximo 50 lançamentos para unificar"
+                  : "Junta lançamentos duplicados em um só"
+              }
+            >
+              <Merge />
+              Unificar
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => adicionarAoCaixa(idsSelecionados, limparSelecao)}
+            disabled={adicionandoCaixa}
+            title="Lança os selecionados no fluxo de caixa, na data de cada um"
+          >
+            {adicionandoCaixa ? (
+              <Loader2 className="animate-spin" />
+            ) : (
+              <Landmark />
+            )}
+            Caixa
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={excluirSelecionados}
+            disabled={excluindo}
+          >
+            {excluindo ? <Loader2 className="animate-spin" /> : <Trash2 />}
+            Excluir
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            onClick={limparSelecao}
+            aria-label="Limpar seleção"
+            title="Limpar seleção"
+          >
+            <X />
+          </Button>
         </div>
       )}
 
-      {celular ? (
+      {linhas.length === 0 ? (
+        <EstadoVazio
+          texto={vazioPeriodo}
+          filtrado={ativos.length > 0}
+          onLimpar={limparTudo}
+          onNovo={() => setEditando({})}
+          onImportar={() => {
+            const params = new URLSearchParams(window.location.search);
+            params.set(PARAM_CONCILIAR, "1");
+            router.push(`?${params.toString().replaceAll("%2C", ",")}`, {
+              scroll: false,
+            });
+          }}
+        />
+      ) : celular ? (
         <ListaCards
+          hoje={hoje}
           linhas={linhas}
           selecionados={new Set(idsSelecionados)}
           onSelecionar={(l, marcado) =>
@@ -1469,7 +1847,9 @@ export function LancamentosView({
       ) : (
         <DataGrid<LancamentoLinha>
           ref={grid}
-          className="h-[calc(100svh-17rem)] min-h-80"
+          zebra
+          tooltipShowDelay={400}
+          className="h-[calc(100svh-22rem)] min-h-80"
           rowData={linhasGrade}
           rowSelection={{
             mode: "multiRow",
@@ -1519,6 +1899,52 @@ export function LancamentosView({
             busca.trim() ? "Nada encontrado na busca." : vazioPeriodo
           }
         />
+      )}
+      {!celular && linhas.length > 0 && (
+        <div className="-mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-xs tabular-nums">
+          <span className="text-muted-foreground">
+            {linhas.length} {linhas.length === 1 ? "lançamento" : "lançamentos"}
+            {ativos.length > 0 && " (com filtros)"}
+            {totaisLista.semEfeito > 0 &&
+              ` · ${totaisLista.semEfeito} sem efeito, fora da soma`}
+          </span>
+          {/* Com o filtro de tipo, só o total do tipo escolhido. */}
+          {tipo !== "despesa" && (
+            <span className="ml-auto text-muted-foreground">
+              Receitas{" "}
+              <strong className={cn("font-semibold", COR_TEXTO_RECEITA)}>
+                + {formatarBRL(totaisLista.receitas)}
+              </strong>
+            </span>
+          )}
+          {tipo !== "receita" && (
+            <span
+              className={cn(
+                "text-muted-foreground",
+                tipo === "despesa" && "ml-auto",
+              )}
+            >
+              Despesas{" "}
+              <strong className="font-semibold text-foreground">
+                − {formatarBRL(totaisLista.despesas)}
+              </strong>
+            </span>
+          )}
+          {tipo === "todos" && (
+            <span className="text-muted-foreground">
+              Saldo{" "}
+              <strong
+                className={cn(
+                  "font-semibold text-foreground",
+                  totaisLista.receitas < totaisLista.despesas &&
+                    "text-destructive",
+                )}
+              >
+                {formatarBRL(totaisLista.receitas - totaisLista.despesas)}
+              </strong>
+            </span>
+          )}
+        </div>
       )}
 
       <UnificarDialog

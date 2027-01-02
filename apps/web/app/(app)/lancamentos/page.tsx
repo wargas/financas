@@ -73,10 +73,17 @@ async function Conteudo({
 
   return (
     <>
-      <PageHeader atualizar titulo="Lançamentos">
-        <VisaoNav chaves={chaves} visao={visao} />
-        <SeletorMeses selecionados={chaves} visao={visao} />
-        <ConciliarDespezzas modo="lancamentos" />
+      <PageHeader
+        atualizar
+        titulo="Lançamentos"
+        inicio={
+          <>
+            <SeletorMeses selecionados={chaves} visao={visao} />
+            <VisaoNav chaves={chaves} visao={visao} />
+          </>
+        }
+      >
+        <ConciliarDespezzas modo="lancamentos" compacto />
       </PageHeader>
       <main className="flex flex-1 flex-col p-4 md:p-6">
         <DuplicadosAviso grupos={duplicados} />
@@ -102,6 +109,7 @@ async function Conteudo({
           origens={origens}
           dataPadrao={dataPadrao}
           filtros={filtros}
+          hoje={hoje}
         />
       </main>
     </>

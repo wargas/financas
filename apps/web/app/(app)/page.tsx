@@ -6,7 +6,7 @@ import {
   ProximosVencimentos,
   ProximosVencimentosCarregando,
 } from "@/components/dashboard/proximos-vencimentos";
-import { Indicador, TituloBloco, type Selo } from "@/components/dashboard/indicador";
+import { Indicador, TituloBloco, seloDaMeta } from "@/components/dashboard/indicador";
 import {
   FaturasMes,
   FaturasMesCarregando,
@@ -71,22 +71,6 @@ export default function DashboardPage({ searchParams }: PageProps<"/">) {
       <Dashboard searchParams={searchParams} />
     </Suspense>
   );
-}
-
-const pct = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
-
-/** Selo de lançado x meta: despesa acima da meta é ruim; receita abaixo, atenção. */
-function seloDaMeta(
-  tipo: "receita" | "despesa",
-  lancado: number,
-  meta: number,
-): Selo | null {
-  if (!(meta > 0)) return null;
-  const fracao = lancado / meta;
-  const texto = `${pct.format(fracao * 100)}% da meta`;
-  if (tipo === "despesa")
-    return { texto, tom: fracao > 1 ? "ruim" : fracao > 0.9 ? "atencao" : "bom" };
-  return { texto, tom: fracao >= 1 ? "bom" : "neutro" };
 }
 
 async function Dashboard({

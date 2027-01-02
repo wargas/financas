@@ -36,6 +36,7 @@ export function DuplicadosAviso({
   grupos: GrupoDuplicadosVisao[];
 }) {
   const [aberto, setAberto] = useState(false);
+  const [dispensado, setDispensado] = useState(false);
   const [unificando, setUnificando] = useState<GrupoDuplicadosVisao>();
   const [ignorando, setIgnorando] = useState<string>();
   const [, startIgnorar] = useTransition();
@@ -59,20 +60,41 @@ export function DuplicadosAviso({
 
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
-        <Copy className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-        <p className="min-w-0 flex-1">
-          <strong className="font-medium">
-            {n === 1 ? "1 possível duplicado" : `${n} possíveis duplicados`}
-          </strong>{" "}
-          <span className="text-muted-foreground">
-            — lançamentos com o mesmo valor e datas próximas.
-          </span>
-        </p>
-        <Button size="sm" variant="outline" onClick={() => setAberto(true)}>
-          Revisar
-        </Button>
-      </div>
+      {!dispensado && (
+        <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 py-1 pr-1 pl-3 text-sm">
+          <Copy className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <p
+            className="min-w-0 flex-1 truncate"
+            title="Lançamentos do mesmo tipo, com o mesmo valor e datas próximas"
+          >
+            <span className="font-medium">
+              {n === 1 ? "1 possível duplicado" : `${n} possíveis duplicados`}
+            </span>
+            <span className="text-muted-foreground max-sm:hidden">
+              {" "}
+              · mesmo valor e datas próximas
+            </span>
+          </p>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 text-amber-700 hover:text-amber-800 dark:text-amber-400"
+            onClick={() => setAberto(true)}
+          >
+            Revisar
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="size-7 text-muted-foreground"
+            aria-label="Dispensar o aviso"
+            title="Dispensar até recarregar a página"
+            onClick={() => setDispensado(true)}
+          >
+            <X />
+          </Button>
+        </div>
+      )}
 
       <Dialog open={aberto} onOpenChange={setAberto}>
         <DialogContent className="flex max-h-[85svh] flex-col sm:max-w-xl">

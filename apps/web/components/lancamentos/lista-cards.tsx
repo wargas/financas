@@ -17,6 +17,7 @@ import {
 import type { GrupoLancamentos } from "@financas/core/lancamentos/agrupar";
 import type { LancamentoLinha } from "@financas/core/lancamentos/tipos";
 import { CabecalhoGrupo } from "./cabecalho-grupo";
+import { COR_TEXTO_RECEITA } from "@/lib/cores";
 import { cn } from "@/lib/utils";
 
 /** Lista de lançamentos em cartões, usada no celular no lugar da grade. */
@@ -38,6 +39,7 @@ export function ListaCards({
   mostrarCompetencia = false,
   origemPorId = new Map(),
   vazio,
+  hoje,
 }: {
   linhas: LancamentoLinha[];
   selecionados: Set<number>;
@@ -59,6 +61,8 @@ export function ListaCards({
   /** Contas e cartões do Despezzas, para mostrar por onde passou. */
   origemPorId?: Map<string, OrigemLancamento>;
   vazio: string;
+  /** Dia de hoje (YYYY-MM-DD), para o status de atrasado. */
+  hoje: string;
 }) {
   if (!linhas.length)
     return (
@@ -113,8 +117,7 @@ export function ListaCards({
                 className={cn(
                   "shrink-0 font-semibold tabular-nums",
                   l.semEfeito && "line-through",
-                  l.tipo === "receita" &&
-                    "text-emerald-700 dark:text-emerald-400",
+                  l.tipo === "receita" && COR_TEXTO_RECEITA,
                 )}
               >
                 {l.tipo === "receita" ? "+" : "−"} {formatarBRL(l.valor)}
@@ -189,6 +192,7 @@ export function ListaCards({
           onConciliar={onConciliar}
           onDesfazerConciliacao={onDesfazerConciliacao}
           caixaDesabilitado={caixaDesabilitado}
+          hoje={hoje}
         />
       </li>
     );
