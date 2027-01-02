@@ -9,3 +9,6 @@ export const COR_FUNDO_TIPO = {
 
 /** Texto de valores de receita: o azul, escurecido para ter contraste em letra pequena. */
 export const COR_TEXTO_RECEITA = "text-[#1c64b8] dark:text-[#6aaaf2]";
+
+/** Texto de valores de despesa/saída: o laranja, escurecido para ter contraste. */
+export const COR_TEXTO_DESPESA = "text-[#b9501b] dark:text-[#f08a55]";

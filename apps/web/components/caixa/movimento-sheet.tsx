@@ -49,10 +49,12 @@ import {
   lerMes,
 } from "@financas/core/datas";
 import { formatarBRL } from "@financas/core/format";
+import { COR_TEXTO_DESPESA, COR_TEXTO_RECEITA } from "@/lib/cores";
 import { cn } from "@/lib/utils";
 
-export const corEntrada = "text-emerald-700 dark:text-emerald-400";
-export const corSaida = "text-red-600 dark:text-red-400";
+// Cores de identidade (como receitas e despesas): entrada azul, saída laranja.
+export const corEntrada = COR_TEXTO_RECEITA;
+export const corSaida = COR_TEXTO_DESPESA;
 
 export type RascunhoMovimento = {
   id?: number;

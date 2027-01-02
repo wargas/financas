@@ -9,28 +9,42 @@ import {
 } from "react";
 import {
   ArrowLeftRight,
+  CalendarClock,
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
   Circle,
   CircleCheck,
   CloudDownload,
+  Copy,
   CreditCard,
+  Ellipsis,
   EllipsisVertical,
   Link2,
   Landmark,
   Pencil,
   Plus,
+  ReceiptText,
   Search,
   Trash2,
-  TriangleAlert,
   Unlink,
   X,
 } from "lucide-react";
 import { desfazerConciliacaoMovimento } from "@/lib/importacao/actions";
 import { toast } from "sonner";
 import { ConciliarMovimentoDialog } from "./conciliar-movimento-dialog";
+import { useRouter } from "next/navigation";
+import { Indicador } from "@/components/dashboard/indicador";
+import { PARAM_CONCILIAR } from "@/components/importacao/conciliar-despezzas";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { SaldoPeriodoChart } from "./saldo-periodo-chart";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -71,7 +85,18 @@ import {
   MovimentosLoteSheet,
   type RascunhoMovimento,
 } from "./movimento-sheet";
-const corSaldo = (v: number) => (v < 0 ? corSaida : "");
+// Saldo negativo é status (vermelho), não a cor de saída.
+const corSaldo = (v: number) => (v < 0 ? "text-destructive" : "");
+const MESES_CURTOS = [
+  "jan", "fev", "mar", "abr", "mai", "jun",
+  "jul", "ago", "set", "out", "nov", "dez",
+];
+/** "30 dez" (com o ano, "30 dez 26", fora do ano de hoje). */
+function dataCurta(iso: string, hoje: string) {
+  const [a, m, d] = iso.split("-");
+  const base = `${Number(d)} ${MESES_CURTOS[Number(m) - 1]}`;
+  return a === hoje.slice(0, 4) ? base : `${base} ${a.slice(2)}`;
+}
 /** Para a busca: sem acento nem maiúsculas. */
 const normalizar = (s: string) =>
   s
@@ -112,7 +137,47 @@ function useVisao() {
   return [visao, definir] as const;
 }
 
-type LinhaCaixa = MovimentoCaixa & { saldo: number };
+type LinhaCaixa = MovimentoCaixa & {
+  saldo: number;
+  /** Transferência mostrada numa linha só: o id da outra perna (a de entrada). */
+  outraPerna?: number;
+};
+
+/**
+ * Vendo todas as contas, as duas pernas de uma transferência viram uma linha (a
+ * de saída), com o saldo depois das duas. Perna sozinha (a outra foi filtrada) fica.
+ */
+function juntarTransferencias(
+  lista: LinhaCaixa[],
+  todas: LinhaCaixa[],
+): LinhaCaixa[] {
+  const pernas = new Map<string, LinhaCaixa[]>();
+  for (const l of todas)
+    if (l.transferencia)
+      pernas.set(l.transferencia.id, [
+        ...(pernas.get(l.transferencia.id) ?? []),
+        l,
+      ]);
+  const visiveis = new Set(lista.map((l) => l.id));
+  const saida: LinhaCaixa[] = [];
+  for (const l of lista) {
+    const par = l.transferencia && pernas.get(l.transferencia.id);
+    if (!par || par.length !== 2) {
+      saida.push(l);
+      continue;
+    }
+    const [a, b] = par;
+    const outra = a.id === l.id ? b : a;
+    if (!visiveis.has(outra.id)) {
+      saida.push(l);
+      continue;
+    }
+    // Fica a de saída; o saldo é o depois da segunda (a última da lista).
+    if (l.tipo !== "saida") continue;
+    saida.push({ ...l, saldo: b.saldo, outraPerna: outra.id });
+  }
+  return saida;
+}
 
 /** Um dia do período com movimentação: as movimentações, totais e saldo ao fim do dia. */
 type Dia = {
@@ -211,6 +276,23 @@ export function CaixaView({
     }
     return { linhas, entradas, saidas, saldoFinal: saldo };
   }, [caixa]);
+
+  // O dia clicado no gráfico fica destacado por um instante.
+  const [destacado, setDestacado] = useState<string | null>(null);
+  function irParaDia(dia: string) {
+    const linhasDaTabela = [
+      ...document.querySelectorAll<HTMLElement>("[data-dia]"),
+    ];
+    // O próprio dia ou, sem movimentação nele, o próximo que tiver.
+    const alvo =
+      linhasDaTabela.find((el) => el.dataset.dia === dia) ??
+      linhasDaTabela.find((el) => (el.dataset.dia ?? "") > dia) ??
+      linhasDaTabela.at(-1);
+    if (!alvo) return;
+    alvo.scrollIntoView({ block: "center", behavior: "smooth" });
+    setDestacado(alvo.dataset.dia ?? null);
+    window.setTimeout(() => setDestacado(null), 1600);
+  }
 
   // Filtro pela descrição, só na tela (sem ir ao banco). O saldo de cada linha
   // continua o real, calculado com todas as movimentações do período.
@@ -374,7 +456,64 @@ export function CaixaView({
     chavesGrupos.length > 0 && chavesGrupos.every((k) => recolhidos.has(k));
   // A coluna da conta some quando a tela já é de uma conta só.
   const mostrarConta = caixa.contaId === null && visao !== "conta";
-  const colunas = mostrarConta ? 9 : 8;
+  const colunas = mostrarConta ? 7 : 6;
+  // Vendo todas as contas, transferência é uma linha só (as duas pernas juntas).
+  const juntar = caixa.contaId === null;
+  const exibidas = useMemo(
+    () => (juntar ? juntarTransferencias(filtradas, linhas) : filtradas),
+    [juntar, filtradas, linhas],
+  );
+  // A linha com o menor saldo do período (com as transferências já juntas).
+  const idMinimo = useMemo(() => {
+    const todas = juntar ? juntarTransferencias(linhas, linhas) : linhas;
+    if (todas.length < 2) return null;
+    return todas.reduce((a, b) => (b.saldo < a.saldo ? b : a)).id;
+  }, [juntar, linhas]);
+  // Divisor "Hoje" entre o realizado e o previsto, com o saldo do período até hoje.
+  const saldoAteHoje =
+    linhas.findLast((l) => l.data <= hoje.data)?.saldo ?? caixa.saldoInicial;
+  const mostrarHoje =
+    linhas.some((l) => l.data > hoje.data) &&
+    (caixa.de <= hoje.data || linhas.some((l) => l.data <= hoje.data));
+  const linhaHoje = (
+    <tr key="hoje" className="bg-primary/5" data-dia={hoje.data}>
+      <td colSpan={colunas - 2} className="px-3 py-1.5">
+        <span className="flex items-center gap-2 text-xs font-semibold text-primary">
+          <span className="h-px w-4 bg-primary" aria-hidden />
+          Hoje · {dataCurta(hoje.data, hoje.data)}
+          <span className="font-normal text-muted-foreground">
+            abaixo, o previsto
+          </span>
+        </span>
+      </td>
+      <td
+        className={cn(
+          "px-3 py-1.5 text-right text-xs font-semibold whitespace-nowrap tabular-nums",
+          corSaldo(saldoAteHoje),
+        )}
+      >
+        {formatarBRL(saldoAteHoje)}
+      </td>
+      <td />
+    </tr>
+  );
+  /** Insere o divisor de hoje antes do primeiro item depois de hoje. */
+  function comHoje<T>(
+    itens: T[],
+    dataDe: (i: T) => string,
+    render: (i: T, indice: number) => React.ReactNode,
+  ) {
+    const saida: React.ReactNode[] = [];
+    let colocado = !mostrarHoje;
+    itens.forEach((i, k) => {
+      if (!colocado && dataDe(i) > hoje.data) {
+        saida.push(linhaHoje);
+        colocado = true;
+      }
+      saida.push(render(i, k));
+    });
+    return saida;
+  }
 
   function editar(m: MovimentoCaixa) {
     if (m.transferencia)
@@ -430,260 +569,382 @@ export function CaixaView({
     });
   }
 
-  const linhaMovimento = (m: LinhaCaixa) => (
-    <tr
-      key={m.id}
-      className={cn(
-        "group transition-colors hover:bg-muted/40",
-        (aberto?.id === m.id ||
-          (m.transferencia &&
-            aberto?.transferenciaId === m.transferencia.id) ||
-          marcados.has(m.id)) &&
-          "bg-primary/5",
-      )}
-    >
-      <td className="w-px py-2 pr-0 pl-3">
-        <Checkbox
-          checked={marcados.has(m.id)}
-          onCheckedChange={(v) => marcar([m.id], v)}
-          aria-label={`Selecionar ${m.descricao}`}
-        />
-      </td>
-      <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
-        {formatarData(m.data)}
-      </td>
-      <td
+  /** Status: pago (verde), previsto (cinza) ou atrasado (âmbar: já passou e não foi pago). */
+  function statusDe(m: MovimentoCaixa) {
+    if (m.pago) return { texto: "Pago", ponto: "bg-emerald-500", cor: "text-emerald-700 dark:text-emerald-400" };
+    if (m.data < hoje.data)
+      return { texto: "Atrasado", ponto: "bg-amber-500", cor: "text-amber-700 dark:text-amber-400" };
+    return { texto: "Previsto", ponto: "bg-muted-foreground/50", cor: "text-muted-foreground" };
+  }
+  // Editar e o menu aparecem ao passar o mouse (no toque, sempre).
+  const acaoNoHover =
+    "opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[popup-open]:opacity-100 [@media(hover:none)]:opacity-100";
+
+  const linhaMovimento = (m: LinhaCaixa, mostrarData = true) => {
+    const ids = m.outraPerna ? [m.id, m.outraPerna] : [m.id];
+    const transferenciaJunta = !!m.outraPerna;
+    const status = statusDe(m);
+    const futura = m.data > hoje.data;
+    const compDiferente = m.competencia !== m.data.slice(0, 7);
+    const valor = transferenciaJunta ? (
+      <span className="inline-flex items-center gap-1 text-muted-foreground">
+        <ArrowLeftRight className="size-3.5" aria-hidden />
+        {formatarBRL(m.valor)}
+      </span>
+    ) : (
+      <span className={m.tipo === "entrada" ? corEntrada : corSaida}>
+        {m.tipo === "entrada" ? "+" : "−"} {formatarBRL(m.valor)}
+      </span>
+    );
+    return (
+      <tr
+        key={m.id}
+        data-dia={m.data}
         className={cn(
-          "px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden",
-          // Competência igual ao mês da data fica discreta; diferente, destacada.
-          m.competencia === m.data.slice(0, 7) && "text-muted-foreground",
+          "group transition-colors hover:bg-muted/40",
+          futura && !marcados.has(m.id) && "text-foreground/75",
+          (aberto?.id === m.id ||
+            (m.transferencia &&
+              aberto?.transferenciaId === m.transferencia.id) ||
+            marcados.has(m.id)) &&
+            "bg-primary/5",
+          destacado === m.data && "bg-amber-500/15",
         )}
       >
-        {formatarCompetencia(m.competencia)}
-      </td>
-      <td className="px-3 py-2">
-        {/* No celular a linha toda vira um botão de edição com data e valor. */}
-        <button
-          type="button"
-          onClick={() => editar(m)}
-          className="flex w-full flex-col text-left md:pointer-events-none"
-          tabIndex={-1}
-        >
-          <span className="break-words">
-            {m.descricao}
-            <IconeVinculo vinculo={m.vinculo} />
-          </span>
-          {m.transferencia ? (
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <ArrowLeftRight className="size-3 shrink-0" aria-hidden />
-              Transferência: {nomeConta(m.transferencia.de)} →{" "}
-              {nomeConta(m.transferencia.para)}
-            </span>
-          ) : (
-            mostrarConta && (
-              <span className="text-xs text-muted-foreground md:hidden">
-                {nomeConta(m.contaId)}
-              </span>
-            )
+        <td className="w-px py-2 pr-0 pl-3">
+          <Checkbox
+            checked={marcados.has(m.id)}
+            onCheckedChange={(v) => marcar(ids, v)}
+            aria-label={`Selecionar ${m.descricao}`}
+          />
+        </td>
+        <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
+          {mostrarData && (
+            <span title={formatarData(m.data)}>{dataCurta(m.data, hoje.data)}</span>
           )}
-          <span className="text-xs text-muted-foreground tabular-nums md:hidden">
-            {formatarData(m.data)} ·{" "}
+        </td>
+        <td className="px-3 py-2">
+          {/* No celular a linha toda vira um botão de edição com data e valor. */}
+          <button
+            type="button"
+            onClick={() => editar(m)}
+            className="flex w-full flex-col text-left md:pointer-events-none"
+            tabIndex={-1}
+          >
+            <span className="break-words">
+              {m.descricao}
+              <IconeVinculo vinculo={m.vinculo} />
+              {compDiferente && (
+                <CalendarClock
+                  aria-label={`Competência ${formatarCompetencia(m.competencia)}`}
+                  className="ml-1.5 inline size-3.5 align-[-2px] text-amber-600 dark:text-amber-400"
+                >
+                  <title>{`Competência ${formatarCompetencia(m.competencia)} (diferente do mês da data)`}</title>
+                </CalendarClock>
+              )}
+            </span>
+            {m.transferencia ? (
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                <ArrowLeftRight className="size-3 shrink-0" aria-hidden />
+                {nomeConta(m.transferencia.de)} →{" "}
+                {nomeConta(m.transferencia.para)}
+              </span>
+            ) : (
+              mostrarConta && (
+                <span className="text-xs text-muted-foreground md:hidden">
+                  {nomeConta(m.contaId)}
+                </span>
+              )
+            )}
+            <span className="text-xs text-muted-foreground tabular-nums md:hidden">
+              {dataCurta(m.data, hoje.data)} · <span className="whitespace-nowrap">{valor}</span>
+              {compDiferente && ` · comp. ${formatarCompetencia(m.competencia)}`}
+            </span>
+          </button>
+        </td>
+        {mostrarConta && (
+          <td className="px-3 py-2 whitespace-nowrap text-muted-foreground max-md:hidden">
+            {transferenciaJunta ? "Entre contas" : nomeConta(m.contaId)}
+          </td>
+        )}
+        <td className="px-3 py-2 text-right font-medium whitespace-nowrap tabular-nums max-md:hidden">
+          {valor}
+        </td>
+        <td
+          className={cn(
+            "px-3 py-2 text-right whitespace-nowrap tabular-nums",
+            corSaldo(m.saldo),
+          )}
+        >
+          {m.id === idMinimo && (
             <span
+              className="mr-1.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
+              title="Menor saldo do período"
+            >
+              mín.
+            </span>
+          )}
+          {formatarBRL(m.saldo)}
+        </td>
+        <td className="px-2 py-1 whitespace-nowrap">
+          <div className="flex items-center justify-end gap-0.5">
+            <button
+              type="button"
+              disabled={acaoPendente}
+              onClick={() => definirPago(ids, !m.pago)}
+              title={
+                m.pago
+                  ? "Pago — clique para marcar como não pago"
+                  : "Não pago — clique para marcar como pago"
+              }
+              aria-label={`${m.pago ? "Marcar como não pago" : "Marcar como pago"}: ${m.descricao}`}
+              aria-pressed={m.pago}
               className={cn(
-                "whitespace-nowrap",
-                m.tipo === "entrada" ? corEntrada : corSaida,
+                "mr-1 inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium hover:bg-muted",
+                status.cor,
               )}
             >
-              {m.tipo === "entrada" ? "+" : "−"} {formatarBRL(m.valor)}
-            </span>
-          </span>
-          <span className="text-xs text-muted-foreground md:hidden">
-            comp. {formatarCompetencia(m.competencia)}
-          </span>
-        </button>
-      </td>
-      {mostrarConta && (
-        <td className="px-3 py-2 whitespace-nowrap text-muted-foreground max-md:hidden">
-          {nomeConta(m.contaId)}
-        </td>
-      )}
-      <td
-        className={cn(
-          "px-3 py-2 text-right tabular-nums max-md:hidden",
-          corEntrada,
-        )}
-      >
-        {m.tipo === "entrada" && formatarBRL(m.valor)}
-      </td>
-      <td
-        className={cn(
-          "px-3 py-2 text-right tabular-nums max-md:hidden",
-          corSaida,
-        )}
-      >
-        {m.tipo === "saida" && formatarBRL(m.valor)}
-      </td>
-      <td
-        className={cn(
-          "px-3 py-2 text-right whitespace-nowrap tabular-nums",
-          corSaldo(m.saldo),
-        )}
-      >
-        {formatarBRL(m.saldo)}
-      </td>
-      <td className="px-2 py-1 text-right whitespace-nowrap">
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          disabled={acaoPendente}
-          onClick={() => definirPago([m.id], !m.pago)}
-          title={
-            m.pago
-              ? "Pago — clique para marcar como não pago"
-              : "Não pago — clique para marcar como pago"
-          }
-          aria-label={`${m.pago ? "Marcar como não pago" : "Marcar como pago"}: ${m.descricao}`}
-          aria-pressed={m.pago}
-        >
-          {m.pago ? (
-            <CircleCheck className={corEntrada} />
-          ) : (
-            <Circle className="text-muted-foreground" />
-          )}
-        </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                title="Ações"
-                aria-label={`Ações de ${m.descricao}`}
-              />
-            }
-          >
-            <EllipsisVertical />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-auto min-w-36">
-            <DropdownMenuItem onClick={() => editar(m)}>
+              <span aria-hidden className={cn("size-2 rounded-full", status.ponto)} />
+              <span className="max-sm:sr-only">{status.texto}</span>
+            </button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              className={cn("max-md:hidden", acaoNoHover)}
+              onClick={() => editar(m)}
+              title="Editar"
+              aria-label={`Editar ${m.descricao}`}
+            >
               <Pencil />
-              Editar
-            </DropdownMenuItem>
-            {/* Só a lançada à mão pode ser ligada; a conciliada pode ser solta. */}
-            {m.vinculo === null && !m.transferencia && (
-              <DropdownMenuItem onClick={() => setConciliando(m)}>
-                <Link2 />
-                Conciliar com Despezzas
-              </DropdownMenuItem>
-            )}
-            {m.vinculo === "conciliado" && (
-              <DropdownMenuItem onClick={() => desfazerConciliacao(m)}>
-                <Unlink />
-                Desfazer conciliação
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={() => excluir(m)}>
-              <Trash2 />
-              Excluir
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </td>
-    </tr>
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    className={acaoNoHover}
+                    title="Ações"
+                    aria-label={`Ações de ${m.descricao}`}
+                  />
+                }
+              >
+                <EllipsisVertical />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-auto min-w-36">
+                <DropdownMenuItem onClick={() => editar(m)}>
+                  <Pencil />
+                  Editar
+                </DropdownMenuItem>
+                {/* Só a lançada à mão pode ser ligada; a conciliada pode ser solta. */}
+                {m.vinculo === null && !m.transferencia && (
+                  <DropdownMenuItem onClick={() => setConciliando(m)}>
+                    <Link2 />
+                    Conciliar com Despezzas
+                  </DropdownMenuItem>
+                )}
+                {m.vinculo === "conciliado" && (
+                  <DropdownMenuItem onClick={() => desfazerConciliacao(m)}>
+                    <Unlink />
+                    Desfazer conciliação
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onClick={() => excluir(m)}>
+                  <Trash2 />
+                  Excluir
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </td>
+      </tr>
+    );
+  };
+
+  const router = useRouter();
+  const [copiarAberto, setCopiarAberto] = useState(false);
+  const movimentosGrafico = useMemo(
+    () =>
+      linhas.map((l) => ({
+        data: l.data,
+        saldo: l.saldo,
+        tipo: l.tipo,
+        valor: l.valor,
+        noTotal: caixa.contaId !== null || !l.transferencia,
+      })),
+    [linhas, caixa.contaId],
   );
+  const variacao = saldoFinal - caixa.saldoInicial;
+  const rotuloPeriodo = caixa.mes
+    ? formatarCompetencia(caixa.mes)
+    : `${formatarData(caixa.de)} a ${formatarData(caixa.ate)}`;
+  const alertaMinimo = minimo !== null && minimo.saldo < LIMITE_ALERTA_CAIXA;
+  const comTransferencias =
+    caixa.contaId === null && caixa.movimentos.some((m) => m.transferencia);
+  const importar = () => {
+    const params = new URLSearchParams(window.location.search);
+    params.set(PARAM_CONCILIAR, "1");
+    router.push(`?${params}`, { scroll: false });
+  };
 
   return (
     <div className="flex flex-col gap-4">
-      <dl className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3 xl:grid-cols-6">
-        <div className="rounded-xl border bg-muted/40 p-3 md:col-span-2 xl:col-span-1">
-          <dt className="text-xs text-muted-foreground">Saldo hoje</dt>
-          <dd
-            className={cn(
-              "text-base font-semibold tabular-nums md:text-lg",
-              corSaldo(hoje.saldo),
-            )}
-          >
-            {formatarBRL(hoje.saldo)}
-          </dd>
-          <dd className="text-[11px] text-muted-foreground">
-            ao fim de {formatarData(hoje.data)}
-          </dd>
+      {/* Agora (hoje e o futuro) em destaque; a conta do período logo abaixo. */}
+      <section className="flex flex-col gap-2">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Indicador
+            destaque
+            titulo="Saldo hoje"
+            valor={formatarBRL(hoje.saldo)}
+            tom={hoje.saldo < 0 ? "negativo" : "normal"}
+            detalhe={`Com tudo até ${formatarData(hoje.data)}`}
+          />
+          <Indicador
+            destaque
+            titulo="Saldo final do período"
+            valor={formatarBRL(saldoFinal)}
+            tom={saldoFinal < 0 ? "negativo" : "normal"}
+            selo={
+              linhas.length
+                ? {
+                    texto: `${variacao >= 0 ? "+" : "−"}${formatarBRL(Math.abs(variacao))} no período`,
+                    tom: variacao >= 0 ? "bom" : "ruim",
+                  }
+                : null
+            }
+            detalhe={rotuloPeriodo}
+          />
+          <Indicador
+            destaque
+            titulo="Caixa mínimo futuro"
+            valor={minimo ? formatarBRL(minimo.saldo) : "—"}
+            tom={
+              minimo && minimo.saldo < 0
+                ? "negativo"
+                : alertaMinimo
+                  ? "atencao"
+                  : "normal"
+            }
+            selo={
+              alertaMinimo
+                ? {
+                    texto: `abaixo de ${formatarBRL(LIMITE_ALERTA_CAIXA)}`,
+                    tom: "atencao",
+                  }
+                : null
+            }
+            detalhe={
+              minimo
+                ? `O menor saldo previsto, em ${formatarData(minimo.data)}`
+                : "Nada registrado depois de hoje"
+            }
+            href="/projecao"
+          />
         </div>
-        <CaixaMinimo minimo={minimo} />
-        <SaldoInicial caixa={caixa} />
-        <Quadro
-          rotulo="Entradas"
-          valor={entradas}
-          className={corEntrada}
-          prefixo="+"
-        />
-        <Quadro
-          rotulo="Saídas"
-          valor={saidas}
-          className={corSaida}
-          prefixo="−"
-        />
-        <Quadro
-          rotulo="Saldo final"
-          valor={saldoFinal}
-          className={corSaldo(saldoFinal)}
-          destaque
-        />
-      </dl>
+        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-xl border bg-muted/30 px-3 py-2 text-sm tabular-nums">
+          <span title={origemDoSaldoInicial(caixa)}>
+            <span className="text-xs text-muted-foreground">Saldo inicial </span>
+            <strong className={cn("font-semibold", corSaldo(caixa.saldoInicial))}>
+              {formatarBRL(caixa.saldoInicial)}
+            </strong>
+          </span>
+          <span className="text-muted-foreground">+</span>
+          <span>
+            <span className="text-xs text-muted-foreground">entradas </span>
+            <strong className={cn("font-semibold", corEntrada)}>
+              {formatarBRL(entradas)}
+            </strong>
+          </span>
+          <span className="text-muted-foreground">−</span>
+          <span>
+            <span className="text-xs text-muted-foreground">saídas </span>
+            <strong className={cn("font-semibold", corSaida)}>
+              {formatarBRL(saidas)}
+            </strong>
+          </span>
+          <span className="text-muted-foreground">=</span>
+          <span>
+            <span className="text-xs text-muted-foreground">saldo final </span>
+            <strong className={cn("font-semibold", corSaldo(saldoFinal))}>
+              {formatarBRL(saldoFinal)}
+            </strong>
+          </span>
+          <span className="text-xs text-muted-foreground sm:ml-auto">
+            {origemDoSaldoInicial(caixa)}
+            {comTransferencias && " · transferências entre contas fora das entradas e saídas"}
+          </span>
+        </p>
+      </section>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <h2 className="text-sm font-medium text-muted-foreground max-sm:sr-only">
-            Movimentações
-          </h2>
-          <div
-            className="flex shrink-0 gap-1 rounded-xl bg-muted p-1"
-            role="radiogroup"
-            aria-label="Agrupar"
-          >
-            {(
-              [
-                ["lancamento", "Sem grupos", "Lista"],
-                ["dia", "Por data", "Data"],
-                ["conta", "Por conta", "Conta"],
-              ] as const
-            ).map(([v, nome, curto]) => (
-              <button
-                key={v}
-                type="button"
-                role="radio"
-                aria-checked={visao === v}
-                aria-label={nome}
-                onClick={() => setVisao(v)}
-                className={cn(
-                  "rounded-lg px-3 py-0.5 text-sm whitespace-nowrap font-medium text-muted-foreground transition-colors",
-                  visao === v && "bg-background text-foreground shadow-sm",
-                )}
-              >
-                <span className="sm:hidden">{curto}</span>
-                <span className="max-sm:hidden">{nome}</span>
-              </button>
-            ))}
-          </div>
-          {chavesGrupos.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                setRecolhidos(todosRecolhidos ? new Set() : new Set(chavesGrupos))
-              }
-              aria-label={todosRecolhidos ? "Expandir todos" : "Recolher todos"}
+      {linhas.length > 0 && (
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle className="text-sm">Saldo no período</CardTitle>
+            <CardDescription>
+              Dia a dia. Clique num dia para ir até ele na tabela.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <SaldoPeriodoChart
+              saldoInicial={caixa.saldoInicial}
+              movimentos={movimentosGrafico}
+              de={caixa.de}
+              ate={caixa.ate}
+              hoje={hoje.data}
+              onDia={irParaDia}
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          className="flex shrink-0 gap-1 rounded-xl bg-muted p-1"
+          role="radiogroup"
+          aria-label="Agrupar"
+        >
+          {(
+            [
+              ["lancamento", "Sem grupos", "Lista"],
+              ["dia", "Por data", "Data"],
+              ["conta", "Por conta", "Conta"],
+            ] as const
+          ).map(([v, nome, curto]) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={visao === v}
+              aria-label={nome}
+              onClick={() => setVisao(v)}
+              className={cn(
+                "rounded-lg px-3 py-0.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors",
+                visao === v && "bg-background text-foreground shadow-sm",
+              )}
             >
-              {todosRecolhidos ? <ChevronsUpDown /> : <ChevronsDownUp />}
-              <span className="max-sm:hidden">
-                {todosRecolhidos ? "Expandir todos" : "Recolher todos"}
-              </span>
-            </Button>
-          )}
+              <span className="sm:hidden">{curto}</span>
+              <span className="max-sm:hidden">{nome}</span>
+            </button>
+          ))}
         </div>
+        {chavesGrupos.length > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              setRecolhidos(todosRecolhidos ? new Set() : new Set(chavesGrupos))
+            }
+            aria-label={todosRecolhidos ? "Expandir todos" : "Recolher todos"}
+          >
+            {todosRecolhidos ? <ChevronsUpDown /> : <ChevronsDownUp />}
+            <span className="max-lg:hidden">
+              {todosRecolhidos ? "Expandir todos" : "Recolher todos"}
+            </span>
+          </Button>
+        )}
         {linhas.length > 0 && (
-          <div className="relative max-md:order-last max-md:w-full md:ml-auto md:w-64">
+          <div className="relative max-md:order-last max-md:w-full md:w-64">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="search"
@@ -706,15 +967,7 @@ export function CaixaView({
             )}
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {caixa.mes && (
-            <CopiarDoMesAnterior
-              mes={caixa.mes}
-              por={caixa.por}
-              anteriores={anteriores}
-              atuais={caixa.movimentos}
-            />
-          )}
+        <div className="ml-auto flex items-center gap-2">
           {contas.length > 1 && (
             <Button
               size="sm"
@@ -731,8 +984,44 @@ export function CaixaView({
             <span className="sm:hidden">Nova</span>
             <span className="max-sm:hidden">Nova movimentação</span>
           </Button>
+          {caixa.mes && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Mais ações"
+                    title="Mais ações"
+                  />
+                }
+              >
+                <Ellipsis />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-auto min-w-52">
+                <DropdownMenuItem
+                  disabled={!anteriores.length}
+                  onClick={() => setCopiarAberto(true)}
+                >
+                  <Copy />
+                  Copiar do mês anterior
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       </div>
+      {caixa.mes && (
+        <CopiarDoMesAnterior
+          semBotao
+          aberto={copiarAberto}
+          onAbertoChange={setCopiarAberto}
+          mes={caixa.mes}
+          por={caixa.por}
+          anteriores={anteriores}
+          atuais={caixa.movimentos}
+        />
+      )}
 
       {selecionadas.length > 0 && (
         <div
@@ -815,9 +1104,40 @@ export function CaixaView({
         </div>
       )}
 
-      <div className="-mt-2 overflow-hidden rounded-2xl border">
+      {!linhas.length ? (
+        <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed p-8 text-center">
+          <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <ReceiptText className="size-6" />
+          </span>
+          <div className="flex flex-col gap-1">
+            <p className="font-medium">Nenhuma movimentação em {rotuloPeriodo}</p>
+            <p className="max-w-sm text-sm text-muted-foreground">
+              Registre entradas e saídas à mão, repita as do mês anterior ou
+              traga as das suas contas no Despezzas.
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button size="sm" onClick={novo}>
+              <Plus /> Nova movimentação
+            </Button>
+            {caixa.mes && anteriores.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setCopiarAberto(true)}
+              >
+                <Copy /> Copiar do mês anterior
+              </Button>
+            )}
+            <Button size="sm" variant="outline" onClick={importar}>
+              <CloudDownload /> Importar do Despezzas
+            </Button>
+          </div>
+        </div>
+      ) : (
+      <div className="-mt-2 overflow-clip rounded-2xl border">
         <table className="w-full text-sm">
-          <thead className="bg-muted/50 text-xs text-muted-foreground max-md:sr-only">
+          <thead className="text-xs text-muted-foreground max-md:sr-only md:sticky md:top-14 md:z-[3] [&_th]:bg-muted">
             <tr>
               <th className="w-px py-2 pr-0 pl-3">
                 {todasVisiveis.length > 0 && (
@@ -828,31 +1148,30 @@ export function CaixaView({
                   />
                 )}
               </th>
-              <th className="px-3 py-2 text-left font-medium">Data</th>
-              <th className="px-3 py-2 text-left font-medium">Competência</th>
+              <th className="w-24 px-3 py-2 text-left font-medium">Data</th>
               <th className="px-3 py-2 text-left font-medium">Descrição</th>
               {mostrarConta && (
                 <th className="px-3 py-2 text-left font-medium">Conta</th>
               )}
-              <th className="px-3 py-2 text-right font-medium">Entrada</th>
-              <th className="px-3 py-2 text-right font-medium">Saída</th>
+              <th className="px-3 py-2 text-right font-medium">Valor</th>
               <th className="px-3 py-2 text-right font-medium">Saldo</th>
-              <th className="w-20 px-3 py-2">
-                <span className="sr-only">Ações</span>
-              </th>
+              <th className="w-36 px-3 py-2 text-right font-medium">Status</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             <tr className="bg-muted/30 text-muted-foreground">
               <td />
               <td className="px-3 py-2 tabular-nums max-md:hidden">
-                {formatarData(caixa.de)}
+                {dataCurta(caixa.de, hoje.data)}
               </td>
-              <td className="max-md:hidden" />
-              <td className="px-3 py-2 italic" colSpan={mostrarConta ? 2 : 1}>
+              <td
+                className="px-3 py-2 italic"
+                colSpan={mostrarConta ? 2 : 1}
+                title={origemDoSaldoInicial(caixa)}
+              >
                 Saldo inicial
               </td>
-              <td className="max-md:hidden" colSpan={2} />
+              <td className="max-md:hidden" />
               <td
                 className={cn(
                   "px-3 py-2 text-right font-medium tabular-nums",
@@ -881,34 +1200,56 @@ export function CaixaView({
                           )
                         }
                       />
-                      {!recolhido && g.movimentos.map(linhaMovimento)}
+                      {!recolhido &&
+                        g.movimentos.map((m) => linhaMovimento(m))}
                     </Fragment>
                   );
                 })
               : visao === "dia"
-              ? dias.map((d) => {
-                  const recolhido = recolhidos.has(d.data);
-                  return (
-                    <Fragment key={d.data}>
-                      <CabecalhoDia
-                        dia={d}
-                        mostrarConta={mostrarConta}
-                        recolhido={recolhido}
-                        onAlternar={alternarDia}
-                        selecao={estadoSelecao(d.movimentos.map((m) => m.id))}
-                        onSelecionar={(v) =>
-                          marcar(
-                            d.movimentos.map((m) => m.id),
-                            v,
-                          )
-                        }
-                      />
-                      {!recolhido && d.movimentos.map(linhaMovimento)}
-                    </Fragment>
-                  );
-                })
-              : filtradas.map(linhaMovimento)}
-            {linhas.length > 0 && !filtradas.length && (
+                ? comHoje(
+                    dias,
+                    (d) => d.data,
+                    (d) => {
+                      const recolhido = recolhidos.has(d.data);
+                      const movimentos = juntar
+                        ? juntarTransferencias(d.movimentos, linhas)
+                        : d.movimentos;
+                      return (
+                        <Fragment key={d.data}>
+                          <CabecalhoDia
+                            dia={d}
+                            mostrarConta={mostrarConta}
+                            recolhido={recolhido}
+                            destacado={destacado === d.data}
+                            quantidade={movimentos.length}
+                            onAlternar={alternarDia}
+                            selecao={estadoSelecao(
+                              d.movimentos.map((m) => m.id),
+                            )}
+                            onSelecionar={(v) =>
+                              marcar(
+                                d.movimentos.map((m) => m.id),
+                                v,
+                              )
+                            }
+                          />
+                          {!recolhido &&
+                            movimentos.map((m) => linhaMovimento(m, false))}
+                        </Fragment>
+                      );
+                    },
+                  )
+                : comHoje(
+                    exibidas,
+                    (m) => m.data,
+                    // A data só na primeira linha de cada dia.
+                    (m, k) =>
+                      linhaMovimento(
+                        m,
+                        k === 0 || exibidas[k - 1].data !== m.data,
+                      ),
+                  )}
+            {!filtradas.length && (
               <tr>
                 <td
                   colSpan={colunas}
@@ -918,110 +1259,66 @@ export function CaixaView({
                 </td>
               </tr>
             )}
-            {!linhas.length && (
-              <tr>
-                <td
-                  colSpan={colunas}
-                  className="px-3 py-8 text-center text-muted-foreground"
-                >
-                  Nenhuma entrada ou saída neste período. Use “Nova
-                  movimentação” para registrar.
-                </td>
-              </tr>
-            )}
           </tbody>
-          {termo && filtradas.length > 0 && (
-            <tfoot className="border-t bg-muted/50 font-semibold">
-              <tr>
-                <td />
-                <td className="px-3 py-2 max-md:hidden" />
-                <td className="max-md:hidden" />
-                <td className="px-3 py-2" colSpan={mostrarConta ? 2 : 1}>
-                  Total filtrado
-                  <span className="ml-1 font-normal text-muted-foreground">
-                    ({filtradas.length}{" "}
-                    {filtradas.length === 1 ? "movimentação" : "movimentações"})
+          {/* Fixo no fim da tela enquanto a tabela rola. */}
+          <tfoot className="font-semibold [&_td]:sticky [&_td]:bottom-0 [&_td]:z-[2] [&_td]:border-t [&_td]:bg-muted">
+            <tr>
+              <td />
+              <td className="px-3 py-2 max-md:hidden" />
+              <td className="px-3 py-2" colSpan={mostrarConta ? 2 : 1}>
+                {termo ? (
+                  <>
+                    Total filtrado
+                    <span className="ml-1 font-normal text-muted-foreground">
+                      ({filtradas.length}{" "}
+                      {filtradas.length === 1 ? "movimentação" : "movimentações"})
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    Saldo final
+                    <span className="ml-1 font-normal text-muted-foreground">
+                      ({linhas.length}{" "}
+                      {linhas.length === 1 ? "movimentação" : "movimentações"})
+                    </span>
+                  </>
+                )}
+                {/* No celular a coluna do valor some: os totais vêm aqui. */}
+                <span className="block text-xs font-normal tabular-nums md:hidden">
+                  <span className={corEntrada}>
+                    + {formatarBRL(termo ? totaisFiltrados.entradas : entradas)}
+                  </span>{" "}
+                  <span className={corSaida}>
+                    − {formatarBRL(termo ? totaisFiltrados.saidas : saidas)}
                   </span>
-                  {/* No celular as colunas de entrada e saída somem: o total vem aqui. */}
-                  <span className="block text-xs font-normal tabular-nums md:hidden">
-                    {totaisFiltrados.entradas > 0 && (
-                      <span className={corEntrada}>
-                        + {formatarBRL(totaisFiltrados.entradas)}{" "}
-                      </span>
-                    )}
-                    {totaisFiltrados.saidas > 0 && (
-                      <span className={corSaida}>
-                        − {formatarBRL(totaisFiltrados.saidas)}
-                      </span>
-                    )}
-                  </span>
-                </td>
-                <td
-                  className={cn(
-                    "px-3 py-2 text-right tabular-nums max-md:hidden",
-                    corEntrada,
-                  )}
-                >
-                  {formatarBRL(totaisFiltrados.entradas)}
-                </td>
-                <td
-                  className={cn(
-                    "px-3 py-2 text-right tabular-nums max-md:hidden",
-                    corSaida,
-                  )}
-                >
-                  {formatarBRL(totaisFiltrados.saidas)}
-                </td>
-                <td className="px-3 py-2" />
-                <td />
-              </tr>
-            </tfoot>
-          )}
-          {!termo && linhas.length > 0 && (
-            <tfoot className="border-t bg-muted/50 font-semibold">
-              <tr>
-                <td />
-                <td className="px-3 py-2 max-md:hidden" />
-                <td className="max-md:hidden" />
-                <td className="px-3 py-2" colSpan={mostrarConta ? 2 : 1}>
-                  Saldo final
-                  {caixa.contaId === null &&
-                    caixa.movimentos.some((m) => m.transferencia) && (
-                      <span className="block text-xs font-normal text-muted-foreground">
-                        Transferências entre contas fora das entradas e saídas
-                      </span>
-                    )}
-                </td>
-                <td
-                  className={cn(
-                    "px-3 py-2 text-right tabular-nums max-md:hidden",
-                    corEntrada,
-                  )}
-                >
-                  {formatarBRL(entradas)}
-                </td>
-                <td
-                  className={cn(
-                    "px-3 py-2 text-right tabular-nums max-md:hidden",
-                    corSaida,
-                  )}
-                >
-                  {formatarBRL(saidas)}
-                </td>
-                <td
-                  className={cn(
-                    "px-3 py-2 text-right tabular-nums",
-                    corSaldo(saldoFinal),
-                  )}
-                >
-                  {formatarBRL(saldoFinal)}
-                </td>
-                <td />
-              </tr>
-            </tfoot>
-          )}
+                </span>
+              </td>
+              <td className="px-3 py-2 text-right text-xs leading-tight whitespace-nowrap tabular-nums max-md:hidden">
+                <span className={cn("block", corEntrada)}>
+                  + {formatarBRL(termo ? totaisFiltrados.entradas : entradas)}
+                </span>
+                <span className={cn("block", corSaida)}>
+                  − {formatarBRL(termo ? totaisFiltrados.saidas : saidas)}
+                </span>
+              </td>
+              <td
+                className={cn(
+                  "px-3 py-2 text-right whitespace-nowrap tabular-nums",
+                  !termo && corSaldo(saldoFinal),
+                )}
+              >
+                {termo
+                  ? formatarBRL(
+                      totaisFiltrados.entradas - totaisFiltrados.saidas,
+                    )
+                  : formatarBRL(saldoFinal)}
+              </td>
+              <td />
+            </tr>
+          </tfoot>
         </table>
       </div>
+      )}
       <MovimentoSheet
         movimento={aberto}
         contas={contas}
@@ -1042,115 +1339,36 @@ export function CaixaView({
   );
 }
 
-function Quadro({
-  rotulo,
-  valor,
-  className,
-  prefixo,
-  destaque,
-}: {
-  rotulo: string;
-  valor: number;
-  className?: string;
-  prefixo?: string;
-  destaque?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "rounded-xl border p-3",
-        destaque && "border-primary/50 bg-primary/5",
-      )}
-    >
-      <dt className="text-xs text-muted-foreground">{rotulo}</dt>
-      <dd
-        className={cn(
-          "text-base font-semibold tabular-nums md:text-lg",
-          className,
-        )}
-      >
-        {prefixo && valor > 0 ? `${prefixo} ` : ""}
-        {formatarBRL(valor)}
-      </dd>
-    </div>
-  );
-}
-
-/** Menor saldo previsto num dia depois de hoje, com alerta abaixo do limite. */
-function CaixaMinimo({
-  minimo,
-}: {
-  minimo: { data: string; saldo: number } | null;
-}) {
-  const alerta = minimo !== null && minimo.saldo < LIMITE_ALERTA_CAIXA;
-  return (
-    <div
-      className={cn(
-        "rounded-xl border bg-muted/40 p-3 md:col-span-2 xl:col-span-1",
-        alerta && "border-amber-500/60 bg-amber-500/10",
-      )}
-    >
-      <dt className="flex items-center gap-1 text-xs text-muted-foreground">
-        Caixa mínimo futuro
-        {alerta && (
-          <TriangleAlert className="size-3.5 text-amber-600 dark:text-amber-400" />
-        )}
-      </dt>
-      {minimo ? (
-        <>
-          <dd
-            className={cn(
-              "text-base font-semibold tabular-nums md:text-lg",
-              corSaldo(minimo.saldo),
-            )}
-          >
-            {formatarBRL(minimo.saldo)}
-          </dd>
-          <dd className="text-[11px] text-muted-foreground">
-            em {formatarData(minimo.data)}
-            {alerta && (
-              <span className="block font-medium text-amber-700 dark:text-amber-400">
-                Abaixo de {formatarBRL(LIMITE_ALERTA_CAIXA)}
-              </span>
-            )}
-          </dd>
-        </>
-      ) : (
-        <dd className="pt-1 text-sm text-muted-foreground">
-          Nada registrado depois de hoje
-        </dd>
-      )}
-    </div>
-  );
-}
-
 /**
- * Saldo inicial do período: por data, o saldo final da véspera; por competência,
- * a soma das competências anteriores.
+ * De onde vem o saldo inicial: por data, o saldo final da véspera; por
+ * competência, a soma das competências anteriores.
  */
-function SaldoInicial({ caixa }: { caixa: CaixaDoPeriodo }) {
+function origemDoSaldoInicial(caixa: CaixaDoPeriodo) {
   const mesAnterior = formatarCompetencia(
     chaveMes(deslocarMes(lerMes(caixa.de.slice(0, 7)), -1)),
   );
-  const origem =
-    caixa.por === "competencia"
-      ? `competências até ${mesAnterior}`
-      : caixa.mes
-        ? `saldo final de ${mesAnterior}`
-        : `saldo final de ${formatarData(somarDiasISO(caixa.de, -1))}`;
+  return caixa.por === "competencia"
+    ? `Saldo inicial: competências até ${mesAnterior}`
+    : caixa.mes
+      ? `Saldo inicial: saldo final de ${mesAnterior}`
+      : `Saldo inicial: saldo final de ${formatarData(somarDiasISO(caixa.de, -1))}`;
+}
+
+/** Entradas e saídas de um grupo, numa coluna só. */
+function ValoresGrupo({
+  entradas,
+  saidas,
+}: {
+  entradas: number;
+  saidas: number;
+}) {
   return (
-    <div className="rounded-xl border p-3">
-      <dt className="text-xs text-muted-foreground">Saldo inicial</dt>
-      <dd
-        className={cn(
-          "text-base font-semibold tabular-nums md:text-lg",
-          corSaldo(caixa.saldoInicial),
-        )}
-      >
-        {formatarBRL(caixa.saldoInicial)}
-      </dd>
-      <dd className="text-[11px] text-muted-foreground">{origem}</dd>
-    </div>
+    <span className="flex flex-col items-end text-xs leading-tight">
+      {entradas > 0 && (
+        <span className={corEntrada}>+ {formatarBRL(entradas)}</span>
+      )}
+      {saidas > 0 && <span className={corSaida}>− {formatarBRL(saidas)}</span>}
+    </span>
   );
 }
 
@@ -1159,6 +1377,8 @@ function CabecalhoDia({
   dia: d,
   mostrarConta,
   recolhido,
+  destacado = false,
+  quantidade: n,
   onAlternar,
   selecao,
   onSelecionar,
@@ -1166,11 +1386,14 @@ function CabecalhoDia({
   dia: Dia;
   mostrarConta: boolean;
   recolhido: boolean;
+  /** Dia clicado no gráfico. */
+  destacado?: boolean;
+  /** Linhas do dia na tabela (transferência junta conta uma). */
+  quantidade: number;
   onAlternar: (data: string) => void;
   selecao: { checked: boolean; indeterminate: boolean };
   onSelecionar: (marcar: boolean) => void;
 }) {
-  const n = d.movimentos.length;
   const quantidade = `${n} ${n === 1 ? "movimentação" : "movimentações"}`;
   const seta = (
     <ChevronDown
@@ -1182,7 +1405,11 @@ function CabecalhoDia({
   );
   return (
     <tr
-      className="cursor-pointer bg-muted/60 font-medium hover:bg-muted"
+      data-dia={d.data}
+      className={cn(
+        "cursor-pointer bg-muted/60 font-medium transition-colors hover:bg-muted",
+        destacado && "bg-amber-500/15",
+      )}
       onClick={() => onAlternar(d.data)}
     >
       {/* A caixa marca o dia inteiro; o clique não recolhe o dia. */}
@@ -1194,12 +1421,8 @@ function CabecalhoDia({
         />
       </td>
       <td className="px-3 py-2 whitespace-nowrap tabular-nums max-md:hidden">
-        <span className="flex items-center gap-2">
-          {seta}
-          {formatarData(d.data)}
-        </span>
+        <span className="flex items-center gap-2">{seta}</span>
       </td>
-      <td className="max-md:hidden" />
       <td className="px-3 py-2">
         {/* O clique sobe para a linha; o botão dá acesso pelo teclado. */}
         <button
@@ -1225,21 +1448,8 @@ function CabecalhoDia({
         </span>
       </td>
       {mostrarConta && <td className="max-md:hidden" />}
-      <td
-        className={cn(
-          "px-3 py-2 text-right tabular-nums max-md:hidden",
-          corEntrada,
-        )}
-      >
-        {d.entradas > 0 && formatarBRL(d.entradas)}
-      </td>
-      <td
-        className={cn(
-          "px-3 py-2 text-right tabular-nums max-md:hidden",
-          corSaida,
-        )}
-      >
-        {d.saidas > 0 && formatarBRL(d.saidas)}
+      <td className="px-3 py-2 text-right tabular-nums max-md:hidden">
+        <ValoresGrupo entradas={d.entradas} saidas={d.saidas} />
       </td>
       <td
         className={cn(
@@ -1294,9 +1504,6 @@ function CabecalhoConta({
         )}
       </td>
       <td className="px-3 py-2 max-md:hidden">{seta}</td>
-      <td className="px-3 py-2 text-xs font-normal whitespace-nowrap text-muted-foreground tabular-nums max-md:hidden">
-        início {formatarBRL(g.saldoInicial)}
-      </td>
       <td className="px-3 py-2">
         <button
           type="button"
@@ -1309,6 +1516,10 @@ function CabecalhoConta({
             <span>{nome}</span>
             <span className="text-xs font-normal text-muted-foreground">
               {n === 1 ? "1 movimentação" : `${n} movimentações`}
+              <span className="max-md:hidden">
+                {" "}
+                · início {formatarBRL(g.saldoInicial)}
+              </span>
             </span>
           </span>
         </button>
@@ -1324,21 +1535,8 @@ function CabecalhoConta({
           )}
         </span>
       </td>
-      <td
-        className={cn(
-          "px-3 py-2 text-right tabular-nums max-md:hidden",
-          corEntrada,
-        )}
-      >
-        {g.entradas > 0 && formatarBRL(g.entradas)}
-      </td>
-      <td
-        className={cn(
-          "px-3 py-2 text-right tabular-nums max-md:hidden",
-          corSaida,
-        )}
-      >
-        {g.saidas > 0 && formatarBRL(g.saidas)}
+      <td className="px-3 py-2 text-right tabular-nums max-md:hidden">
+        <ValoresGrupo entradas={g.entradas} saidas={g.saidas} />
       </td>
       <td
         className={cn(

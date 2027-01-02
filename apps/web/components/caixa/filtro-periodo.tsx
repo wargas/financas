@@ -36,7 +36,10 @@ export function FiltroPeriodo({
   por,
   conta,
   contas,
+  parte = "tudo",
 }: {
+  /** Só o período (com data/competência), só a conta, ou os dois juntos. */
+  parte?: "periodo" | "conta" | "tudo";
   periodo: Periodo;
   por: FiltroCaixaPor;
   /** Conta filtrada (null = todas). */
@@ -56,8 +59,8 @@ export function FiltroPeriodo({
     ...(conta && !contas.some((c) => c.id === conta) && { [conta]: "Conta removida" }),
   };
 
-  return (
-    <div className="flex flex-wrap items-center gap-2 max-md:w-full">
+  const seletorConta = (
+    <>
       <Select
         items={itensConta}
         value={conta ?? TODAS}
@@ -78,6 +81,17 @@ export function FiltroPeriodo({
           ))}
         </SelectContent>
       </Select>
+    </>
+  );
+  const seletorPeriodo = (
+    <>
+      <div className="min-w-0 max-md:flex-1">
+        <SeletorPeriodo
+          periodo={periodo}
+          carregando={navegando}
+          onChange={(p) => ir(p, por)}
+        />
+      </div>
       <div
         className="flex shrink-0 gap-1 rounded-xl bg-muted p-1"
         role="radiogroup"
@@ -102,13 +116,19 @@ export function FiltroPeriodo({
           </button>
         ))}
       </div>
-      <div className="min-w-0 flex-1">
-        <SeletorPeriodo
-          periodo={periodo}
-          carregando={navegando}
-          onChange={(p) => ir(p, por)}
-        />
+    </>
+  );
+  if (parte === "conta") return seletorConta;
+  if (parte === "periodo")
+    return (
+      <div className="flex min-w-0 flex-wrap items-center gap-2 max-md:w-full">
+        {seletorPeriodo}
       </div>
+    );
+  return (
+    <div className="flex flex-wrap items-center gap-2 max-md:w-full">
+      {seletorConta}
+      {seletorPeriodo}
     </div>
   );
 }

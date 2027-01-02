@@ -73,14 +73,27 @@ async function Conteudo({
 
   return (
     <>
-      <PageHeader atualizar titulo="Fluxo de caixa">
+      <PageHeader
+        atualizar
+        titulo="Fluxo de caixa"
+        inicio={
+          <FiltroPeriodo
+            parte="periodo"
+            periodo={periodo}
+            por={por}
+            conta={conta}
+            contas={[...contas, ...removidas]}
+          />
+        }
+      >
         <FiltroPeriodo
+          parte="conta"
           periodo={periodo}
           por={por}
           conta={conta}
           contas={[...contas, ...removidas]}
         />
-        <ConciliarDespezzas modo="caixa" />
+        <ConciliarDespezzas modo="caixa" compacto />
       </PageHeader>
       <main className="flex flex-1 flex-col p-4 md:p-6">
         {/* Recomeça o formulário a cada período. */}

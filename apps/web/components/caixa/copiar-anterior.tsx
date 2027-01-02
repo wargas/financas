@@ -27,9 +27,10 @@ import {
 } from "@financas/core/datas";
 import { formatarBRL } from "@financas/core/format";
 import { cn } from "@/lib/utils";
+import { COR_TEXTO_DESPESA, COR_TEXTO_RECEITA } from "@/lib/cores";
 
-const corEntrada = "text-emerald-700 dark:text-emerald-400";
-const corSaida = "text-red-600 dark:text-red-400";
+const corEntrada = COR_TEXTO_RECEITA;
+const corSaida = COR_TEXTO_DESPESA;
 
 /** Mesma movimentação (descrição, tipo e valor), para avisar o que já está no mês. */
 const chave = (m: MovimentoCaixa) =>
@@ -48,7 +49,14 @@ export function CopiarDoMesAnterior({
   por,
   anteriores,
   atuais,
+  aberto: abertoControlado,
+  onAbertoChange,
+  semBotao = false,
 }: {
+  /** Abrir de fora (ex.: por um menu), sem o botão próprio. */
+  aberto?: boolean;
+  onAbertoChange?: (aberto: boolean) => void;
+  semBotao?: boolean;
   mes: string; // YYYY-MM (destino)
   /** As do mês anterior pela data ou pela competência (como o filtro da tela). */
   por: FiltroCaixaPor;
@@ -56,8 +64,11 @@ export function CopiarDoMesAnterior({
   atuais: MovimentoCaixa[];
 }) {
   const origem = chaveMes(deslocarMes(lerMes(mes), -1));
-  const [aberto, setAberto] = useState(false);
-  const [marcados, setMarcados] = useState<Set<number>>(new Set());
+  const [abertoLocal, setAbertoLocal] = useState(false);
+  const aberto = abertoControlado ?? abertoLocal;
+  const setAberto = onAbertoChange ?? setAbertoLocal;
+  // null = ainda não mexeu: tudo marcado, menos o que já parece estar no mês.
+  const [marcadosEditados, setMarcados] = useState<Set<number> | null>(null);
   const [copiando, startCopiar] = useTransition();
 
   const existentes = useMemo(() => new Set(atuais.map(chave)), [atuais]);
@@ -71,10 +82,16 @@ export function CopiarDoMesAnterior({
     [anteriores, existentes],
   );
 
+  const marcados = useMemo(
+    () =>
+      marcadosEditados ??
+      new Set(itens.filter((m) => !m.repetido).map((m) => m.id)),
+    [marcadosEditados, itens],
+  );
+
   function abrir(novo: boolean) {
-    // A cada abertura: tudo marcado, menos o que já parece estar no mês.
-    if (novo)
-      setMarcados(new Set(itens.filter((m) => !m.repetido).map((m) => m.id)));
+    // A cada abertura a seleção recomeça.
+    setMarcados(null);
     setAberto(novo);
   }
 
@@ -88,8 +105,8 @@ export function CopiarDoMesAnterior({
   const todos = itens.length > 0 && escolhidos.length === itens.length;
 
   function alternar(id: number, marcado: boolean) {
-    setMarcados((atual) => {
-      const novo = new Set(atual);
+    setMarcados(() => {
+      const novo = new Set(marcados);
       if (marcado) novo.add(id);
       else novo.delete(id);
       return novo;
@@ -110,9 +127,11 @@ export function CopiarDoMesAnterior({
 
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => abrir(true)}>
-        <Copy /> Copiar do mês anterior
-      </Button>
+      {!semBotao && (
+        <Button variant="outline" size="sm" onClick={() => abrir(true)}>
+          <Copy /> Copiar do mês anterior
+        </Button>
+      )}
       <Dialog open={aberto} onOpenChange={abrir}>
         <DialogContent className="flex max-h-[85svh] flex-col sm:max-w-lg">
           <DialogHeader>
