@@ -20,15 +20,32 @@ test("soma os eventos dia a dia e acha o menor saldo", () => {
   assert.deepEqual(r.minimo, { data: "2027-01-20", saldo: 249.5 });
   assert.equal(r.saldoFinal, 249.5);
   assert.deepEqual(r.porMes, [
-    { mes: "2026-12", entradas: 0, saidas: 0, faturas: 0, saldoFinal: 1000 },
+    {
+      mes: "2026-12",
+      entradas: 0,
+      saidas: 0,
+      faturas: 0,
+      saldoFinal: 1000,
+      menorSaldo: 1000,
+    },
     {
       mes: "2027-01",
       entradas: 3000,
       saidas: 250.5,
       faturas: 3500,
       saldoFinal: 249.5,
+      menorSaldo: 249.5,
     },
   ]);
+  // Até o mínimo (dia 20), da maior para a menor saída.
+  assert.deepEqual(
+    r.maioresSaidas.map((s) => [s.data, s.valor, s.fatura]),
+    [
+      ["2027-01-10", 3500, true],
+      ["2027-01-02", 200, false],
+      ["2027-01-20", 50.5, false],
+    ],
+  );
 });
 
 test("ignora eventos de hoje para trás e depois do fim", () => {

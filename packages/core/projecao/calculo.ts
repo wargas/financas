@@ -10,7 +10,21 @@ export type EventoProjecao = {
   valor: number;
   /** Fatura projetada (fora do caixa), para separar no resumo do mês. */
   fatura: boolean;
+  /** O que é (para explicar o que derruba o saldo). */
+  descricao?: string;
 };
+
+/** Saída que pesa no caminho até o menor saldo. */
+export type SaidaRelevante = {
+  data: string;
+  descricao: string;
+  /** Em reais, positivo. */
+  valor: number;
+  fatura: boolean;
+};
+
+/** Quantas saídas o resumo do menor saldo mostra. */
+const MAIORES_SAIDAS = 5;
 
 /**
  * Saldo dia a dia de `hoje` a `ate` (inclusive), o resumo de cada mês do período e
@@ -42,7 +56,14 @@ export function projetarSaldo({
   const mesDe = (mes: string) => {
     let m = meses.get(mes);
     if (!m) {
-      m = { mes, entradas: 0, saidas: 0, faturas: 0, saldoFinal: 0 };
+      m = {
+        mes,
+        entradas: 0,
+        saidas: 0,
+        faturas: 0,
+        saldoFinal: 0,
+        menorSaldo: Number.POSITIVE_INFINITY,
+      };
       meses.set(mes, m);
     }
     return m;
@@ -64,6 +85,7 @@ export function projetarSaldo({
       }
     }
     m.saldoFinal = saldo;
+    m.menorSaldo = Math.min(m.menorSaldo, saldo);
     dias.push({
       dia,
       entradas: entradas / 100,
@@ -74,6 +96,24 @@ export function projetarSaldo({
       minimo = { data: dia, saldo };
   }
 
+  // As maiores saídas de amanhã até o dia do menor saldo: o que o derruba.
+  const maioresSaidas: SaidaRelevante[] = minimo
+    ? [...porDia.entries()]
+        .filter(([dia]) => dia <= minimo!.data)
+        .flatMap(([dia, es]) =>
+          es
+            .filter((e) => e.valor < 0)
+            .map((e) => ({
+              data: dia,
+              descricao: e.descricao ?? (e.fatura ? "Fatura" : "Saída"),
+              valor: -e.valor / 100,
+              fatura: e.fatura,
+            })),
+        )
+        .sort((a, b) => b.valor - a.valor)
+        .slice(0, MAIORES_SAIDAS)
+    : [];
+
   return {
     dias,
     porMes: [...meses.values()].map((m) => ({
@@ -82,7 +122,9 @@ export function projetarSaldo({
       saidas: m.saidas / 100,
       faturas: m.faturas / 100,
       saldoFinal: m.saldoFinal / 100,
+      menorSaldo: m.menorSaldo / 100,
     })),
+    maioresSaidas,
     minimo: minimo && { data: minimo.data, saldo: minimo.saldo / 100 },
     saldoFinal: saldo / 100,
   };

@@ -51,6 +51,8 @@ export type MesProjecao = {
   /** Faturas projetadas (fora do caixa). */
   faturas: number;
   saldoFinal: number;
+  /** Menor saldo ao fim de um dia do mês (no mês atual, de hoje em diante). */
+  menorSaldo: number;
 };
 
 export type DiaProjecao = {
@@ -71,6 +73,13 @@ export type Projecao = {
   minimo: { data: string; saldo: number } | null;
   saldoFinal: number;
   porMes: MesProjecao[];
+  /** As maiores saídas até o dia do menor saldo (vazio se `minimo` é null). */
+  maioresSaidas: {
+    data: string;
+    descricao: string;
+    valor: number;
+    fatura: boolean;
+  }[];
   dias: DiaProjecao[];
   faturas: FaturaProjetada[];
   /** Falha ao consultar o Despezzas (as faturas guardadas continuam valendo). */

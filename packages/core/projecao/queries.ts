@@ -182,11 +182,13 @@ export async function projecaoDeSaldo(
         data: m.data,
         valor: m.tipo === "entrada" ? m.valorCentavos : -m.valorCentavos,
         fatura: false,
+        descricao: m.descricao,
       })),
     ...faturas.map((f) => ({
       data: f.data,
       valor: -Math.round(f.valor * 100),
       fatura: true,
+      descricao: `Fatura ${f.cartao} · ${f.mes.slice(5)}/${f.mes.slice(0, 4)}`,
     })),
   ];
   const r = projetarSaldo({ hoje, ate, saldoHoje, eventos });
